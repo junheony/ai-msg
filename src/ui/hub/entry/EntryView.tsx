@@ -31,6 +31,7 @@ import {
 import { FLOW_KO, fixFcv, type FcvFlowFeed } from './fcvFlow';
 import { PaperbookCard } from './PaperbookCard';
 import { ProposalsPanel } from './ProposalsPanel';
+import { FusionRankingPanel } from './FusionRankingPanel';
 import { usePolled } from './usePolled';
 import '../trading-tokens.css';
 import './entry.css';
@@ -187,6 +188,8 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
   const scan = list.data ? entryScanState(list.data, now) : null;
   const loadProps = useMemo(() => (api.proposals ? () => api.proposals!() : null), [api]);
   const props = usePolled(loadProps, ENTRY_POLL_MS);
+  const loadFusion = useMemo(() => (api.fusion ? () => api.fusion!() : null), [api]);
+  const fusion = usePolled(loadFusion, ENTRY_POLL_MS);
   const loadPaper = useMemo(() => (api.paper ? () => api.paper!() : null), [api]);
   const paper = usePolled(loadPaper, ENTRY_POLL_MS);
 
@@ -265,6 +268,7 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
         <span className="tr-right"><span className="hs-badge en-rec0" data-testid="en-rec0" title={NO_REC}>추천 0 · 검증을 통과한 전략 없음</span><span className="hs-badge" data-testid="en-research">{RESEARCH_WORD}</span></span>
       </div>
       <div className="b en-b">
+        {loadFusion && <FusionRankingPanel data={fusion.data} error={fusion.error} />}
         {loadProps && <ProposalsPanel data={props.data} error={props.error} />}
         {loadPaper && <PaperbookCard data={paper.data} error={paper.error} />}
         <details className="sr-fold en-ops" open={opsBad || undefined} data-testid="en-ops">

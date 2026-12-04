@@ -6,6 +6,7 @@
  * (`snapshot()` touches them) and close after IDLE_MS of nobody — there is no background job. Read-only: no key, no order.
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { logFlowEvent } from './signalPolicy';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
@@ -144,7 +145,7 @@ class Runner {
     this.alert = a.state;
     if (a.fire) this.push({ at: this.now(), kind: a.fire, symbol: this.cfg.symbol, level: this.cfg.flowThreshold, price: p, net: net5 });
   }
-  private push(e: FlowEvent): void { this.events.unshift(e); if (this.events.length > EVENTS_KEEP) this.events.length = EVENTS_KEEP; }
+  private push(e: FlowEvent): void { logFlowEvent(e); this.events.unshift(e); if (this.events.length > EVENTS_KEEP) this.events.length = EVENTS_KEEP; }
 
   private onDepth(d: Record<string, unknown>): void {
     const diff = { U: Number(d.U), u: Number(d.u), pu: Number(d.pu), b: (d.b ?? []) as [string, string][], a: (d.a ?? []) as [string, string][] };

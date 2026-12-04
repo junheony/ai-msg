@@ -15,6 +15,7 @@
  * The Binance calls themselves go out through the egress pool (hub/binancePool.ts); the snapshot carries its hosts.
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { allowEntry4h } from './signalPolicy';
 import type { ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { CycleService } from './entryCycle';
@@ -360,7 +361,7 @@ export function createEntryPlanService(deps: EntryPlanDeps): EntryPlanService {
       for (const f of active.filter((x) => baseSym(x.sym) === baseSym(row.sym))) if (f.status === 'pending' && t >= f.signalBarClose + FOUR_H_MS && zoneGone(f, row)) { f.status = 'zone_gone'; f.statusAt = t; retire(f); }
       for (const s of row.scenarios ?? []) {
         const key = `${baseSym(row.sym)}:${s.dir}:${zoneIdOf(s.dir, s.entry)}`;
-        if (!s.ok || freezeBlocked(active, history, row.sym, s.dir, key, t)) continue;
+        if (!s.ok || !allowEntry4h(s.dir) || freezeBlocked(active, history, row.sym, s.dir, key, t)) continue; // TR-3 signal policy
         let lastClose: number | null = null;
         if (!paused()) try { const bars = await barsOf(baseSym(row.sym)); lastClose = bars[bars.length - 1]?.[4] ?? null; } catch (e) { fail(`${row.sym}: `, e); /* no bar: a plain zone touch */ }
         // another scan may have frozen this side while we waited for the bars
