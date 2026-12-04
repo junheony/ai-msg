@@ -187,3 +187,10 @@ describe('colour tokens', () => {
     expect(v('--warn')).not.toBe(v('--gauge-warn'));
   });
 });
+
+describe('tile numbers, honest', () => {
+  it('a number whose value is a 데이터 없음 placeholder is not shown as a number', () => {
+    const m = mode({ id: 'game', metrics: { '전체 게시': '데이터 없음', '검증 후 변경': 0 } });
+    expect(byKey({ modes: [m] }).game!.nums).toEqual([{ label: '검증 후 변경', value: '0' }]);
+  });
+});

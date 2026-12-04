@@ -160,7 +160,7 @@ function tabRow(b: Base, mode: HubMode | null, rs: readonly RunItem[], owner: re
   const ranOn = live ?? done;
   const engine = ranOn ? engineOfRun(ranOn) : null;
   const lastAt = latest(done ? new Date(endOf(done)).toISOString() : null, mode?.lastActivity);
-  const common = { last, engine, nums: mode ? numsOf(mode) : [], tag: mode?.tag?.trim() ? ownerText(mode.tag.trim()) || null : null };
+  const common = { last, engine, nums: mode ? numsOf(mode).filter((n) => !/데이터 없음|기록 없음/.test(n.value)) : [], tag: mode?.tag?.trim() ? ownerText(mode.tag.trim()) || null : null };
 
   if (owner.length) {
     const d = owner[0]!;
