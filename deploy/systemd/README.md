@@ -77,3 +77,24 @@ systemctl --user enable --now msg-health.timer
 ```
 
 Look without acting: `npx tsx scripts/msg-health.ts dry`. Stop: `systemctl --user disable --now msg-health.timer`.
+
+# msg-infra-health (systemd --user) — 개요 맨 위 인프라 상태판
+
+Read-only collector, every 3 minutes → `~/.local/state/msg-infra/infra_health.json` (schema `msg-infra-health/1`). The hub's
+`GET /api/hub/infra` merges it with Quant's file (`~/quant-status/infra_health.json`, else the newest `infra_health_YYYYMMDD.json`;
+read only) by freshest timestamp per device. Not a Grok Bot routine. Never restarts/stops anything, no AWS credentials or S3,
+no sudo, no Telegram.
+
+```sh
+mkdir -p ~/.local/share/msg-infra ~/.config/systemd/user
+cp ~/ai-msg/scripts/infra-health/collect.py ~/.local/share/msg-infra/collect.py   # re-copy after changing the script
+cp ~/ai-msg/deploy/systemd/msg-infra-health.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now msg-infra-health.timer
+```
+
+- Try once: `python3 ~/.local/share/msg-infra/collect.py` (or `MSG_INFRA_DIR=/tmp/x python3 …` to write elsewhere).
+- Uninstall: `systemctl --user disable --now msg-infra-health.timer`.
+- Computers it reads: this server, MacBook (`ssh max-macbookpro`), Mac mini (`max@100.72.114.70`), `ob-collector`, `bithumb-han`,
+  `bithumb-bswife` — only the ones that already have ssh access. A host it cannot read is shown 「확인 불가」, never healthy and never "off".
+  Never add the old MacBook (100.110.43.111 / `m4max` / `macbook-m4max`).

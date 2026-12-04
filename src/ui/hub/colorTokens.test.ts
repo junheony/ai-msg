@@ -14,7 +14,7 @@ const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '');
 const read = (p: string) => strip(readFileSync(join(here, p), 'utf8'));
 const COLOUR = /#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|lab|lch|hwb)\(/gi;
 /** 토큰만 쓰는 파일 (이번 범위). 다른 화면의 하드코딩 색은 다음 작업에서 이 목록에 하나씩 넣는다. */
-export const TOKEN_ONLY = ['stable.css', 'xtg.css', 'controls/tabfocus.css', 'controls/tabnext.css', 'attention.css', 'activity.css'];
+export const TOKEN_ONLY = ['stable.css', 'xtg.css', 'controls/tabfocus.css', 'controls/tabnext.css', 'attention.css', 'activity.css', 'infra.css'];
 
 function tokens(): Map<string, string> {
   const ink = read('ink.css');

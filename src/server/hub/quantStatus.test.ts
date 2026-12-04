@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HubCardItem, HubSection } from '../../shared/hub-types';
-import { QUANT_COLLECTORS_FILE, QUANT_STATUS_FILE, quantStatusSections, readQuantStatus } from './quantStatus';
+import { QUANT_COLLECTORS_FILE, QUANT_DATA_QUALITY_FILE, QUANT_STATUS_FILE, dataQualitySection, quantStatusSections, readQuantStatus } from './quantStatus';
 import type { HubDeps } from './shared';
 
 const GEN = Date.parse('2026-11-20T01:50:15+09:00');
@@ -189,8 +189,8 @@ describe('readQuantStatus', () => {
     files[QUANT_STATUS_FILE] = JSON.stringify(feed({ issues: [{ engine: 'Han', level: 'warn', text: 'x' }] }));
     const b = await readQuantStatus(d, GEN);
     expect(reads).toEqual([
-      `${HOME}/${QUANT_STATUS_FILE}`, `${HOME}/${QUANT_COLLECTORS_FILE}`,
-      `${HOME}/${QUANT_STATUS_FILE}`, `${HOME}/${QUANT_COLLECTORS_FILE}`,
+      `${HOME}/${QUANT_STATUS_FILE}`, `${HOME}/${QUANT_COLLECTORS_FILE}`, `${HOME}/${QUANT_DATA_QUALITY_FILE}`,
+      `${HOME}/${QUANT_STATUS_FILE}`, `${HOME}/${QUANT_COLLECTORS_FILE}`, `${HOME}/${QUANT_DATA_QUALITY_FILE}`,
     ]);
     expect([a.issues, b.issues]).toEqual([0, 1]);
   });
@@ -292,4 +292,29 @@ describe('readQuantStatus', () => {
     expect(row(okx, '재고')).toContain('11/27 전액 출금');
   });
 
+});
+
+describe('dataQualitySection (QUANT 탭 수집 품질 카드)', () => {
+  it('no file yet → a plain empty state, not an empty table', () => {
+    const s = dataQualitySection(null, GEN);
+    expect(s).toMatchObject({ kind: 'text', title: '수집 품질 (오더북 판매용)' });
+    expect((s as { body: string }).body).toContain('아직 자료가 없어요');
+  });
+  it('exchanges as a list or an object; missing figures are — and never 0', () => {
+    const doc = { generated_at: new Date(GEN).toISOString(), exchanges: { binance: { coins: 312, rows_per_min: 18400.4, gaps: [] }, bybit: { coins: 280, gaps: 3, status: '지연' }, okx: { note: '아직 모름' } } };
+    const s = dataQualitySection(doc, GEN + 5 * 60_000) as { kind: string; title: string; rows: string[][] };
+    expect(s.kind).toBe('table');
+    expect(s.title).toContain('거래소 3곳');
+    expect(s.rows[0]).toEqual(['binance', '312', '18,400', '없음', '—']);
+    expect(s.rows[1]).toEqual(['bybit', '280', '—', '3곳', '지연']);
+    expect(s.rows[2]).toEqual(['okx', '—', '—', '—', '— · 아직 모름']);
+  });
+  it('a file with no exchange rows, or the wrong shape, says so', () => {
+    expect((dataQualitySection({ exchanges: [] }, GEN) as { body: string }).body).toContain('비어 있어요');
+    expect((dataQualitySection('x', GEN) as { body: string }).body).toContain('읽지 못했어요');
+  });
+  it('is only added when asked for, and readQuantStatus always asks', async () => {
+    expect(quantStatusSections(feed(), GEN).sections.some((x) => x.title.startsWith('수집 품질'))).toBe(false);
+    expect(quantStatusSections(feed(), GEN, undefined, null).sections.some((x) => x.title.startsWith('수집 품질'))).toBe(true);
+  });
 });

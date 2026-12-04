@@ -13,6 +13,7 @@ import { isRealMode } from './quantHan';
 
 export const QUANT_STATUS_FILE = 'quant-status/status.json';
 export const QUANT_COLLECTORS_FILE = 'quant-status/collectors.json';
+export const QUANT_DATA_QUALITY_FILE = 'quant-status/data_quality.json';
 /** Older than this the feed is 「갱신 안 됨」: its numbers stay on screen with the age next to them. */
 export const FEED_STALE_MS = 30 * 60_000;
 const ENGINES = ['han', 'cheon', 'okx'] as const;
@@ -188,6 +189,44 @@ export function collectorStatusSection(data: unknown, now: number): HubSection |
 }
 
 
+const DQ_TITLE = '수집 품질 (오더북 판매용)';
+/**
+ * Pure: ~/quant-status/data_quality.json → 「수집 품질」 card: per exchange the coin count, rows per minute and gaps.
+ * The file may not exist yet (Quant is building it): then a plain empty state says so instead of an empty or invented table.
+ * Read leniently (exchanges as an array or an object keyed by name; counts or lists for gaps); a missing figure is 「—」, never 0.
+ */
+export function dataQualitySection(data: unknown, now: number): HubSection {
+  const empty = (why: string): HubSection => sec.text(DQ_TITLE, why, { open: true, note: '거래소별 코인 수 · 분당 행 수 · 끊긴 구간을 보여줘요. 읽기만 해요.' });
+  if (data === null || data === undefined) return empty('아직 자료가 없어요. Quant 가 data_quality.json 을 쓰면 여기에 나와요.');
+  if (!isObj(data)) return empty('자료 파일 모양이 달라서 읽지 못했어요.');
+  const raw = data.exchanges ?? data.venues ?? data.rows;
+  const list: Record<string, unknown>[] = Array.isArray(raw) ? objs(raw) : isObj(raw) ? Object.entries(raw).flatMap(([k, v]) => (isObj(v) ? [{ exchange: k, ...v }] : [])) : [];
+  if (list.length === 0) return empty('자료 파일은 있는데 거래소 항목이 아직 비어 있어요.');
+  const gen = toIso(data.generated_at ?? data.as_of);
+  const ageMin = minutesAgo(gen, now);
+  const gapOf = (r: Record<string, unknown>): string => {
+    const g = r.gaps ?? r.gap_count ?? r.gaps_24h;
+    if (Array.isArray(g)) return g.length === 0 ? '없음' : `${fmtInt(g.length)}곳`;
+    const n = num(g);
+    return n === null ? '—' : n === 0 ? '없음' : `${fmtInt(n)}곳`;
+  };
+  const rows = list.slice(0, 40).map((r) => {
+    const coins = num(r.coins ?? r.coin_count ?? r.symbols);
+    const rpm = num(r.rows_per_min ?? r.rows_min ?? r.rpm);
+    const st = text(r.status, 20);
+    const note = text(r.note ?? r.memo, 80);
+    return [
+      text(r.exchange ?? r.venue ?? r.name, 40) || '—',
+      coins === null ? '—' : fmtInt(coins),
+      rpm === null ? '—' : fmtInt(Math.round(rpm)),
+      gapOf(r),
+      `${st || '—'}${note ? ` · ${note}` : ''}`,
+    ];
+  });
+  const stale = ageMin !== null && ageMin > 60;
+  return sec.table(`${DQ_TITLE} · 거래소 ${rows.length}곳${stale ? ' · 자료가 오래됐어요' : ''}`, ['거래소', '코인 수', '분당 행 수', '끊긴 구간', '상태'], rows, { open: true, num: [1, 2], wrap: [4], note: `자료 ${gen ? fmtKst(gen) : '시각 모름'} · ${ageText(ageMin)}` });
+}
+
 function rp(v: unknown): string {
   if (typeof v === 'number' && Number.isFinite(v)) {
     const s = v.toFixed(3);
@@ -284,7 +323,8 @@ function dwfSection(data: Record<string, unknown>, asOf: string): HubSection | n
 }
 
 /** Pure: the parsed feed → the sections. `now` decides the age only. */
-export function quantStatusSections(data: unknown, now: number, collectors?: unknown): QuantStatusRead {
+/** `dataQuality`: undefined = this caller does not ask for the 수집 품질 card; null = the file is not there (empty state); else its JSON. */
+export function quantStatusSections(data: unknown, now: number, collectors?: unknown, dataQuality?: unknown): QuantStatusRead {
   if (!isObj(data) || data.schema_version !== 1) {
     const why = !isObj(data) ? '피드 파일이 없거나 읽지 못했습니다' : `모르는 형식(schema_version ${scrub(String(data.schema_version), 8)})`;
     return { sections: [sec.text('엔진 상태', `자료 없음 — ${why}. 숫자를 보여 주지 않습니다.`, { open: true, note: 'Quant 수집기 5분 주기' })], headline: `Quant 상태 자료 없음 — ${why}`, ageMin: null, stale: true, missing: why, real: false, issues: 0 };
@@ -330,13 +370,14 @@ export function quantStatusSections(data: unknown, now: number, collectors?: unk
   const collectSec = collectorStatusSection(collectors, now);
   // 오너 t332u: 디떱 현황을 맨 위, 엔진 카드 다음, 작업 기록은 맨 아래 접기. 수집 상태 표도 아래로.
   const dwfSec = dwfSection(data, asOf);
-  return { sections: [...(dwfSec ? [dwfSec] : []), cards, issueSec, jobSec, invSec, ...(collectSec ? [{ ...collectSec, open: false }] : []), logSec], headline, ageMin, stale, missing: null, real, issues: issues.length };
+  return { sections: [...(dwfSec ? [dwfSec] : []), cards, issueSec, jobSec, invSec, ...(dataQuality === undefined ? [] : [dataQualitySection(dataQuality, now)]), ...(collectSec ? [{ ...collectSec, open: false }] : []), logSec], headline, ageMin, stale, missing: null, real, issues: issues.length };
 }
 
 /** Reads the feed fresh each call (no cache: the collector rewrites it every 5 min). Never throws. */
 export async function readQuantStatus(deps: HubDeps, now: number): Promise<QuantStatusRead> {
   let data: unknown = null;
   let collectors: unknown = null;
+  let dq: unknown = null;
   try {
     const raw = await deps.readText(path.join(deps.home, QUANT_STATUS_FILE));
     if (raw !== null && raw.length <= 4_000_000) data = JSON.parse(raw) as unknown;
@@ -345,6 +386,10 @@ export async function readQuantStatus(deps: HubDeps, now: number): Promise<Quant
     const raw = await deps.readText(path.join(deps.home, QUANT_COLLECTORS_FILE));
     if (raw !== null && raw.length <= 4_000_000) collectors = JSON.parse(raw) as unknown;
   } catch { collectors = null; }
-  return quantStatusSections(data, now, collectors);
+  try {
+    const raw = await deps.readText(path.join(deps.home, QUANT_DATA_QUALITY_FILE));
+    if (raw !== null && raw.length <= 4_000_000) dq = JSON.parse(raw) as unknown;
+  } catch { dq = null; }
+  return quantStatusSections(data, now, collectors, dq);
 }
 

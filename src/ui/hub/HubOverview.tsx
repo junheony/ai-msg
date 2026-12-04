@@ -15,6 +15,8 @@ import { seatsOf } from './board';
 import { activityVerdict, tabActivityOf } from './tabActivity';
 import { ownerDecisionsOf } from './glance';
 import { overviewBoardOn } from '../features';
+import { InfraStrip } from './InfraStrip';
+import { useInfra } from './infraApi';
 import { ApprovalInbox, inboxFoldNote } from './controls/Approvals';
 import { useCtl } from './controls/context';
 import { Recommendations } from './controls/Recommend';
@@ -291,6 +293,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   // 배포 큐가 모으는 중이면 접힌 줄에서도 보이게: '배포 대기 n건 · hh:mm 적용' (health/judge.ts 의 문구 그대로)
   const deployWait = health?.checks.find((c) => c.id === 'deploy' && c.say.startsWith('배포 대기'))?.say ?? null;
   const healthCounts = health ? [['위험', health.checks.filter((c) => c.level === 'bad').length], ['주의', health.checks.filter((c) => c.level === 'warn').length]].filter(([, n]) => n).map(([w, n]) => ` · ${w} ${n}`).join('') : '';
+  const infra = useInfra();
   const { org: orgRead, refresh: refreshOrg } = useOrgFeed();
   const org = orgRead ?? null;
   const feedRuns = ctl?.feed.runs ?? null;
@@ -407,6 +410,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
       {!status && !error && <div className="hub-notice muted hub-loading" role="status">상태를 불러오는 중…</div>}
       {status && (
         <>
+          <InfraStrip view={infra} now={now} />
           <Glance st={st} feed={ctl?.feed ?? null} runs={runs} now={now} held={held} onHold={hold} onUnhold={unhold}
             onReport={(id) => { const r = runs?.find((x) => x.id === id); if (r) setReport(r); }} onNext={onNext} onOpenInbox={() => openFold('ov-fold-inbox')}
             modes={modes} game={game} onOpenMode={(m) => onOpenMode(m as HubModeKey)}

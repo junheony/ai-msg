@@ -1,0 +1,18 @@
+# msg-infra-health — one read-only tick of the 인프라 상태판 collector (scripts/infra-health/collect.py).
+# Reads this server's /proc + df, one read-only ssh per computer that already has access, and `tailscale status --json`;
+# writes ~/.local/state/msg-infra/infra_health.json (atomic). No restart/stop, no sudo, no AWS credentials, no S3, no Telegram.
+# The script runs from a copy at ~/.local/share/msg-infra/collect.py (so a removed worktree cannot break the timer): see deploy/systemd/README.md.
+[Unit]
+Description=MSG infra health collector (read-only: disks, memory, cpu, tailnet)
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStartPre=/usr/bin/mkdir -p %h/.local/state/msg-infra
+ExecStart=/usr/bin/flock -n -E 0 %h/.local/state/msg-infra/lock /usr/bin/python3 %h/.local/share/msg-infra/collect.py
+TimeoutStartSec=90
+Nice=15
+IOSchedulingClass=idle
+CPUSchedulingPolicy=idle
+NoNewPrivileges=yes
