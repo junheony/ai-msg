@@ -127,7 +127,7 @@ export function parseTimerNext(out: string | null): string | null {
 /** Deposit warning from collateral against the clip; null = fine (or unknown). */
 export function depositWarning(collateral: number | null, clip: number | null): { short: string; why: string } | null {
   if (collateral === null) return null;
-  if (collateral < DEPOSIT_MIN_USD) return { short: '입금 필요', why: `담보 $${collateral.toFixed(0)} — $${DEPOSIT_MIN_USD} 미만이라 자동 사이징이 최소 클립으로 내려가 있어요` };
+  if (collateral < DEPOSIT_MIN_USD) return { short: '입금 필요', why: `담보 $${collateral.toFixed(0)} — 기준 $${DEPOSIT_MIN_USD} 미만` };
   if (clip !== null && clip > 0 && collateral < clip * DEPOSIT_MIN_X_CLIP) return { short: '입금 필요', why: `담보 $${collateral.toFixed(0)} — 클립 $${clip.toFixed(0)}의 ${(collateral / clip).toFixed(1)}배 (기준 ${DEPOSIT_MIN_X_CLIP}배)` };
   return null;
 }

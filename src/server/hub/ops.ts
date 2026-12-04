@@ -313,6 +313,8 @@ const usd0 = (v: number): string => `$${Math.round(v).toLocaleString('en-US')}`;
 const usdShort = (v: number): string => (v >= 1e6 ? `$${(v / 1e6).toLocaleString('en-US', { maximumFractionDigits: 2 })}M` : v >= 1e3 ? `$${(v / 1e3).toLocaleString('en-US', { maximumFractionDigits: 1 })}K` : usd0(v));
 const clockKst = (iso: string): string => fmtKst(iso).slice(-5);
 const sameKstDay = (a: string, b: number): boolean => fmtKst(a).slice(0, 5) === fmtKst(new Date(b).toISOString()).slice(0, 5);
+/** `08:30` for today (KST), `12-03 23:10` for an earlier day. */
+const stamp = (iso: string, now: number): string => (sameKstDay(iso, now) ? clockKst(iso) : fmtKst(iso));
 
 /** What the last sizing change did: the clip when it moved, else the daily volume limit. */
 function changeText(before: Sizing | null, after: Sizing | null): string | null {
@@ -342,12 +344,13 @@ function fleetTable(fp: Printer[], fleet: Fleet | null, error: string | null, by
     const a = by.get(p.profile);
     const clip = a?.sizing?.clip ?? null, vol = a?.sizing?.vol ?? null, cost = a?.sizing?.cost ?? null;
     const dw = a ? depositWarning(a.collateral?.usd ?? null, clip) : null;
-    const ratio = a?.collateral && clip ? `담보가 클립의 ${(a.collateral.usd / clip).toFixed(1)}배` : null;
-    const status = !p.up ? `정지 · ${p.sub}` : dw ? [dw.short, ratio].filter(Boolean).join(' · ') : a && a.bp24h !== null && a.bp24h > BP_WARN ? `bp 높음 · 24시간 ${fmtFix(a.bp24h, 2)}` : a ? '정상' : '—';
+    const ratio = a?.collateral && clip ? `클립의 ${(a.collateral.usd / clip).toFixed(1)}배` : null;
+    const status = !p.up ? (dw ? `정지 · ${dw.short} · 담보 ${a?.collateral ? usd0(a.collateral.usd) : '—'}` : `정지 · ${p.sub}`) : dw ? [dw.short, ratio].filter(Boolean).join(' · ') : a && a.bp24h !== null && a.bp24h > BP_WARN ? `bp 높음 · 24시간 ${fmtFix(a.bp24h, 2)}` : a ? '정상' : '—';
     const ch = a?.lastChange;
     rows.push([
       p.name,
       a?.collateral ? usd0(a.collateral.usd) : '—',
+      a?.collateral ? stamp(a.collateral.at, now) : '—',
       clip !== null ? usd0(clip) : '—',
       vol !== null ? `${usdShort(vol)}${cost !== null ? ` · 비용 ${usd0(cost)}` : ''}` : '—',
       a?.bp4h != null ? fmtFix(a.bp4h, 2) : '—',
@@ -359,18 +362,17 @@ function fleetTable(fp: Printer[], fleet: Fleet | null, error: string | null, by
   const accts = fp.map((p) => by.get(p.profile)).filter((a): a is FleetAccount => !!a);
   const markets = [...new Set(accts.flatMap((a) => a.markets6h ?? []))];
   const marketsKnown = accts.some((a) => a.markets6h !== null);
-  const stamp = (a: FleetAccount): string => (a.collateral ? (sameKstDay(a.collateral.at, now) ? clockKst(a.collateral.at) : fmtKst(a.collateral.at)) : '—');
   const lead = fleet
     ? [`${fp.filter((p) => p.up).length}/${fp.length} 가동`, marketsKnown ? `거래 마켓 ${markets.length ? markets.join('·') : '없음'} (최근 6시간)` : null, fleet.autosize.paused ? '자동 사이징 일시정지 중' : null].filter(Boolean).join(' · ')
     : `담보·사이징 읽기 실패${error ? ` · ${error}` : ''} — 아래 카드는 프린터 값`;
   const notes = [
-    accts.some((a) => a.collateral) ? `담보 기준 시각(KST): ${fp.map((p) => { const a = by.get(p.profile); return a ? `${p.name} ${stamp(a)}` : null; }).filter(Boolean).join(' · ')} — 프린터가 한 사이클(약 4시간)마다 저널에 남기는 balance 값` : null,
+    accts.some((a) => a.collateral) ? `담보 = 프린터가 한 사이클(약 4시간)마다 저널에 남기는 balance 값, 시각은 KST` : null,
     fleet?.autosize.filesOk ? `클립·한도·변경은 자동 사이징(~/risex_autosize, 3시간마다 :50 KST)${fleet.autosize.lastRunAt ? ` · 마지막 점검 ${fmtKst(fleet.autosize.lastRunAt)}` : ''}${fleet.autosize.nextRunAt ? ` · 다음 ${clockKst(fleet.autosize.nextRunAt)}` : ''}` : null,
     `입금 필요 = 담보 $100 미만 또는 클립의 ${DEPOSIT_MIN_X_CLIP}배 미만 · bp = 비용 ÷ 거래량 (왕복 합산)`,
   ].filter((x): x is string => !!x);
-  return sec.table('계정 · 담보와 사이징', ['계정', '담보', '클립', '일 한도', 'bp 4시간', 'bp 24시간', '마지막 변경', '상태'], rows, {
-    open: true, lead, note: notes.join(' · '), num: [1, 2, 3, 4, 5], wrap: [6, 7], strong: [1],
-    tips: { 1: '프린터 저널 마지막 "cost left today · balance" 값 (USD)', 2: '1회 주문 크기 (CLIP_USD)', 3: '하루 거래량 한도 · 하루 비용 한도 (DAILY_VOLUME · DAILY_COST_USD)', 4: '최근 4시간에 닫힌 왕복의 가중 평균 bp', 5: '최근 24시간 가중 평균 bp (자동 사이징은 3.3 초과면 클립을 안 올려요)', 6: '자동 사이징이 마지막으로 바꾼 시각 (KST)' },
+  return sec.table('계정 · 담보와 사이징', ['계정', '담보', '담보 시각', '클립', '일 한도', 'bp 4시간', 'bp 24시간', '마지막 변경', '상태'], rows, {
+    open: true, lead, note: notes.join(' · '), num: [1, 2, 3, 4, 5, 6], wrap: [7, 8], strong: [1],
+    tips: { 1: '프린터 저널 마지막 "cost left today · balance" 값 (USD)', 2: '그 값을 저널에 남긴 시각 (KST) — 프린터는 약 4시간마다 남겨요', 3: '1회 주문 크기 (CLIP_USD)', 4: '하루 거래량 한도 · 하루 비용 한도 (DAILY_VOLUME · DAILY_COST_USD)', 5: '최근 4시간에 닫힌 왕복의 가중 평균 bp', 6: '최근 24시간 가중 평균 bp (자동 사이징은 3.3 초과면 클립을 안 올려요)', 7: '자동 사이징이 마지막으로 바꾼 시각 (KST)' },
   });
 }
 
@@ -451,7 +453,7 @@ export async function collectOps(deps: HubDeps): Promise<HubMode> {
     const fa = fleetBy.get(p.profile);
     if (fa) {
       const dw = depositWarning(fa.collateral?.usd ?? null, fa.sizing?.clip ?? null);
-      if (dw) { alerts.push({ level: 'warn', text: `${p.name} ${dw.short} · ${dw.why}`, at: fa.collateral?.at ?? null, hint: '입금 후 자동 사이징이 클립을 다시 올려요' }); worse('warn'); decide(1, `${p.name} 담보 ${fmtUsd(fa.collateral?.usd ?? 0)} — 입금 필요`); }
+      if (dw) { alerts.push({ level: 'warn', text: `${p.name} ${dw.short} · ${dw.why}`, at: fa.collateral?.at ?? null, hint: '입금 후 자동 사이징이 클립을 다시 올려요' }); worse('warn'); decide(p.up ? 1 : 0.5, `${p.name} 담보 ${fmtUsd(fa.collateral?.usd ?? 0)} — 입금 필요`); }
       if (fa.bp24h !== null && fa.bp24h > BP_WARN && fa.rt24h !== null && fa.rt24h >= 60) { alerts.push({ level: 'warn', text: `${p.name} 24시간 ${fmtBps(fa.bp24h, 2)} — 자동 사이징 기준 ${fmtBps(BP_WARN, 1)} 초과 (클립을 못 올려요)` }); worse('warn'); decide(2, `${p.name} 24시간 비용 ${fmtBps(fa.bp24h, 2)} — 점검`); }
     }
     if (!p.up && (modePaused || p.paused === 'off')) {
@@ -520,7 +522,7 @@ export async function collectOps(deps: HubDeps): Promise<HubMode> {
 
   const sections: HubSection[] = [];
   sections.push(fleetTable(fleetPrinters, fleetRead.fleet, fleetRead.error, fleetBy, now));
-  sections.push(sec.cards(`가동 프린터 ${fleetPrinters.length}대`, fleetPrinters.map(printerCard), { open: true, cols: 2, note: `${fleetPrinters.map((p) => p.name).join('·')} — ${fleetPrinters.every((p) => p.host === 'server') ? 'systemd 서버 유닛' : 'systemd 서버 유닛 · 맥북은 launchd(ssh 읽기 전용)'} · 하트비트는 프린터 상태 API·미러 파일 기준 · PnL = −오늘 비용 · 평생 = 데몬 파일 누적(리셋 이후), 원장 누적 = 상태 API 원장(메인만)` }));
+  sections.push(sec.cards(`프린터 ${fleetPrinters.length}대`, fleetPrinters.map(printerCard), { open: true, cols: 2, note: `${fleetPrinters.map((p) => p.name).join('·')} — ${fleetPrinters.every((p) => p.host === 'server') ? 'systemd 서버 유닛' : 'systemd 서버 유닛 · 맥북은 launchd(ssh 읽기 전용)'} · 하트비트는 프린터 상태 API·미러 파일 기준 · PnL = −오늘 비용 · 평생 = 데몬 파일 누적(리셋 이후), 원장 누적 = 상태 API 원장(메인만)` }));
   if (costObj) sections.push(costGrid(costObj));
   const laneRows: string[][] = [];
   for (const p of printers) for (const l of p.lanes) {

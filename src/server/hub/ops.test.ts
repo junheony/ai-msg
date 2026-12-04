@@ -92,12 +92,12 @@ const section = (secs: HubSection[], title: RegExp): HubSection | undefined => s
 const PRINTER_ORDER = ['메인', '서브1', '서브2', '서브3', 'Ark', '깨부부', 'don lee', 'BS'];
 /** Every printer card, running ones and the collapsed 정지 group's, in the fixed 메인 … BS order. */
 const cards = (secs: HubSection[]): HubCardItem[] => {
-  const live = (section(secs, /^가동 프린터/) as Extract<HubSection, { kind: 'cards' }>).items;
+  const live = (section(secs, /^프린터 \d+대$/) as Extract<HubSection, { kind: 'cards' }>).items;
   const group = secs.find((x): x is Extract<HubSection, { kind: 'group' }> => x.kind === 'group');
   const parked = group ? group.sections.flatMap((x) => (x.kind === 'cards' ? x.items : [])) : [];
   return [...live, ...parked].sort((a, b) => PRINTER_ORDER.indexOf(a.title) - PRINTER_ORDER.indexOf(b.title));
 };
-const activeCards = (secs: HubSection[]): HubCardItem[] => (section(secs, /^가동 프린터/) as Extract<HubSection, { kind: 'cards' }>).items;
+const activeCards = (secs: HubSection[]): HubCardItem[] => (section(secs, /^프린터 \d+대$/) as Extract<HubSection, { kind: 'cards' }>).items;
 const fleetTable = (secs: HubSection[]): Extract<HubSection, { kind: 'table' }> => section(secs, /^계정 · 담보와 사이징$/) as Extract<HubSection, { kind: 'table' }>;
 const rowOf = (c: HubCardItem, label: string): string | undefined => c.rows.find((r) => r.label === label)?.value;
 const noHome = (v: unknown): void => { expect(JSON.stringify(v)).not.toContain(HOME); expect(JSON.stringify(v)).not.toMatch(/\/home\/[a-z]/); };
@@ -144,7 +144,7 @@ describe('OPS collector', () => {
     expect(m.page!.kpis.map((k) => [k.label, k.value])).toEqual([['오늘 거래량', '$470,000'], ['오늘 비용', '$92.50'], ['평균 bps', '1.97'], ['가동 프린터', '8/8'], ['담보 합', '—'], ['HALT · 최근 6시간', '—'], ['7일 XAU 왕복 비용', '2.00'], ['메이커 체결률', '35.5%']]);
     expect(m.page!.kpis[1]).toMatchObject({ status: 'warn', hint: 'PnL −$92.50 · 거래량 프린터' });
     expect(m.page!.sections[0]).toMatchObject({ kind: 'table', title: '계정 · 담보와 사이징', open: true });
-    expect(m.page!.sections[1]).toMatchObject({ kind: 'cards', title: '가동 프린터 8대', open: true, cols: 2 });
+    expect(m.page!.sections[1]).toMatchObject({ kind: 'cards', title: '프린터 8대', open: true, cols: 2 });
     const cs = cards(m.page!.sections);
     expect(cs.map((c) => [c.title, c.badge, c.state])).toEqual([['메인', '서버', 'ok'], ['서브1', '서버', 'ok'], ['서브2', '맥북', 'ok'], ['서브3', '맥북', 'ok'], ['Ark', '서버', 'ok'], ['깨부부', '서버', 'ok'], ['don lee', '서버', 'ok'], ['BS', '서버', 'ok']]);
     expect(cs[0]!.sub).toBe('가동 1일 1시간 · 하트비트 40초 전');
@@ -493,14 +493,14 @@ describe('OPS collector', () => {
       expect(m.metrics['프린터']).toBe('4/4');
       expect(m.paused).toBeUndefined();
       const t = fleetTable(m.page!.sections);
-      expect(t.columns).toEqual(['계정', '담보', '클립', '일 한도', 'bp 4시간', 'bp 24시간', '마지막 변경', '상태']);
-      expect(t.rows.map((r) => r.slice(0, 6))).toEqual([['Ark', '$2,799', '$360', '$360K · 비용 $145', '2.40', '3.60'], ['깨부부', '$1,075', '$300', '$300K · 비용 $80', '2.50', '3.75'], ['don lee', '$93', '$60', '$100K · 비용 $15', '2.30', '3.45'], ['BS', '$1,200', '$320', '$320K · 비용 $90', '2.60', '3.90']]);
-      expect(t.rows[0]![6]).toMatch(/^\d\d-\d\d \d\d:\d\d · 클립 \$300→\$360$/);
-      expect(t.rows[2]![6]).toMatch(/클립 \$100→\$60$/);
-      expect(t.rows.map((r) => r[7]!.split(' · ')[0])).toEqual(['bp 높음', 'bp 높음', '입금 필요', 'bp 높음']);
-      expect(t.rows[2]![7]).toBe('입금 필요 · 담보가 클립의 1.6배');
+      expect(t.columns).toEqual(['계정', '담보', '담보 시각', '클립', '일 한도', 'bp 4시간', 'bp 24시간', '마지막 변경', '상태']);
+      expect(t.rows.map((r) => r.slice(0, 7))).toEqual([['Ark', '$2,799', '18:50', '$360', '$360K · 비용 $145', '2.40', '3.60'], ['깨부부', '$1,075', '18:50', '$300', '$300K · 비용 $80', '2.50', '3.75'], ['don lee', '$93', '18:50', '$60', '$100K · 비용 $15', '2.30', '3.45'], ['BS', '$1,200', '18:50', '$320', '$320K · 비용 $90', '2.60', '3.90']]);
+      expect(t.rows[0]![7]).toMatch(/^\d\d-\d\d \d\d:\d\d · 클립 \$300→\$360$/);
+      expect(t.rows[2]![7]).toMatch(/클립 \$100→\$60$/);
+      expect(t.rows.map((r) => r[8]!.split(' · ')[0])).toEqual(['bp 높음', 'bp 높음', '입금 필요', 'bp 높음']);
+      expect(t.rows[2]![8]).toBe('입금 필요 · 클립의 1.6배');
       expect(t.lead).toBe('4/4 가동 · 거래 마켓 SPY (최근 6시간)');
-      expect(t.note).toContain('담보 기준 시각(KST)');
+      expect(t.note).toContain('시각은 KST');
       expect(t.note).toContain('다음 21:50');
       // the warning is an alert and the decision; parked printers are in the collapsed group only
       expect(m.alerts.find((a) => /don lee 입금 필요/.test(a.text))).toMatchObject({ level: 'warn' });
@@ -517,12 +517,25 @@ describe('OPS collector', () => {
       noHome(m);
     });
 
+    it('the 12-04 12:02 BS case: collateral fell to $12.96, the printer refuses and stops — 3/4, row says 정지 · 입금 필요, decision is the deposit', async () => {
+      const fx = live4();
+      const bsLine = `${new Date(NOW - 5 * 60_000).toISOString().replace(/\.\d+Z$/, '+00:00')} h env[1]: [x] cycle 9: $213,381 volume and $63.28 cost left today · balance $12.96 · patient_close arm 480 (#78)`;
+      fx.journal = { ...fx.journal!, bs: `${fx.journal!.bs}\n${bsLine}` };
+      fx.units!['risex-printer@bs.service'] = { ...UNIT_DEAD, ActiveState: 'failed', SubState: 'failed', Result: 'exit-code', UnitFileState: 'enabled' };
+      Object.assign((fx.status as typeof STATUS).accounts.rows[7]!, { daemon: 'stalled' });
+      const m = await collectOps(deps(fx).deps);
+      expect(m.page!.headline).toBe('프린터 3/4 가동 — BS 정지');
+      expect(fleetTable(m.page!.sections).rows[3]).toEqual(expect.arrayContaining(['BS', '$13', '정지 · 입금 필요 · 담보 $13']));
+      expect(m.page!.decision).toBe('BS 담보 $12.96 — 입금 필요');
+      expect(m.alerts.find((a) => /BS 입금 필요/.test(a.text))?.text).toBe('BS 입금 필요 · 담보 $13 — 기준 $100 미만');
+    });
+
     it('a journal that cannot be read is unknown, never $0 or 0 HALT', async () => {
       const fx = live4();
       fx.journal = {};
       const m = await collectOps(deps(fx).deps);
       const t = fleetTable(m.page!.sections);
-      expect(t.rows.map((r) => [r[1], r[4], r[5]])).toEqual([['—', '—', '—'], ['—', '—', '—'], ['—', '—', '—'], ['—', '—', '—']]);
+      expect(t.rows.map((r) => [r[1], r[2], r[5], r[6]])).toEqual([['—', '—', '—', '—'], ['—', '—', '—', '—'], ['—', '—', '—', '—'], ['—', '—', '—', '—']]);
       expect(t.lead).toBe('4/4 가동');
       expect(m.page!.kpis.find((k) => k.label === '담보 합')).toMatchObject({ value: '—' });
       expect(m.page!.kpis.find((k) => k.label === 'HALT · 최근 6시간')).toMatchObject({ value: '—', hint: '저널 읽기 실패' });
