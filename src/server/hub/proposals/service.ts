@@ -18,6 +18,8 @@ import { BAR_MS, flowShare, generate } from './rules';
 import { createProposalStore, currentVersion, type LiveState, type ProposalStore } from './store';
 import type { Bar5 } from '../../../shared/proposal-types';
 import { allowProposal } from '../signalPolicy';
+import { OI_HIST_LIMIT, oiSnapshot } from './oiSnapshot';
+import type { OiAtProposal } from '../../../shared/proposal-types';
 
 export const TICK_MS = 60_000;
 export const SCAN_PER_TICK = 60;
@@ -81,6 +83,7 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
   let loaded: Promise<void> | null = null, timer: ReturnType<typeof setInterval> | null = null, busy = false;
   let lastAt: number | null = null, lastError: string | null = null, pausedUntil = 0, fails = 0, scanned = 0, lastUniAt = 0;
   const prices = new Map<string, number>(), funding = new Map<string, number>();
+  const fundingSeen = new Map<string, { rate: number; at: number }>(); // only a real, finite premiumIndex rate (the map above falls back to 0)
 
   const load = () => (loaded ??= (async () => {
     live = await store.loadLive();
@@ -107,6 +110,15 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
   };
   const get = (p: string) => deps.fetchJson(`${FAPI}${p}`, 15_000);
   const klines = async (sym: string, limit: number) => parseKlines(await get(`/fapi/v1/klines?symbol=${sym}USDT&interval=5m&limit=${limit}`), now());
+
+  /** OI + funding as of this moment for a fresh proposal: one public GET; a failure stores null + reason (the proposal is kept). */
+  async function oiAtProposal(sym: string): Promise<OiAtProposal> {
+    const t = now(), fs = fundingSeen.get(sym);
+    const base = { now: t, funding: fs ? fs.rate : null, fundingAt: fs ? fs.at : null };
+    if (paused()) return oiSnapshot(null, { ...base, error: 'rate limit 대기 중' });
+    try { return oiSnapshot(await get(`/futures/data/openInterestHist?symbol=${sym}USDT&period=5m&limit=${OI_HIST_LIMIT}`), base); }
+    catch (e) { fail(`${sym} OI(제안 시점): `, e); return oiSnapshot(null, { ...base, error: e instanceof Error ? e.message : String(e) }); }
+  }
 
   async function exitView(p: Proposal, bars: readonly Bar5[]): Promise<ExitView> {
     const flow = bars.length >= 6 ? flowShare(bars, bars.length - 1, 6) : null;
@@ -173,6 +185,7 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
           const chg = oiChgOf(await get(`/futures/data/openInterestHist?symbol=${sym}USDT&period=5m&limit=${params.oiBars + 1}`), params.oiBars);
           g = generate({ sym, bars, i, oiChg: chg }, params);
         }
+        let oiSnap: OiAtProposal | null = null; // one OI read per symbol and bar, shared by its drafts
         for (const d of g.drafts) {
           if (!allowProposal(d.dir, d.kind)) continue; // TR-3 signal policy
           if (live.active.some((p) => p.sym === sym && p.dir === d.dir)) continue;
@@ -184,7 +197,8 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
             const lv = (a: string[][] | undefined): Level[] => (a ?? []).map((x) => [Number(x[0]), Number(x[1])] as Level);
             wall = depthNote(d.dir, d, lv(book.bids), lv(book.asks));
           } catch (e) { if (fail(`${sym} depth: `, e)) break; }
-          const p = freeze(d, { sym, ver: v.ver, params, now: now(), signalClose: bars[i]!.t + BAR_MS, fundingRate: funding.get(sym) ?? 0, wall });
+          oiSnap ??= await oiAtProposal(sym);
+          const p = freeze(d, { sym, ver: v.ver, params, now: now(), signalClose: bars[i]!.t + BAR_MS, fundingRate: funding.get(sym) ?? 0, wall, oi: oiSnap });
           if (live.active.some((x) => x.id === p.id)) continue;
           live.active.push(p);
           await store.appendEvent('frozen', p, now());
@@ -206,6 +220,7 @@ export function createProposalService(deps: ProposalDeps): ProposalService {
           if (!r.symbol.endsWith('USDT')) continue;
           const b = r.symbol.slice(0, -4);
           prices.set(b, Number(r.markPrice)); funding.set(b, Number(r.lastFundingRate) || 0);
+          if (r.lastFundingRate !== '' && r.lastFundingRate != null && Number.isFinite(Number(r.lastFundingRate))) fundingSeen.set(b, { rate: Number(r.lastFundingRate), at: now() });
         }
       } catch (e) { fail('premiumIndex: ', e); }
       await advanceOpen();

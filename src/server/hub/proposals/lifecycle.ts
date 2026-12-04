@@ -6,7 +6,7 @@
  * time held (long pays a positive rate). Same code in the live scanner and the backtest.
  */
 import { ENTRY_COST } from '../../../shared/entry-plan';
-import type { Bar5, PropDir, PropResult, Proposal, RuleParams, PropSummary } from '../../../shared/proposal-types';
+import type { Bar5, PropDir, PropResult, Proposal, RuleParams, PropSummary, OiAtProposal } from '../../../shared/proposal-types';
 import { BAR_MS, type Draft } from './rules';
 
 const FUNDING_MS = 8 * 3_600_000;
@@ -14,7 +14,7 @@ const FUNDING_MS = 8 * 3_600_000;
 export type FundingSum = (from: number, to: number) => number;
 export const estimateFunding = (rate: number): FundingSum => (from, to) => Math.max(0, Math.floor(to / FUNDING_MS) - Math.floor(from / FUNDING_MS)) * rate;
 
-export function freeze(d: Draft, o: { sym: string; ver: number; params: RuleParams; now: number; signalClose: number; fundingRate: number; wall?: string | null }): Proposal {
+export function freeze(d: Draft, o: { sym: string; ver: number; params: RuleParams; now: number; signalClose: number; fundingRate: number; wall?: string | null; oi?: OiAtProposal }): Proposal {
   const id = `${o.sym}:${d.dir}:${d.kind}:${o.signalClose}`;
   return {
     id, sym: o.sym, tf: '5m', dir: d.dir, trigger: d.trigger, kind: d.kind, ver: o.ver,
@@ -24,6 +24,7 @@ export function freeze(d: Draft, o: { sym: string; ver: number; params: RulePara
     touchTol: d.touchTol, fundingRate: o.fundingRate, reason: d.reason, condition: d.condition, estimated: true,
     status: 'pending', statusAt: o.now, fill: null, firedAt: null, checkedTo: o.signalClose, result: null, post: null,
     ctx: { flow: d.ctx.flow, oiChg: d.ctx.oiChg, atrPct: d.ctx.atrPct, wall: o.wall ?? null }, src: d.src,
+    ...(o.oi ? { oi: o.oi } : {}),
   };
 }
 

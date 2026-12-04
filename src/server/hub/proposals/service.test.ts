@@ -54,6 +54,31 @@ describe('service tick', () => {
     expect(lines.filter((l) => l.type === 'frozen')).toHaveLength(a.active.length);
     expect(a.scan.universe).toBe(1); expect(a.paper_only).toBe(true);
   });
+  it('records OI, the 1h/4h/24h changes and funding on each proposal at the moment it is frozen (point-in-time, null + reason when unknown)', async () => {
+    const hist = Array.from({ length: 300 }, (_, i) => ({ sumOpenInterestValue: String(1_000_000 + i * 1000), timestamp: NOW - 60_000 - (299 - i) * 300_000 }));
+    const svc = createProposalService({ stateDir: dir, fetchJson: fake([], { oi: [...hist, { sumOpenInterestValue: '99999999999', timestamp: NOW + 300_000 }] }), now: () => NOW });
+    await svc.tick();
+    const a = (await svc.snapshot()).active;
+    expect(a.length).toBeGreaterThan(0);
+    for (const p of a) {
+      expect(p.oi?.value).toBe(1_000_000 + 299 * 1000); // the future sample is not used
+      expect(p.oi?.at).toBe(NOW); expect(p.oi?.asOf).toBe(NOW - 60_000);
+      expect(p.oi?.chg1h).toBeGreaterThan(0); expect(p.oi?.chg4h).toBeGreaterThan(0); expect(p.oi?.chg24h).toBeGreaterThan(0);
+      expect(p.oi?.funding).toBe(0.0001);
+    }
+    // frozen means frozen: the logged line carries the same oi
+    const lines = (await readFile(path.join(dir, 'entry-proposals', 'proposals.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l) as { type: string; p: { oi?: unknown } });
+    for (const l of lines.filter((x) => x.type === 'frozen')) expect(l.p.oi).toEqual(a[0]!.oi);
+  });
+  it('an OI answer whose rows carry no timestamp keeps the proposal with null OI and a reason (no 0, no later fill)', async () => {
+    const svc = createProposalService({ stateDir: dir, fetchJson: fake([]), now: () => NOW }); // default OI rows: rising, but unstamped (so unusable as point-in-time)
+    await svc.tick();
+    const a = (await svc.snapshot()).active;
+    expect(a.length).toBeGreaterThan(0);
+    for (const p of a) { expect(p.oi?.value).toBeNull(); expect(p.oi?.chg1h).toBeNull(); expect(p.oi?.why.value).toBeTruthy(); expect(p.oi?.funding).toBe(0.0001); }
+    await svc.tick(); // a later tick does not touch the frozen field
+    for (const p of (await svc.snapshot()).active) expect(p.oi?.value).toBeNull();
+  });
   it('public GETs only, to the futures host', async () => {
     const log: string[] = [];
     await createProposalService({ stateDir: dir, fetchJson: fake(log), now: () => NOW }).tick();

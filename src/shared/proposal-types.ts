@@ -43,6 +43,20 @@ export interface PostMortem {
   /** One line with the numbers behind the tags. */ note: string;
 }
 
+/**
+ * Open interest and funding as known the moment the proposal was made (no lookahead; never back-filled).
+ * `value` = OI in USD (Binance 5m `sumOpenInterestValue`, newest sample at or before `at`), `chgNh` = fraction change
+ * (0.02 = +2 %) against the sample N hours before that one, `funding` = last funding rate (fraction per period) from premiumIndex.
+ * A value that could not be known is null and `why[field]` says why. Absent on proposals made before this field existed.
+ */
+export interface OiAtProposal {
+  /** ms when it was read (= proposal creation). */ at: number;
+  /** ms stamp of the newest OI sample used; null = none. */ asOf: number | null;
+  value: number | null; chg1h: number | null; chg4h: number | null; chg24h: number | null;
+  funding: number | null; /** ms stamp of the premiumIndex read; null = none. */ fundingAt: number | null;
+  why: Partial<Record<'value' | 'chg1h' | 'chg4h' | 'chg24h' | 'funding', string>>;
+}
+
 export interface Proposal {
   id: string; sym: string; tf: '5m'; dir: PropDir; trigger: PropTrigger; kind: PropKind;
   /** Rule version that generated it — kept to the end. */ ver: number;
@@ -58,6 +72,8 @@ export interface Proposal {
   ctx: { flow: number | null; oiChg: number | null; atrPct: number; wall: string | null };
   /** 손절·1차·2차를 뽑은 자리(「1h 스윙 저점」·「거래량 매물대」). 이 필드가 생기기 전 기록에는 없다. */
   src?: PropLevelSrc;
+  /** OI / funding at proposal time (point-in-time). Absent on older records. */
+  oi?: OiAtProposal;
 }
 /** 레벨 출처 — 사람이 읽는 한국어 한 마디. */
 export interface PropLevelSrc { sl: string; t1: string; t2: string }
