@@ -39,6 +39,8 @@
 .ta-name { grid-area: name; display: flex; flex-direction: column; min-width: 0; }
 .ta-tab { font-weight: 600; color: var(--fg-strong); overflow-wrap: anywhere; }
 .ta-sub { font-size: var(--fs-xs); color: var(--muted); overflow-wrap: anywhere; }
+.ta-nums { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 2px; font-size: var(--fs-xs); color: var(--muted); }
+.ta-nums b { font-weight: 600; color: var(--fg-strong); }
 .ta-doing { grid-area: doing; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ta-doing > .ta-line { color: var(--fg-strong); }
 .ta-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }

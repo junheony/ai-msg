@@ -17,7 +17,7 @@ import type { ControlsState, RunItem } from './controls/types';
 import type { Leak } from './briefing';
 import { endOf, isLive, runText } from './briefing';
 import type { OwnerDecide } from './glance';
-import { causeOf, LAMP_WORD } from './board';
+import { causeOf, LAMP_WORD, numsOf, type TileNum } from './board';
 import { HUB_MODES, modeLabel, type HubModeDef, type HubModeKey } from './modes';
 import { isTechnical, plain } from './plain';
 import { fmtKstFull, relTime } from './time';
@@ -63,6 +63,8 @@ export interface ActRow {
   drive: Drive | null;
   /** The mode's own badge in the owner's words (PAPER ONLY → 모의 거래만), said beside the name; null = none. */
   tag: string | null;
+  /** The tab's own numbers (the 경보판 tiles' KPIs, board.ts numsOf); empty = the feed has none. */
+  nums: TileNum[];
 }
 
 export interface ActCounts { owner: number; blocked: number; warn: number; running: number; idle: number; none: number; total: number }
@@ -148,7 +150,7 @@ const NO_FEED = '이 탭은 상태 피드가 없어요';
 
 interface Base { key: string; name: string; open: HubModeKey }
 const row = (b: Base, x: Partial<ActRow> & { state: ActState }): ActRow => ({
-  doing: null, noData: null, engine: null, at: null, atKind: null, last: null, why: null, who: null, drive: null, tag: null, ...b, ...x, word: x.word ?? ACT_WORD[x.state],
+  doing: null, noData: null, engine: null, at: null, atKind: null, last: null, why: null, who: null, drive: null, tag: null, nums: [], ...b, ...x, word: x.word ?? ACT_WORD[x.state],
 });
 
 function tabRow(b: Base, mode: HubMode | null, rs: readonly RunItem[], owner: readonly OwnerDecide[], leaks: readonly Leak[], st: ControlsState | null, now: number): ActRow {
@@ -158,7 +160,7 @@ function tabRow(b: Base, mode: HubMode | null, rs: readonly RunItem[], owner: re
   const ranOn = live ?? done;
   const engine = ranOn ? engineOfRun(ranOn) : null;
   const lastAt = latest(done ? new Date(endOf(done)).toISOString() : null, mode?.lastActivity);
-  const common = { last, engine, tag: mode?.tag?.trim() ? ownerText(mode.tag.trim()) || null : null };
+  const common = { last, engine, nums: mode ? numsOf(mode) : [], tag: mode?.tag?.trim() ? ownerText(mode.tag.trim()) || null : null };
 
   if (owner.length) {
     const d = owner[0]!;

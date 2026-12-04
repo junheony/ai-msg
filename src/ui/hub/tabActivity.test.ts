@@ -1,10 +1,14 @@
 /** 개요 「탭마다 지금 하는 일」 (tabActivity.ts): order, honest gaps, owner vs running, engines, KST time, counts = rows. */
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { HubMode } from '../../shared/hub-types';
 import type { OrgSnapshot } from '../../shared/org-types';
 import type { ApprovalItem, ControlsState, RunItem } from './controls/types';
 import type { Leak } from './briefing';
 import type { OwnerDecide } from './glance';
+import { numsOf } from './board';
 import { HUB_MODES } from './modes';
 import { ACT_ORDER, activityVerdict, atText, countsOfRows, driveOfRun, engineName, engineOfRun, loopWhy, rowKeyOf, tabActivityOf, type ActInput } from './tabActivity';
 
@@ -156,5 +160,30 @@ describe('time', () => {
   it('a finished run gives the last result and the last activity time', () => {
     const r = byKey({ modes: [mode({ id: 'trading', lastActivity: ago(90) })], runs: [run({ mode: 'trading', statusKind: 'done', endedAt: ago(20) })] }).trading!;
     expect(r).toMatchObject({ state: 'idle', last: '끝남 · 매수 신호 점검', at: ago(20), atKind: 'last' });
+  });
+});
+
+describe('the tiles the board replaced', () => {
+  it("a tab row keeps the tile's numbers (board.ts numsOf), even while it waits on the owner; no feed, no numbers", () => {
+    const m = mode({ id: 'trading', page: { kpis: [{ label: '일간 손익', value: '+12.4', unit: 'USDT' }] } as unknown as HubMode['page'], metrics: { '할 일': 3 } });
+    const rows = byKey({ modes: [m], decide: [ask('trading')] });
+    expect(rows.trading).toMatchObject({ state: 'owner', nums: numsOf(m) });
+    expect(rows.trading!.nums.map((n) => n.label)).toContain('일간 손익');
+    expect(rows.design!.nums).toEqual([]);
+  });
+});
+
+describe('colour tokens', () => {
+  const css = (p: string) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), p), 'utf8');
+  it('주의 is --warn and 오너 확인 대기 is --gauge-warn (#f5b544), two different colours', () => {
+    const a = css('activity.css');
+    expect(a).toMatch(/\[data-state="owner"\][^{]*\{[^}]*background: var\(--gauge-warn\)/);
+    expect(a).toMatch(/\[data-state="warn"\][^{]*\{[^}]*background: var\(--warn\)/);
+    expect(a).not.toMatch(/\[data-state="warn"\][^{]*\{[^}]*--gauge-warn/);
+    const ink = css('ink.css');
+    const v = (name: string) => new RegExp(`${name}:\\s*(#[0-9a-f]+)`, 'i').exec(ink)?.[1]?.toLowerCase();
+    expect(v('--gauge-warn')).toBe('#f5b544');
+    expect(v('--warn')).toBeTruthy();
+    expect(v('--warn')).not.toBe(v('--gauge-warn'));
   });
 });
