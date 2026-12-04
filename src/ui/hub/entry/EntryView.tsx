@@ -9,7 +9,7 @@
  * the evidence registry accepts no strategy. Every interaction is a hash link (`#entry=SYM&tf=&f=&l=&m=`) or a plain
  * disclosure — no control, no order, nothing stored.
  */
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, type ReactNode } from 'react';
 import type { FrozenMeta, FrozenTrigger } from '../../../shared/entry-plan';
 import type { NexusPanel } from '../../../shared/hub-types';
 import type { SrSnapshot } from '../../../shared/sr-types';
@@ -30,6 +30,7 @@ import {
 } from './entryModel';
 import { FLOW_KO, fixFcv, type FcvFlowFeed } from './fcvFlow';
 import { PaperbookCard } from './PaperbookCard';
+import { buildEvidence, expiryLeft, ladder, nexusDigest, readExtras, readScore, VERIFY_KO, type EvItem, type Extras, type Ladder, type SrView } from './planView';
 import { ProposalsPanel } from './ProposalsPanel';
 import { FusionRankingPanel } from './FusionRankingPanel';
 import { usePolled } from './usePolled';
@@ -57,24 +58,46 @@ const STATUS_KO: Record<FrozenMeta['status'], string> = { pending: '대기', tri
 
 /* ───────── pieces ───────── */
 
+/** 가격 자 — 손절·진입·목표(와 현재가)가 한 눈금 위 어디에 있는지. 장식이 아니라 위치 정보라 숫자는 옆에 따로 적힌다. */
+function Ladder({ l, big = false }: { l: Ladder | null; big?: boolean }) {
+  if (!l) return null;
+  const pos = (v: number) => `${v.toFixed(2)}%`;
+  return (
+    <div className={`en-ladder${big ? ' big' : ''}`} aria-hidden="true" data-testid={big ? 'en-ladder-big' : undefined}>
+      <span className="en-ladder-track" />
+      {l.risk && <span className="en-ladder-seg risk" style={{ left: pos(l.risk.from), width: pos(l.risk.to - l.risk.from) }} />}
+      {l.reward && <span className="en-ladder-seg reward" style={{ left: pos(l.reward.from), width: pos(l.reward.to - l.reward.from) }} />}
+      {l.marks.map((m) => <span key={m.id} className={`en-ladder-tick ${m.id}`} style={{ left: pos(m.at) }}>{big && <i className={`en-ladder-lab ${m.id === 'now' ? 'top' : `row${m.row}`}`}>{m.label}</i>}</span>)}
+    </div>
+  );
+}
+
 function Card({ row, on, href, gate, now }: { row: EntryRow; on: boolean; href: string; gate: Gate; now: number }) {
   const { minR, entryMaxAtr } = gate;
   if (isEntryError(row)) return <li className="en-card err" data-testid={`en-card-${row.sym}`}><a href={href} className={on ? 'on' : ''} aria-current={on ? 'true' : undefined}><b className="en-sym">{row.sym}</b> <span className="en-note">오류 · {saidError(row.error)}</span></a></li>;
   const b = row.best;
   const net = bestNetR(row), stale = rowStaleNote(row, now);
+  const st = b?.frozen ? STATUS_KO[b.frozen.status] : null;
   return (
-    <li className={`en-card${b ? (b.ok ? ' ok' : ' weak') : ' none'}`} data-testid={`en-card-${row.sym}`}>
+    <li className={`en-card${b ? (b.ok ? ' ok' : ' weak') : ' none'}${b ? ` ${b.dir.toLowerCase()}` : ''}`} data-testid={`en-card-${row.sym}`}>
       <a href={href} className={on ? 'on' : ''} aria-current={on ? 'true' : undefined}>
         <div className="en-card-top">
           <b className="en-sym">{row.sym}</b>
           {b && <span className={`en-dir ${b.dir.toLowerCase()}`}>{DIR_KO[b.dir]}</span>}
-          <span className="en-px">{px(row.price)} <span className={row.ch24 !== null && row.ch24 < 0 ? 'neg' : 'pos'}>{pct(row.ch24)}</span></span>
           {b ? <span className="en-r" title={`1차 목표까지 순 R · ${COST_NOTE}`}>{r(net)}<small>1차{b.frozen ? ' · 고정' : ''}</small></span> : <span className="en-note">{noSetupReason(row, minR, entryMaxAtr)}</span>}
         </div>
+        <div className="en-card-sub">
+          <span className="en-px">{px(row.price)} <span className={row.ch24 !== null && row.ch24 < 0 ? 'neg' : 'pos'}>{pct(row.ch24)}</span></span>
+          {st && <span className={`en-st st-${b!.frozen!.status}`}>{st}</span>}
+        </div>
+        {b && <Ladder l={ladder(b, row.price)} />}
         {b && (
-          <div className="en-card-nums">
-            <span>진입 <b>{px(b.entry, row.price)}</b>{refilled(b) && <small> 실제 {px(b.frozen!.audit!.fillPx!, row.price)}</small>}</span><span>손절 <b>{px(b.sl, row.price)}</b> <small>{pct(-(stopPct(b) ?? 0))}</small></span><span>1차 <b>{px(b.t1, row.price)}</b></span>{b.t2 !== null && <span>2차 <b>{px(b.t2, row.price)}</b></span>}
-          </div>
+          <dl className="en-card-nums">
+            <div><dt>진입</dt><dd>{px(b.entry, row.price)}{refilled(b) && <small>실제 {px(b.frozen!.audit!.fillPx!, row.price)}</small>}</dd></div>
+            <div className="sl"><dt>손절</dt><dd>{px(b.sl, row.price)}<small>{pct(-(stopPct(b) ?? 0))}</small></dd></div>
+            <div className="tp"><dt>1차</dt><dd>{px(b.t1, row.price)}</dd></div>
+            <div className="tp"><dt>2차</dt><dd>{b.t2 !== null ? px(b.t2, row.price) : '—'}</dd></div>
+          </dl>
         )}
         <div className="en-card-meta">
           <span>ATR {pct(row.atr_pct, 1)}</span><span>RSI 4h {row.rsi4h?.toFixed(0) ?? '—'}</span>
@@ -97,69 +120,128 @@ export function auditFailLine(rows: readonly EntryRow[]): string | null {
   return k === shown.length ? `${k}개 모두 실제 진입가 기준 탈락` : `${shown.length}개 중 ${k}개 실제 진입가 기준 탈락`;
 }
 
-function FreezeStrip({ f, price }: { f: FrozenMeta; price: number }) {
+function FreezeStrip({ f, price, now }: { f: FrozenMeta; price: number; now: number }) {
+  const left = expiryLeft(f.expiresAt, now);
   return (
-    <div className="en-pc-meta" data-testid="en-freeze">
-      <span><b>{f.tf.toUpperCase()}</b></span>
-      <span>생성 <b>{kst(f.createdAt)}</b></span>
-      <span>신호봉 <b>{kst(f.signalBarClose)}</b> 마감</span>
-      <span>{TRIGGER_KO[f.triggerType]} <b>{px(f.triggerPrice, price)}</b></span>
-      <span>만료 <b>{kst(f.expiresAt)}</b> ({f.expiryBars}봉)</span>
-      <span>무효 <b>4H 종가 {f.invalidation.side === 'close_below' ? '<' : '>'} {px(f.invalidation.level, price)}</b></span>
+    <dl className="en-pc-meta" data-testid="en-freeze">
+      <div><dt>기준 봉</dt><dd>{f.tf.toUpperCase()}</dd></div>
+      <div><dt>생성</dt><dd>{kst(f.createdAt)}</dd></div>
+      <div><dt>신호봉 마감</dt><dd>{kst(f.signalBarClose)}</dd></div>
+      <div><dt>진입 방식</dt><dd>{TRIGGER_KO[f.triggerType]} {px(f.triggerPrice, price)}</dd></div>
+      <div className={left === '만료됨' ? 'late' : undefined}><dt>만료</dt><dd>{kst(f.expiresAt)} <small>{f.expiryBars}봉{left ? ` · ${left}` : ''}</small></dd></div>
+      <div><dt>무효 조건</dt><dd>4H 종가 {f.invalidation.side === 'close_below' ? '<' : '>'} {px(f.invalidation.level, price)}</dd></div>
+    </dl>
+  );
+}
+
+const sgn = (v: number | null, d = 1): string => (v === null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}%`);
+/** 예약 슬롯 — 새 생성기(이벤트 제안)의 가족 · 검증 상태 · 점수 · 이유 3줄. 필드가 없으면 그려지지 않는다. */
+function ExtrasBlock({ x }: { x: Extras }) {
+  const sc = x.score;
+  return (
+    <div className="en-pc-x" data-testid="en-pc-x">
+      {(x.family || x.verify) && <div className="en-pc-x-head">{x.family && <span className="en-chip weak">{x.family}</span>}{x.verify && <span className={`en-vf ${x.verify}`} data-testid="en-verify">{VERIFY_KO[x.verify]}</span>}{x.holdH !== null && <span className="en-note">{x.holdH}시간 보유 후 정리</span>}</div>}
+      {sc && <dl className="en-pc-x-score">
+        <div><dt>기대 순수익 하한</dt><dd>{sgn(sc.lo95Pct)}{sc.expNetPct !== null && <small>평균 {sgn(sc.expNetPct)}</small>}</dd></div>
+        <div><dt>R:R 점수</dt><dd>{sc.rr === null ? '—' : sc.rr.toFixed(2)}</dd></div>
+        <div><dt>역행폭 (80%)</dt><dd>{sc.maePctP80 === null ? '—' : `${sc.maePctP80.toFixed(1)}%`}{sc.nHist !== null && <small>과거 {sc.nHist.toLocaleString('en-US')}건</small>}</dd></div>
+      </dl>}
+      {x.reasons.length > 0 && <ol className="en-pc-x-why">{x.reasons.map((w, i) => <li key={i}>{w}</li>)}</ol>}
     </div>
   );
 }
 
-function PlanCard({ s, coin, minR }: { s: EntryScenario; coin: EntryCoin; minR: number }) {
+function PlanCard({ s, coin, minR, now }: { s: EntryScenario; coin: EntryCoin; minR: number; now: number }) {
   const p = coin.price;
-  // 진입(실제 진입) 하나만 큰 숫자, 손절·1차·2차는 한 단계 작게 (lead class)
-  const num = (label: string, v: number, sub: string, cls = '') => <div className={`en-pc-num ${cls}`}><dt>{label}</dt><dd>{px(v, p)}<small>{sub}</small></dd></div>;
+  // 네 칸은 같은 행 틀(라벨 · 값 · 보조)을 쓴다 — 보조 글이 길어져도 값의 줄이 어긋나지 않는다. 진입(실제 진입)은 윗줄을 굵게(main) — 전역 `.lead`(styles.css)와 겹치던 이름을 피했다.
+  const num = (label: string, v: number, sub: string, cls = '') => <div className={`en-pc-num ${cls}`}><dt>{label}</dt><dd>{px(v, p)}</dd><small>{sub}</small></div>;
   const n1 = shownNetR(s), n2 = s.t2 !== null ? netR(s.dir, s.entry, s.sl, s.t2) : null;
   const l1 = liveNetR(s, p, s.t1), l2 = s.t2 !== null ? liveNetR(s, p, s.t2) : null;
+  const x = readExtras(s);
+  const score = readScore(s) ?? x?.score?.rr ?? null;
+  const noStop = !Number.isFinite(s.sl);
+  const left = s.frozen ? expiryLeft(s.frozen.expiresAt, now) : null;
   return (
-    <article className="en-pc" data-testid={`en-plan-${s.dir.toLowerCase()}`}>
-      <div className="en-pc-head">
+    <article className={`en-pc ${s.dir.toLowerCase()}`} data-testid={`en-plan-${s.dir.toLowerCase()}`}>
+      <header className="en-pc-head">
         <span className={`en-pc-dir ${s.dir.toLowerCase()}`}>{DIR_KO[s.dir]}</span>
-        <span className="en-pc-state">{s.frozen ? STATUS_KO[s.frozen.status] : '고정 전'}</span>
-        <span className="en-pc-gate">{s.ok ? <span className="en-chip ok">1차 순 R ≥ {minR}</span> : <span className="en-chip weak">1차 순 {r(n1)} {s.frozen?.audit?.pass === false ? '· 실제 진입가 기준 탈락' : '미충족'}</span>}{s.frozen?.audit?.backfill && <span className="en-chip warn" data-testid="en-pc-backfill">소급 의심</span>}{s.warn.map((w) => <span key={w} className="en-chip warn">{w}</span>)}</span>
+        <span className={`en-pc-state${s.frozen ? ` st-${s.frozen.status}` : ''}`}>{s.frozen ? STATUS_KO[s.frozen.status] : '고정 전'}</span>
+        {left && <span className={`en-pc-left${left === '만료됨' ? ' late' : ''}`}>{left}</span>}
+        <span className="en-pc-gate">{s.ok ? <span className="en-chip ok">1차 순 R ≥ {minR} 충족</span> : <span className="en-chip weak">1차 순 {r(n1)} {s.frozen?.audit?.pass === false ? '· 실제 진입가 기준 탈락' : '미충족'}</span>}{s.frozen?.audit?.backfill && <span className="en-chip warn" data-testid="en-pc-backfill">소급 의심</span>}{s.warn.map((w) => <span key={w} className="en-chip warn">{w}</span>)}</span>
+      </header>
+      <div className="en-pc-hero">
+        <div className="en-pc-r" data-testid="en-pc-r"><b>{r(n1)}</b><span>1차 목표까지 순 R{n2 !== null && <> · 2차 {r(n2)}</>}{score !== null && <> · 점수 {score.toFixed(1)}</>}</span></div>
       </div>
+      {x && <ExtrasBlock x={x} />}
+      <Ladder l={ladder(s, p)} big />
       <dl className="en-pc-nums">
-        {refilled(s) ? num('실제 진입', s.frozen!.audit!.fillPx!, `계획 ${px(s.entry, p)} · ${s.frozen!.triggerType === 'zone_touch' ? '봉 시가로 체결' : '확인한 4H 종가로 체결'}`, 'lead') : num('진입', s.entry, `현재가 대비 ${pct((s.entry / p - 1) * 100, 1)}`, 'lead')}
-        {num('손절', s.sl, pct(-(stopPct(s) ?? 0)), 'sl')}
+        {refilled(s) ? num('실제 진입', s.frozen!.audit!.fillPx!, `계획 ${px(s.entry, p)} · ${s.frozen!.triggerType === 'zone_touch' ? '봉 시가로 체결' : '확인한 4H 종가로 체결'}`, 'main') : num('진입', s.entry, `현재가 대비 ${pct((s.entry / p - 1) * 100, 1)}`, 'main')}
+        {noStop ? <div className="en-pc-num sl"><dt>손절</dt><dd>없음</dd><small>{x?.holdH ? `${x.holdH}시간 뒤 정리` : '손절가 미지정'}</small></div> : num('손절', s.sl, pct(-(stopPct(s) ?? 0)), 'sl')}
         {num('1차 목표', s.t1, `계획 ${r(n1)}`, 'tp')}
-        {s.t2 !== null ? num('2차 목표', s.t2, `계획 ${r(n2)}`, 'tp') : <div className="en-pc-num"><dt>2차 목표</dt><dd>—</dd></div>}
+        {s.t2 !== null ? num('2차 목표', s.t2, `계획 ${r(n2)}`, 'tp') : <div className="en-pc-num tp"><dt>2차 목표</dt><dd>—</dd><small>없음</small></div>}
       </dl>
-      <div className="en-pc-live" data-testid="en-live-r">지금 현재가 {px(p)} 기준 (참고): 1차 {r(l1)}{s.t2 !== null && <> · 2차 {r(l2)}</>}</div>
-      {s.frozen && <FreezeStrip f={s.frozen} price={p} />}
+      {Number.isFinite(p) && <div className="en-pc-live" data-testid="en-live-r">지금 현재가 {px(p)} 기준 (참고): 1차 {r(l1)}{s.t2 !== null && <> · 2차 {r(l2)}</>}</div>}
+      {s.frozen && <FreezeStrip f={s.frozen} price={p} now={now} />}
     </article>
   );
 }
 
-function Plan({ coin, gate }: { coin: EntryCoin; gate: Gate }) {
+function Plan({ coin, gate, now }: { coin: EntryCoin; gate: Gate; now: number }) {
   const { minR, entryMaxAtr } = gate;
   const b = coin.best;
   if (!b) return <p className="en-empty" data-testid="en-plan-none">{`지금 계획 없음 · ${noSetupReason(coin, minR, entryMaxAtr)}`}</p>;
   const other = coin.scenarios.filter((s) => s.dir !== b.dir);
   return (
     <div data-testid="en-plan">
-      <PlanCard s={b} coin={coin} minR={minR} />
+      <PlanCard s={b} coin={coin} minR={minR} now={now} />
       {other.map((s) => (
         <details key={s.dir} className="sr-fold en-other" data-testid="en-plan-other">
           <summary><span className="sr-fold-title">반대 방향 {DIR_KO[s.dir]}</span><span className="sr-fold-note">1차 {r(netR(s.dir, s.entry, s.sl, s.t1))}</span></summary>
-          <PlanCard s={s} coin={coin} minR={minR} />
+          <PlanCard s={s} coin={coin} minR={minR} now={now} />
         </details>
       ))}
     </div>
   );
 }
 
+/** 근거: 받쳐주는 것 · 걸리는 것을 먼저, 참고 수치는 아래 표로. 기술 설명(스냅샷 시각·변 당 개수 같은)은 「근거 자세히」 안으로. */
+function Evidence({ groups, hasPlan, children }: { groups: { pro: EvItem[]; con: EvItem[]; ref: EvItem[] }; hasPlan: boolean; children?: ReactNode }) {
+  const list = (title: string, tone: 'pro' | 'con', items: EvItem[], none: string) => (
+    <section className={`en-ev-g ${tone}`} aria-label={title}>
+      <h5>{title}<small>{items.length}</small></h5>
+      {items.length ? <ul>{items.map((it) => <li key={it.id}><b>{it.label}</b>{it.value && <span data-testid={it.id === 'sr' ? 'en-sr' : undefined}>{it.value}</span>}{it.note && <small>{it.note}</small>}</li>)}</ul> : <p>{none}</p>}
+    </section>
+  );
+  return (
+    <div className="en-ev" data-testid="en-why">
+      {hasPlan && (
+        <div className="en-ev-groups">
+          {list('받쳐주는 것', 'pro', groups.pro, '뚜렷하게 받쳐주는 근거는 아직 없어요')}
+          {list('걸리는 것', 'con', groups.con, '눈에 띄는 약점은 없어요')}
+        </div>
+      )}
+      <dl className="en-ev-ref" data-testid="en-ev-ref">
+        {groups.ref.filter((x) => x.id !== 'sr').map((it) => <div key={it.id}><dt>{it.label}</dt><dd>{it.value}{it.note && <small>{it.note}</small>}</dd></div>)}
+      </dl>
+      {groups.ref.some((x) => x.id === 'sr') && <p className="en-ev-sr tr-dim" data-testid="en-sr">{groups.ref.find((x) => x.id === 'sr')!.value}</p>}
+      {children}
+    </div>
+  );
+}
+
 function Nexus({ row, nexus, now }: { row: CoinRow | null; nexus: NexusPanel | null | undefined; now: number }) {
-  if (!row) return <p className="en-empty" data-testid="en-nexus-none">{nexus ? NO_NEXUS : 'NEXUS 상태 없음 · 서버가 패널을 보내지 않음'}</p>;
+  if (!row) return (
+    <div className="en-nx-empty">
+      <p className="en-empty" data-testid="en-nexus-none">{nexus ? NO_NEXUS : 'NEXUS 상태 없음 · 서버가 패널을 보내지 않음'}</p>
+      <p className="en-nx-help">{nexus ? '지금 이 코인은 NEXUS 감시에 걸린 게 없어요. 운전 추정 · 소형주 감시 · 우리 신호 중 하나라도 걸리면 시각과 함께 여기에 떠요. 참고용이라 계획 숫자에는 영향이 없어요.' : 'NEXUS 패널이 오면 이 코인의 감시 기록이 여기에 떠요. 계획 숫자는 그와 상관없이 위 그대로예요.'}</p>
+    </div>
+  );
   return (
     <ul className="en-nexus" data-testid="en-nexus">
       {row.signals.map((s, i) => (
         <li key={i} className={`k-${s.kind}`}>
-          <b>{s.label}</b>{s.detail && <span> · {s.detail}</span>}<span className="tr-dim"> · {kstDay(s.at, now)}</span>
+          <div className="en-nx-line"><b>{s.label}</b><span className="tr-dim">{kstDay(s.at, now)}</span></div>
+          {s.detail && <p>{s.detail}</p>}
           <div className="en-quality">{s.quality}</div>
         </li>
       ))}
@@ -253,10 +335,14 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
   const link = (over: Partial<EntryHashState>) => buildEntryHash({ ...st, sym, ...over });
   const cfg = list.data?.cfg ?? {};
   const gate: Gate = { minR: typeof cfg.min_R === 'number' ? cfg.min_R : DEFAULT_MIN_R, entryMaxAtr: typeof cfg.entry_max_atr === 'number' ? cfg.entry_max_atr : 1 };
-  const srLine = !sym ? null : sr.error ? `SR 핵심: ${/구간 없음/.test(sr.error) ? `${srSymbolOf(sym)} 구간 없음 (스냅샷에 이 심볼 없음)` : saidError(sr.error)}`
-    : !sr.data ? 'SR 핵심: 읽는 중…'
-    : !srFresh ? `SR 핵심: 스냅샷 ${srAgeH !== null ? srStaleLabel(srAgeH) : '시각 미상'} · 오래됨 → 차트·레벨에서 제외`
-    : `SR 핵심: 지지 ${srNear?.support.length ?? 0} · 저항 ${srNear?.resistance.length ?? 0} (변 당 최대 2) · 이 심볼 구간 ${srAgeH === null ? '시각 미상' : srAgeH < 1 ? '1시간 안' : `${Math.round(srAgeH)}시간 전`}${srAgeH !== null && srAgeH > SR_ROTATION_FRESH_H ? ' (순환 대기)' : ''} · 스냅샷 ${fmtKstFull(sr.data.snapshotAt)}`;
+  const srView: SrView = !sym ? { state: 'loading', support: 0, resistance: 0, text: '—' }
+    : sr.error ? (/구간 없음/.test(sr.error) ? { state: 'missing', support: 0, resistance: 0, text: `${srSymbolOf(sym)} 구간 없음 (스냅샷에 이 심볼 없음)` } : { state: 'error', support: 0, resistance: 0, text: saidError(sr.error) })
+    : !sr.data ? { state: 'loading', support: 0, resistance: 0, text: '읽는 중…' }
+    : !srFresh ? { state: 'stale', support: 0, resistance: 0, text: `스냅샷이 오래됨 (${srAgeH !== null ? srStaleLabel(srAgeH) : '시각 미상'}) · 차트·레벨에서 뺐어요` }
+    : { state: 'ok', support: srNear?.support.length ?? 0, resistance: srNear?.resistance.length ?? 0, text: (srNear?.support.length ?? 0) + (srNear?.resistance.length ?? 0) === 0 ? '근처에 지지·저항 구간이 없어요' : `지지 ${srNear?.support.length ?? 0} · 저항 ${srNear?.resistance.length ?? 0}` };
+  /** 기술 설명: 변 당 개수 · 구간 시각 · 스냅샷 시각 — 근거 자세히 안에서만 보인다. */
+  const srDetail = srView.state === 'ok' && sr.data ? `변 당 최대 2곳 · 이 심볼 구간 ${srAgeH === null ? '시각 미상' : srAgeH < 1 ? '1시간 안' : `${Math.round(srAgeH)}시간 전`}${srAgeH !== null && srAgeH > SR_ROTATION_FRESH_H ? ' (순환 대기)' : ''} · 스냅샷 ${fmtKstFull(sr.data.snapshotAt)}` : srView.text;
+  const evidence = useMemo(() => (coin && !isEntryError(coin) ? buildEvidence({ coin, s: coin.best, sr: srView, flow: flowNow === null ? null : `${FLOW_KO[flowNow] ?? '전환'}${coin.hot ? ' · 과열' : ''}`, fmt: (v) => px(v, coin.price) }) : null), [coin, srView, flowNow]);
 
   const opsBad = !list.data || !!scan?.down || !!list.data.egress?.some((h) => egressHostLine(h).bad);
 
@@ -291,6 +377,7 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
         </div>
         <div className="en-grid">
           <div className="en-list" data-testid="en-list">
+            <div className="en-list-in">
             {(() => { const l = auditFailLine(setups); return l && <p className="en-audit-line" data-testid="en-audit-line">{l}</p>; })()}
             <ol className="en-cards">
               {setups.map((row) => <Card key={row.sym} row={row} on={row.sym === sym} href={link({ sym: row.sym })} gate={gate} now={now} />)}
@@ -303,6 +390,7 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
                 <ol className="en-cards">{rest.map((row) => <Card key={row.sym} row={row} on={row.sym === sym} href={link({ sym: row.sym })} gate={gate} now={now} />)}</ol>
               </details>
             )}
+            </div>
           </div>
           <div className="en-right">
             {coin && !isEntryError(coin) && (
@@ -317,6 +405,12 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
                 </span>
               </div>
             )}
+            {coin && !isEntryError(coin) && (
+              <div className="en-sel en-plan-sec" data-testid="en-sel">
+                <h4>계획</h4>
+                <Plan coin={coin} gate={gate} now={now} />
+              </div>
+            )}
             <nav className="en-layers" aria-label="차트 레이어" data-testid="en-layers">
               {ENTRY_LAYERS.map((l) => <a key={l} href={buildEntryHash({ ...withLayer(st, l), sym })} className={`en-chip-link${st.layers.includes(l) ? ' on' : ''}`} aria-pressed={st.layers.includes(l) ? 'true' : 'false'} data-layer={l}>{LAYER_KO[l]}</a>)}
             </nav>
@@ -324,26 +418,27 @@ export function EntryView({ api = liveEntryApi, srApi = liveSrApi, nexus, now, h
               {bars.length > 0 && fcv.data ? <EntryChart bars={bars} forming={fcv.data.forming} lines={lines} bands={bands} plan={plan} cycle={wantPc ? pc.data?.cycle?.levels : undefined} candleColors={candleColors} /> : <div className="sr-chart-wait" role="status">{fcv.error ? `차트 자료 응답 없음 · ${saidError(fcv.error)}` : sym ? '차트 준비 중…' : '코인을 고르면 차트가 뜹니다'}</div>}
             </div>
             {coin && !isEntryError(coin) && (
-              <div className="en-sel" data-testid="en-sel">
-                <h4>계획</h4>
-                <Plan coin={coin} gate={gate} />
-                <h4>근거</h4>
-                <ul className="en-why" data-testid="en-why">
-                  <li className="long" data-testid="en-sr">{srLine?.replace(/^SR 핵심: /, 'SR ')}</li>
-                  <li>POC {px(coin.poc, coin.price)}</li><li>VAH {px(coin.vah, coin.price)}</li><li>VAL {px(coin.val, coin.price)}</li>
-                  <li data-testid="en-flow">{flowNow === null ? `추세 ${coin.trend === 'up' ? '상승' : coin.trend === 'down' ? '하락' : '횡보'}` : `흐름 ${FLOW_KO[flowNow] ?? '전환'}`}{coin.hot ? ' · 과열' : ''}</li>
-                  <li>펀딩 {coin.funding === null ? '—' : `${coin.funding.toFixed(4)}%`} · OI {pct(coin.oi_chg_24h, 1)}</li>
-                </ul>
-                <details className="sr-fold en-why-more" data-testid="en-why-more">
-                  <summary><span className="sr-fold-title">근거 자세히</span></summary>
-                  <dl className="en-evi" data-testid="en-evi">
-                    <div><dt>지지·저항 레벨</dt><dd>지지 {coin.sup.map((v) => px(v, coin.price)).join(' / ') || '—'} · 저항 {coin.res.map((v) => px(v, coin.price)).join(' / ') || '—'}</dd></div>
-                    <div><dt>추세·과열</dt><dd>{TREND_KO[coin.trend] ?? coin.trend ?? '—'} · RSI 4h {coin.rsi4h?.toFixed(0) ?? '—'} · 1h {coin.rsi1h?.toFixed(0) ?? '—'}</dd></div>
-                    {wantPc && <div><dt>이전 사이클</dt><dd data-testid="en-cycle">{pc.data?.cycle ? `${kst(pc.data.cycle.from).slice(0, 5)}~${kst(pc.data.cycle.to).slice(0, 5)} · 고점 ${px(pc.data.cycle.topPrice)} · POC ${px(pc.data.cycle.poc)} · VAH ${px(pc.data.cycle.vah)} · VAL ${px(pc.data.cycle.val)}` : pc.data?.reason ?? pc.error ?? '읽는 중…'}</dd></div>}
-                  </dl>
+              <div className="en-sel en-ctx">
+                {evidence && (
+                  <>
+                    <h4>근거</h4>
+                    <Evidence groups={evidence} hasPlan={!!coin.best}>
+                      <details className="sr-fold en-why-more" data-testid="en-why-more">
+                        <summary><span className="sr-fold-title">근거 자세히</span></summary>
+                        <dl className="en-evi" data-testid="en-evi">
+                          <div><dt>지지·저항 레벨</dt><dd>지지 {coin.sup.map((v) => px(v, coin.price)).join(' / ') || '—'} · 저항 {coin.res.map((v) => px(v, coin.price)).join(' / ') || '—'}</dd></div>
+                          <div><dt>추세·과열</dt><dd>{TREND_KO[coin.trend] ?? coin.trend ?? '—'} · RSI 4h {coin.rsi4h?.toFixed(0) ?? '—'} · 1h {coin.rsi1h?.toFixed(0) ?? '—'}</dd></div>
+                          <div><dt>SR 스냅샷</dt><dd>{srDetail}</dd></div>
+                          {wantPc && <div><dt>이전 사이클</dt><dd data-testid="en-cycle">{pc.data?.cycle ? `${kst(pc.data.cycle.from).slice(0, 5)}~${kst(pc.data.cycle.to).slice(0, 5)} · 고점 ${px(pc.data.cycle.topPrice)} · POC ${px(pc.data.cycle.poc)} · VAH ${px(pc.data.cycle.vah)} · VAL ${px(pc.data.cycle.val)}` : pc.data?.reason ?? pc.error ?? '읽는 중…'}</dd></div>}
+                        </dl>
+                      </details>
+                    </Evidence>
+                  </>
+                )}
+                <details className="sr-fold en-nx" data-testid="en-nx">
+                  <summary><span className="sr-fold-title">NEXUS 맥락</span><span className="sr-fold-note" data-testid="en-nx-digest">{nexusRow ? nexusDigest(nexusRow.signals) : nexus ? NO_NEXUS : '상태 없음'}</span></summary>
+                  <Nexus row={nexusRow} nexus={nexus} now={now} />
                 </details>
-                <h4>NEXUS 맥락</h4>
-                <Nexus row={nexusRow} nexus={nexus} now={now} />
                 <details className="sr-fold en-notes" data-testid="en-notes">
                   <summary><span className="sr-fold-title">연구 노트 · 계산 규칙 · 증거 공백</span><span className="sr-fold-note">계산 규칙과 값 고정 방식</span></summary>
                   <div>

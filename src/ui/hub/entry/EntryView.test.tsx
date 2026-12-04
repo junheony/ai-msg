@@ -86,8 +86,8 @@ describe('타점 view', () => {
     const plan = screen.getByTestId(`en-plan-${b0.dir.toLowerCase()}`);
     expect(plan.textContent).toContain('실제 진입'); expect(plan.textContent).toContain('확인한 4H 종가로 체결'); expect(plan.textContent).toContain('탈락');
     // only the entry is the big number; 손절·1차·2차 sit a step below
-    expect(plan.querySelectorAll('.en-pc-num.lead')).toHaveLength(1);
-    expect(plan.querySelector('.en-pc-num.lead dt')!.textContent).toBe('실제 진입');
+    expect(plan.querySelectorAll('.en-pc-num.main')).toHaveLength(1);
+    expect(plan.querySelector('.en-pc-num.main dt')!.textContent).toBe('실제 진입');
   });
   it('a frozen setup leads with plan R and its meta strip, live R stays labelled secondary', async () => {
     const api = entryApi();
@@ -145,8 +145,9 @@ describe('타점 view', () => {
   });
   it('a stale SR snapshot leaves the chart and says so; a symbol the snapshot lacks says 구간 없음', async () => {
     render(<EntryView api={entryApi()} srApi={srApi(ariaSr(30))} nexus={null} now={T} hash="#entry=ARIA" />);
-    const sr = await screen.findByTestId('en-sr');
-    await waitFor(() => expect(sr.textContent).toContain('오래됨'));
+    await screen.findByTestId('en-sr');
+    // 읽는 중에는 참고 줄이던 SR 항목이, 오래됨으로 판정되면 「걸리는 것」으로 옮겨 가므로 다시 찾는다
+    await waitFor(() => expect(screen.getByTestId('en-sr').textContent).toContain('오래됨'));
     expect(screen.getByTestId('en-chart').dataset.bands).not.toContain('sr-');
     cleanup();
     render(<EntryView api={entryApi()} srApi={srApi()} nexus={null} now={T} hash="#entry=PROM" />);
