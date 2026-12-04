@@ -72,7 +72,7 @@ describe('quantStatusSections (Quant 피드 → QUANT 탭 맨 위)', () => {
     expect(row(han!, '오늘 · 매매')).toBe('−243원');
     expect(row(han!, '오늘 · 재고평가')).toBe('−2,634원');
     expect(row(han!, '오늘 · 분리 전')).toBeUndefined();
-    expect(row(han!, '누적 손익 (11-17 09:00부터)')).toBe('−151,234원');
+    expect(row(han!, '누적 손익 (메이커만, 11-17 09:00부터)')).toBe('−151,234원');
     expect(row(cheon!, '오늘 · 분리 전')).toBe('−351원');
     expect(row(cheon!, '오늘 · 매매')).toBe('0원');
     expect(cheon!.note).toContain('11/20 01:48 이전 −351원은 분리 전');
@@ -232,7 +232,7 @@ describe('readQuantStatus', () => {
     expect(r.sections.some((s) => s.title.startsWith('수집 상태'))).toBe(false);
   });
 
-  it('dwf 가 있으면 디떱봇 퀀트 현황이 맨 위, Han은 메이커만/IOC 손익을 나눠 쓰고, 작업 기록은 맨 아래 접힘', () => {
+  it('dwf 가 있으면 디떱봇 퀀트 현황이 맨 위, 한은 메이커만·지난 시험·오늘 시험을 나눠 쓰고, 작업 기록은 맨 아래 접힘', () => {
     const f = feed({
       dwf: {
         one_liner: 'E1 11/07 R .563 / P .220',
@@ -242,7 +242,7 @@ describe('readQuantStatus', () => {
         f_best: { val_1107: { name: 'F4', R: 0.159, P: 0.503 }, val_1111_12: { name: 'F4', R: 0.104, P: 0.362 } },
         target_50: { status: '아직 못 닫음', note: 'F4가 11/07만 50%를 찍고 11/11–12에서 떨어짐' },
         han_maker: { pnl: 28455.6, definition: '모니터 자산손익에서 IOC KRW 흐름을 뺀 값' },
-        ioc_live: { pnl: 11195.4, definition: '라이브 시험+청산 KRW 흐름' },
+        ioc_live: { pnl: 11195.4, flow: 11195.4, fills: 207, period: '2026-11-30 04:45:32 ~ 2026-12-01 17:57:09', closed_pnl: -1968.262, leftover_pnl: 13163.662, today_flow: -196.017, today_period: '2026-12-04 01:12:15 ~ 2026-12-04 11:53:40', today_fills: 32 },
         shadow: { running_c3: true, fires: 14594, c3_pass: 1732, note: '주문 없음' },
         next_steps: ['체결 매칭', 'holdout 미사용'],
       },
@@ -251,7 +251,7 @@ describe('readQuantStatus', () => {
         han: {
           ...(feed().engines as Record<string, Record<string, unknown>>).han,
           total: { since: '2026-11-14T17:52:10+09:00', pnl: 28455.6, trading: 57114, inventory_reval: -27277, fills: 194000, split_note: 'Han 메이커만 = split_v2 han_only_pnl_since_live_start' },
-          ioc_test: { pnl: 11195.4, flow: 11195.4, inv_mid: 0, fills: 207, definition: 'IOC 시험 손익 = 두 번의 라이브 시험 체결 + 12/1 17:57 청산의 KRW 흐름' },
+          ioc_test: { pnl: 11195.4, flow: 11195.4, inv_mid: 0, fills: 207, period: '2026-11-30 04:45:32 ~ 2026-12-01 17:57:09', closed_pnl: -1968.262, leftover_pnl: 13163.662, today_flow: -196.017, today_period: '2026-12-04 01:12:15 ~ 2026-12-04 11:53:40', today_fills: 32, tune: '오늘 11:03 시작, 매수 24건 중 11건 체결, 왕복 손익 −104원, 재고 없음, 직전 매수 결과를 확인하지 못해 새 주문을 멈춤 · 시작 후 30분 −23.15원' },
         },
         okx: {
           ...(feed().engines as Record<string, Record<string, unknown>>).okx,
@@ -273,9 +273,16 @@ describe('readQuantStatus', () => {
     const cards = r.sections.find((s) => s.kind === 'cards');
     if (!cards || cards.kind !== 'cards') throw new Error('no cards');
     const han = cards.items[0]!;
-    expect(row(han, '누적 손익 (Han 메이커만, 11-14 17:52부터)')).toBe('+28,456원');
-    expect(row(han, 'IOC 시험 손익')).toBe('+11,195원');
-    expect(han.note).toContain('IOC 시험 손익 =');
+    expect(row(han, '누적 손익 (메이커만, 11-14 17:52부터)')).toBe('+28,456원');
+    expect(row(han, '지난 시험 손익')).toBe('+11,195원 · 11/30 04:45–12/1 17:57 · 207건 · 시험 중 왕복 −1,968원, 나중에 판 재고 +13,164원 (평균 매입가)');
+    expect(row(han, '오늘 시험 손익')).toBe('−196원 · 12/4 01:12–11:53 · 32건');
+    expect(row(han, '지금 튜닝')).toContain('오늘 11:03 시작');
+    expect(han.note ?? '').not.toMatch(/IOC|out_live|split_v2|coid/i);
+    const dwfRows = r.sections[0]!.kind === 'table' ? r.sections[0]!.rows : [];
+    expect(dwfRows.some((row) => row[0] === '한 메이커만 손익' && row[1] === '+28,456원')).toBe(true);
+    expect(dwfRows.some((row) => row[0] === '지난 시험 손익' && row[1] === '+11,195원' && String(row[2]).includes('시험 중 왕복 −1,968원') && String(row[2]).includes('나중에 판 재고 +13,164원'))).toBe(true);
+    expect(dwfRows.some((row) => row[0] === '오늘 시험 손익' && row[1] === '−196원' && String(row[2]).includes('12/4 01:12–11:53') && String(row[2]).includes('32건'))).toBe(true);
+    expect(dwfRows.some((row) => row[0] === 'IOC 라이브 시험' || row[0] === 'IOC 시험 손익')).toBe(false);
     const okx = cards.items[2]!;
     expect(row(okx, '재고')).toContain('11/27 전액 출금');
   });

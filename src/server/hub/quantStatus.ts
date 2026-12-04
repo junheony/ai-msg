@@ -71,6 +71,41 @@ const stateTone = (alive: unknown): 'ok' | 'bad' | 'warn' => (alive === true ? '
 
 interface Engine { key: string; name: string; cur: string; e: Record<string, unknown> }
 
+
+/** `2026-11-30 04:45:32 ~ 2026-12-01 17:57:09` → `11/30 04:45–12/1 17:57`. 못 읽으면 원문. */
+function shortRange(v: unknown): string {
+  const s = text(v, 80);
+  const m = s.match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}:\d{2})(?::\d{2})?[^\d]{1,5}(\d{4})-(\d{2})-(\d{2})[ T](\d{2}:\d{2})/);
+  if (!m) return s;
+  const left = `${Number(m[2])}/${Number(m[3])} ${m[4]}`;
+  const sameDay = m[1] === m[5] && m[2] === m[6] && m[3] === m[7];
+  const right = sameDay ? m[8] : `${Number(m[6])}/${Number(m[7])} ${m[8]}`;
+  return `${left}–${right}`;
+}
+
+/** 피드 ioc_test → 지난 시험 / 오늘 시험 줄. 코드명 없이, 실현 왕복만. */
+function iocTestRows(ioc: Record<string, unknown> | null, cur: string, pnlTone: (v: unknown) => 'ok' | 'bad' | undefined): HubCardItem['rows'] {
+  if (!ioc) return [];
+  const rows: HubCardItem['rows'] = [];
+  const closed = num(ioc.closed_pnl);
+  const left = num(ioc.leftover_pnl);
+  const fills = num(ioc.fills);
+  const period = shortRange(ioc.period);
+  const bits = [period, fills === null ? '' : `${fmtInt(fills)}건`].filter(Boolean);
+  if (closed !== null && left !== null) bits.push(`시험 중 왕복 ${money(closed, cur)}, 나중에 판 재고 ${money(left, cur)} (평균 매입가)`);
+  if (num(ioc.pnl) !== null) {
+    rows.push({ label: '지난 시험 손익', value: money(ioc.pnl, cur) + (bits.length ? ` · ${bits.join(' · ')}` : ''), ...(pnlTone(ioc.pnl) ? { status: pnlTone(ioc.pnl) } : {}) });
+  }
+  const today = num(ioc.today_flow);
+  if (today !== null) {
+    const tbits = [shortRange(ioc.today_period), num(ioc.today_fills) === null ? '' : `${fmtInt(num(ioc.today_fills)!)}건`].filter(Boolean);
+    rows.push({ label: '오늘 시험 손익', value: money(today, cur) + (tbits.length ? ` · ${tbits.join(' · ')}` : ''), ...(pnlTone(today) ? { status: pnlTone(today) } : {}) });
+  }
+  const tune = text(ioc.tune, 240);
+  if (tune) rows.push({ label: '지금 튜닝', value: tune });
+  return rows;
+}
+
 function engineCard(x: Engine): HubCardItem {
   const { e, cur } = x;
   const t = isObj(e.today) ? e.today : {};
@@ -95,12 +130,10 @@ function engineCard(x: Engine): HubCardItem {
   if (symPct.length) rows.push({ label: '코인별 한도 대비 최대', value: `${scrub(symPct[0]!.k, 12)} ${symPct[0]!.n.toFixed(1)}%${num(symLim[symPct[0]!.k]) !== null ? ` (한도 ${money(symLim[symPct[0]!.k], cur, false)})` : ''}` });
   const since = toIso(tot.since);
   const ioc = isObj(e.ioc_test) ? e.ioc_test : null;
-  const makerLabel = ioc ? `누적 손익 (Han 메이커만${since ? `, ${fmtKst(since)}부터` : ''})` : `누적 손익${since ? ` (${fmtKst(since)}부터)` : ''}`;
+  const makerLabel = x.key === 'han' ? `누적 손익 (메이커만${since ? `, ${fmtKst(since)}부터` : ''})` : `누적 손익${since ? ` (${fmtKst(since)}부터)` : ''}`;
   rows.push({ label: makerLabel, value: money(tot.pnl, cur), ...(pnlTone(tot.pnl) ? { status: pnlTone(tot.pnl) } : {}) });
   rows.push(...pnlColumns('누적', tot, cur));
-  if (ioc && num(ioc.pnl) !== null) {
-    rows.push({ label: 'IOC 시험 손익', value: money(ioc.pnl, cur), ...(pnlTone(ioc.pnl) ? { status: pnlTone(ioc.pnl) } : {}) });
-  }
+  if (x.key === 'han') rows.push(...iocTestRows(ioc, cur, pnlTone));
   const tf = num(tot.fills);
   rows.push({ label: '누적 체결', value: tf === null ? '—' : `${fmtInt(tf)}건` });
   if (num(e.transfers_excluded) !== null) rows.push({ label: '손익에서 뺀 입출금', value: money(e.transfers_excluded, cur) });
@@ -114,7 +147,8 @@ function engineCard(x: Engine): HubCardItem {
   if (cal && text(cal.status, 20)) rows.push({ label: '체결 모델 교정', value: `${text(cal.status, 20)}${text(cal.text, 200) ? ` — ${text(cal.text, 200)}` : ''}`, status: 'warn' });
   const e10 = num(e.errors_10m), rj = num(e.rejects);
   rows.push({ label: '오류 10분 · 거절', value: `${e10 === null ? '—' : fmtInt(e10)} · ${rj === null ? '—' : fmtInt(rj)}` });
-  const notes = [text(t.split_note, 120), text(tot.split_note, 160), ioc ? text(ioc.definition, 200) : ''].filter(Boolean);
+  const CODEY = /split_v2|out_live|han_only|coid|orders\.jsonl|apply_ioc/i;
+  const notes = [text(t.split_note, 120), text(tot.split_note, 160)].filter((s) => s && !CODEY.test(s));
   const loop = isObj(e.loop) ? text(e.loop.last_change, 160) : '';
   if (loop) notes.push(`자동 조정: ${loop}`);
   return {
@@ -177,7 +211,11 @@ function dwfSection(data: Record<string, unknown>, asOf: string): HubSection | n
   const f7 = isObj(fBest.val_1107) ? fBest.val_1107 : {};
   const f2 = isObj(fBest.val_1111_12) ? fBest.val_1111_12 : {};
   const target = isObj(dwf.target_50) ? dwf.target_50 : {};
-  const ioc = isObj(dwf.ioc_live) ? dwf.ioc_live : {};
+  const enginesFeed = isObj(data.engines) ? data.engines : {};
+  const hanIoc = isObj(enginesFeed.han) && isObj((enginesFeed.han as Record<string, unknown>).ioc_test)
+    ? ((enginesFeed.han as Record<string, unknown>).ioc_test as Record<string, unknown>)
+    : {};
+  const ioc = { ...hanIoc, ...(isObj(dwf.ioc_live) ? dwf.ioc_live : {}) };
   const han = isObj(dwf.han_maker) ? dwf.han_maker : {};
   const sh = isObj(dwf.shadow) ? dwf.shadow : {};
   const next = Array.isArray(dwf.next_steps) ? dwf.next_steps.map((x) => text(x, 200)).filter(Boolean) : [];
@@ -189,11 +227,26 @@ function dwfSection(data: Record<string, unknown>, asOf: string): HubSection | n
     ['F 시리즈 최고 P · 11/07', `${text(f7.name, 20) || '—'}  R ${rp(f7.R)} / P ${rp(f7.P)}`, ''],
     ['F 시리즈 최고 P · 11/11–12', `${text(f2.name, 20) || '—'}  R ${rp(f2.R)} / P ${rp(f2.P)}`, ''],
     ['50% 정밀도 목표', text(target.status, 40) || '—', text(target.note, 300) || ''],
-    ['Han 메이커만 손익', money(han.pnl, 'KRW'), text(han.definition, 200) || ''],
-    ['IOC 라이브 시험', money(ioc.pnl, 'KRW'), text(ioc.definition, 200) || (ioc.liquidation_kst ? `청산 ${text(ioc.liquidation_kst, 20)}` : '')],
+    ['한 메이커만 손익', money(han.pnl, 'KRW'), '시험 주문·입출금은 빼 둠'],
+    ['지난 시험 손익', money(ioc.pnl ?? ioc.flow, 'KRW'), [
+      shortRange(ioc.period),
+      num(ioc.fills) === null ? '' : `${fmtInt(num(ioc.fills)!)}건`,
+      num(ioc.closed_pnl) !== null && num(ioc.leftover_pnl) !== null
+        ? `시험 중 왕복 ${money(ioc.closed_pnl, 'KRW')}, 나중에 판 재고 ${money(ioc.leftover_pnl, 'KRW')} (평균 매입가)`
+        : '',
+    ].filter(Boolean).join(' · ') || '청산까지 실현 왕복'],
     ['C3 섀도 (주문 없음)', sh.running_c3 === true ? `실행 중 · 발화 ${fmtInt(num(sh.fires) ?? 0)} · 통과 ${fmtInt(num(sh.c3_pass) ?? 0)}` : '확인 불가', text(sh.note, 160) || ''],
     ['다음', next[0] || '—', next.slice(1).join(' / ')],
   ];
+  if (num(ioc.today_flow) !== null) {
+    const at = rows.findIndex((r) => r[0] === '지난 시험 손익');
+    const todayRow = ['오늘 시험 손익', money(ioc.today_flow, 'KRW'), [
+      shortRange(ioc.today_period),
+      num(ioc.today_fills) === null ? '' : `${fmtInt(num(ioc.today_fills)!)}건`,
+    ].filter(Boolean).join(' · ') || '오늘 튜닝 시험 실현 왕복'];
+    if (at >= 0) rows.splice(at + 1, 0, todayRow);
+    else rows.push(todayRow);
+  }
   const note = [text(dwf.one_liner, 400), asOf].filter(Boolean).join(' · ');
   return sec.table('디떱봇 퀀트 현황', ['항목', '숫자', '설명'], rows, { open: true, wrap: [1, 2], fold: [0], note });
 }
