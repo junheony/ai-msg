@@ -22,8 +22,8 @@ for (const [w, h, shots] of [[1440, 900, ['top', 'board']], [390, 844, ['top', '
   const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
   await page.addInitScript(() => { localStorage.setItem('deck.hubMode', 'home'); });
   await page.goto(base, { waitUntil: 'networkidle' });
-  // a phone opens on the session list: the bottom nav's 개요 brings the hub
-  if (w < 720) await page.getByRole('button', { name: /^개요/ }).last().click();
+  // a phone opens with the session drawer over the hub: Escape closes it, the bottom nav's 개요 brings the hub
+  if (w < 720) { await page.keyboard.press('Escape'); await page.waitForTimeout(300); await page.getByRole('button', { name: /^개요/ }).last().click(); }
   const board = page.getByTestId('ov-board');
   await board.waitFor({ timeout: 20000 });
   await page.waitForTimeout(800);

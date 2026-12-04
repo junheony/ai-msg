@@ -81,7 +81,7 @@
   }
   .ta-name { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
   .ta-state { justify-self: end; text-align: right; }
-  .ta-k { display: inline; margin-right: 6px; font-size: var(--fs-xs); color: var(--muted); }
+  .ta-k { display: inline; margin-right: 6px; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; flex-shrink: 0; }
   .ta-eng, .ta-at, .ta-last { font-size: var(--fs-xs); }
   .ta-at { justify-self: end; text-align: right; }
   .ta-last { display: flex; align-items: baseline; }
