@@ -9,7 +9,8 @@ import type { HubFeed } from './useHubStatus';
 import type { CtlApi } from './controls/api';
 import type { ControlsState } from './controls/types';
 import { setFeatures } from '../features';
-import { tilesOf, verdictOf } from './board';
+import { ACT_WORD } from './tabActivity';
+import { shownModes } from './modes';
 
 const NOW = Date.now();
 
@@ -45,49 +46,68 @@ describe('경보판 off (default)', () => {
   });
 });
 
-describe('경보판 on', () => {
-  it('sentence, decisions, board — the sentence and the legend are the tiles counted', async () => {
+describe('경보판 on: 탭마다 지금 하는 일', () => {
+  it('sentence, decisions, board — the sentence and the header counts are the rows counted', async () => {
     setFeatures(['hub', 'overviewBoard']);
     const g = await home(ctlApi());
     const board = within(g).getByTestId('ov-board');
-    const tiles = tilesOf(hubStatusFixture(NOW).modes);
-    // decisions read 0 in this feed: the sentence is verdictOf(the same tiles, 0)
-    expect(screen.getByTestId('gl-say').textContent).toBe(verdictOf(tiles, 0));
     expect(screen.getByTestId('gl-say').parentElement!.nextElementSibling).toBe(screen.getByTestId('gl-decide'));
     expect(screen.getByTestId('gl-decide').compareDocumentPosition(board) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const drawn = [...board.querySelectorAll('.ob-cell')].map((c) => c.getAttribute('data-lamp'));
-    expect(drawn).toEqual(tiles.map((t) => t.lamp));
-    const legend = within(board).getByTestId('ob-legend').textContent;
-    expect(legend).toContain(`막힘 ${drawn.filter((l) => l === 'down').length}`);
-    expect(legend).toContain(`주의 ${drawn.filter((l) => l === 'warn').length}`);
-    expect(legend).toContain(`정상 ${drawn.filter((l) => l === 'ok').length}`);
-    expect(legend).toContain(`멈춤·꺼짐 ${drawn.filter((l) => !['down', 'warn', 'ok'].includes(l!)).length}`);
-    // the game HUD leaves the first screen
+    const rows = [...board.querySelectorAll<HTMLElement>('.ta-row')];
+    const states = rows.map((r) => r.dataset.state!);
+    // one row per rail tab on screen (개요·확인 필요 out, X·Telegram one) plus loop, autopilot, server jobs
+    const tabs = shownModes().filter((m) => !['home', 'attn', 'x', 'telegram'].includes(m.id)).length + (shownModes().some((m) => m.id === 'x' || m.id === 'telegram') ? 1 : 0);
+    expect(rows).toHaveLength(tabs + 3);
+    const counts = within(board).getByTestId('ta-counts');
+    for (const k of ['owner', 'blocked', 'running', 'warn', 'idle', 'none'] as const) {
+      const n = states.filter((x) => x === k).length;
+      const cell = counts.querySelector(`[data-state="${k}"]`);
+      if (n === 0) expect(cell).toBeNull();
+      else expect(cell!.textContent).toBe(`${ACT_WORD[k]} ${n}`);
+    }
+    // the header is every row, the folded 데이터 없음 rows too
+    const total = [...counts.querySelectorAll('b')].reduce((a, b) => a + Number(b.textContent), 0);
+    expect(total).toBe(rows.length);
+    // the fixture's NEXUS is down: the sentence names it from the same rows, with Glance's decision count
+    expect(rows.find((r) => r.dataset.testid === 'ta-row-nexus')!.dataset.state).toBe('blocked');
+    expect(screen.getByTestId('gl-say').textContent).toMatch(/^NEXUS 막힘/);
+    // owner and blocked first, then running, idle, no data
+    const rank = states.map((x) => ['owner', 'blocked', 'running', 'warn', 'idle', 'none'].indexOf(x));
+    expect(rank).toEqual([...rank].sort((a, b) => a - b));
     expect(g.querySelector('.hud-hero')).toBeNull();
     expect(g.querySelector('.hud-bottom')).toBeNull();
   });
 
-  it('PAPER badge stays, no order or control button on a tile; a tile opens its tab', async () => {
+  it('a row is one button that opens its tab; no other control on the board', async () => {
     setFeatures(['hub', 'overviewBoard']);
     const go = vi.fn();
     await home(ctlApi(), go);
-    const trading = screen.getByTestId('ob-tile-trading');
+    const trading = within(screen.getByTestId('ta-row-trading')).getByRole('button');
     expect(trading.textContent).toContain('PAPER');
-    expect(screen.getByTestId('ov-board').querySelectorAll('button:not(.ob-tile):not(.ob-link)')).toHaveLength(0);
+    expect(screen.getByTestId('ov-board').querySelectorAll('button:not(.ta-btn)')).toHaveLength(0);
     fireEvent.click(trading);
     expect(go).toHaveBeenCalledWith('trading');
+    fireEvent.click(within(screen.getByTestId('ta-row-blog')).getByRole('button'));
+    expect(go).toHaveBeenCalledWith('blog');
   });
 
-  it('seats and loop read from controls; without controls each says 데이터 없음', async () => {
+  it('no feed, no made-up value: tabs without a feed fold under 데이터 없음 with the reason; the loop without controls says so', async () => {
     setFeatures(['hub', 'overviewBoard']);
     await home(ctlApi());
+    const blog = screen.getByTestId('ta-row-blog');
+    expect(blog.closest('[data-testid="ta-silent"]')).not.toBeNull();
+    expect(blog.textContent).toContain('데이터 없음 · 이 탭은 상태 피드가 없어요');
+    expect(blog.textContent).toContain('엔진기록 없음');
+    expect(blog.textContent).toContain('지난 결과기록 없음');
+    expect(blog.querySelector('time')).toBeNull();
+    expect(screen.getByTestId('ta-row-loop').textContent).toContain('오늘 7/30회');
     expect(screen.getByTestId('ob-seats').textContent).toContain('Codex 한도,');
     expect(screen.getByTestId('ob-seats').textContent).toContain('좌석별 사용량 데이터 없음');
-    expect(screen.getByTestId('ob-loop').textContent).toContain('루프 켜짐, 오늘 7/30회');
-    expect(screen.getByTestId('ob-loop').textContent).toContain('조직 데이터 없음');
     cleanup();
     await home(null);
     expect(screen.getByTestId('ob-seats').textContent).toContain('데이터 없음');
-    expect(screen.getByTestId('ob-loop').textContent).toContain('루프 데이터 없음');
+    const loop = screen.getByTestId('ta-row-loop');
+    expect(loop.dataset.state).toBe('none');
+    expect(loop.textContent).toContain('데이터 없음 · 제어 정보를 읽지 못했어요');
   });
 });

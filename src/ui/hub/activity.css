@@ -1,0 +1,89 @@
+/* 개요 「탭마다 지금 하는 일」 (tabActivity.ts): one row per tab, a table on a wide screen, a stacked card on a phone.
+   Colour only marks the state square; the state is always the word beside it. 오너 확인 대기 = amber (--gauge-warn,
+   never green), 막힘 = --danger, 주의 = --warn, 실행 중 = --accent, 대기 = an outline, 데이터 없음 = a dashed outline.
+   Text is three inks: --fg-strong, --fg, --muted. Weights 400/600 only. Token colours only (colorTokens.test). */
+.ta { gap: 12px; }
+.ta-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.ta-h { margin: 0; font-size: var(--fs-lg); font-weight: 600; color: var(--fg-strong); }
+.ta-counts { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: var(--fs-sm); color: var(--fg); }
+.ta-counts b { font-weight: 600; color: var(--fg-strong); font-variant-numeric: tabular-nums; }
+
+.ta-mark { display: inline-block; flex: none; width: 8px; height: 8px; margin-right: 8px; border-radius: 1px; border: 1px solid var(--muted); vertical-align: 1px; }
+[data-state="owner"] > .ta-mark, [data-state="owner"] .ta-state .ta-mark { background: var(--gauge-warn); border-color: var(--gauge-warn); }
+[data-state="blocked"] > .ta-mark, [data-state="blocked"] .ta-state .ta-mark { background: var(--danger); border-color: var(--danger); }
+[data-state="warn"] > .ta-mark, [data-state="warn"] .ta-state .ta-mark { background: var(--warn); border-color: var(--warn); }
+[data-state="running"] > .ta-mark, [data-state="running"] .ta-state .ta-mark { background: var(--accent); border-color: var(--accent); }
+[data-state="none"] > .ta-mark, [data-state="none"] .ta-state .ta-mark { border-style: dashed; }
+
+.ta-table { border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel); overflow: hidden; }
+.ta-list { list-style: none; margin: 0; padding: 0; }
+.ta-cols, .ta-btn {
+  display: grid; align-items: start; column-gap: 16px;
+  grid-template-columns: 136px 120px minmax(0, 2.2fr) 88px 104px minmax(0, 1.5fr);
+  grid-template-areas: "state name doing eng at last";
+}
+.ta-cols { padding: 8px 16px; border-bottom: 1px solid var(--line-strong); font-size: var(--fs-xs); color: var(--muted); }
+.ta-row + .ta-row { border-top: 1px solid var(--line); }
+.ta-btn {
+  width: 100%; min-height: 44px; margin: 0; padding: 12px 16px; border: 0; border-radius: 0; background: transparent;
+  color: var(--fg); font: inherit; font-size: var(--fs-sm); line-height: 1.45; text-align: left; cursor: pointer;
+  transition: background-color 160ms ease;
+}
+.ta-btn:hover { background: var(--hover); }
+.ta-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* the rows that wait on someone carry a 3px band in their colour, so they read first without a tint */
+.ta-row[data-state="owner"] .ta-btn { box-shadow: inset 3px 0 0 var(--gauge-warn); }
+.ta-row[data-state="blocked"] .ta-btn { box-shadow: inset 3px 0 0 var(--danger); }
+
+.ta-state { grid-area: state; display: flex; align-items: baseline; font-weight: 600; color: var(--fg-strong); overflow-wrap: anywhere; }
+.ta-name { grid-area: name; display: flex; flex-direction: column; min-width: 0; }
+.ta-tab { font-weight: 600; color: var(--fg-strong); overflow-wrap: anywhere; }
+.ta-sub { font-size: var(--fs-xs); color: var(--muted); overflow-wrap: anywhere; }
+.ta-doing { grid-area: doing; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ta-doing > .ta-line { color: var(--fg-strong); }
+.ta-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.ta-why { color: var(--fg); overflow-wrap: anywhere; }
+.ta-eng { grid-area: eng; min-width: 0; overflow-wrap: anywhere; }
+.ta-at { grid-area: at; min-width: 0; }
+.ta-at time { font-variant-numeric: tabular-nums; }
+.ta-last { grid-area: last; min-width: 0; }
+/* the column names are the header on a wide screen; on a phone each value says its own */
+.ta-k { display: none; }
+
+.ta-silent { border-top: 1px solid var(--line-strong); }
+.ta-silent > summary {
+  min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; gap: 0 4px; padding: 8px 16px;
+  font-size: var(--fs-sm); color: var(--fg); cursor: pointer; list-style: none; transition: background-color 160ms ease;
+}
+.ta-silent > summary::-webkit-details-marker { display: none; }
+.ta-silent > summary::before { content: "›"; display: inline-block; width: 16px; color: var(--muted); transition: transform 160ms ease; }
+.ta-silent[open] > summary::before { transform: rotate(90deg); }
+.ta-silent > summary:hover { background: var(--hover); }
+.ta-silent > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ta-silent > summary b { font-weight: 600; color: var(--fg-strong); }
+.ta-silent .ta-list { border-top: 1px solid var(--line); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ta-btn, .ta-silent > summary, .ta-silent > summary::before { transition: none; }
+}
+
+/* tablet: the engine and the time share one column */
+@container (max-width: 1100px) {
+  .ta-cols, .ta-btn { grid-template-columns: 128px 112px minmax(0, 2fr) 112px minmax(0, 1.4fr); grid-template-areas: "state name doing eng last" "state name doing at last"; }
+  .ta-cols span:nth-child(5) { display: none; }
+}
+/* phone: a card — state and tab, then what it does, then engine · time · last result, each with its own name */
+@container (max-width: 719px) {
+  .ta-cols { display: none; }
+  .ta-btn {
+    grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px;
+    grid-template-areas: "name state" "doing doing" "eng at" "last last";
+  }
+  .ta-name { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+  .ta-state { justify-self: end; text-align: right; }
+  .ta-k { display: inline; margin-right: 6px; font-size: var(--fs-xs); color: var(--muted); }
+  .ta-eng, .ta-at, .ta-last { font-size: var(--fs-xs); }
+  .ta-at { justify-self: end; text-align: right; }
+  .ta-last { display: flex; align-items: baseline; }
+  .ta-last .ta-line { -webkit-line-clamp: 1; line-clamp: 1; }
+}
