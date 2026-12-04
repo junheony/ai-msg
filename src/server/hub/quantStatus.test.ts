@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HubCardItem, HubSection } from '../../shared/hub-types';
-import { QUANT_COLLECTORS_FILE, QUANT_DATA_QUALITY_FILE, QUANT_STATUS_FILE, dataQualitySection, quantStatusSections, readQuantStatus } from './quantStatus';
+import { QUANT_COLLECTORS_FILE, QUANT_DATA_QUALITY_FILE, QUANT_STATUS_FILE, dataQualitySection, dataQualitySections, dqSinceKst, quantStatusSections, readQuantStatus } from './quantStatus';
 import type { HubDeps } from './shared';
 
 const GEN = Date.parse('2026-11-20T01:50:15+09:00');
@@ -294,27 +294,88 @@ describe('readQuantStatus', () => {
 
 });
 
-describe('dataQualitySection (QUANT 탭 수집 품질 카드)', () => {
+describe('dataQualitySections (QUANT 탭 수집 품질 카드, Quant schema)', () => {
+  const dq = {
+    generated_kst: '2026-12-04T21:20:41+09:00',
+    overall: 'breach',
+    summary: '수집 이상 4건',
+    collector_sys: { disk_free_gb: 1440.9, disk_pct: 32.9, mem_avail_mb: 13848, load1: 2.884765625 },
+    procs: [
+      { proc: 'bithumb', name: '빗썸', active: 'active', pid: 3028170, n_restarts: 0, since: 'Fri 2026-12-04 06:47:26 UTC' },
+      { proc: 'gate', name: 'Gate', active: 'failed', pid: null, n_restarts: 2, since: null },
+    ],
+    markets: [
+      { id: 'binance_spot', name: '바이낸스 현물', mode: 'listing', status: 'ok', issues: [], streams: [{ key: 'binance_spot/trade', status: 'ok', msgs_per_min: 100 }], symbols: { now: 573, universe: 573, subscribed_min: 573, expected: 536, ratio: 1.069, exchange_lists: 536 } },
+      { id: 'bitget_spot', name: 'Bitget 현물', mode: 'highwater', status: 'breach', issues: ['Bitget 현물: 받는 코인이 54개야 (기준 78개)'], streams: [{ key: 'bitget_spot/trades', status: 'ok' }, { key: 'bitget_spot/book', status: 'stale' }], symbols: { now: 54, universe: 54, subscribed_min: 54, expected: 78, ratio: 0.692, exchange_lists: 3582 } },
+      { id: 'orphan', name: '빈 시장', mode: 'listing', status: null, issues: null, streams: null, symbols: {} },
+    ],
+    open_issues: [
+      { text: 'Bitget 현물: 받는 코인이 54개야 (기준 78개)', since_kst: '12-04 21:10', alerted: true },
+      { text: 'Gate 현물: 받는 코인이 52개야 (기준 72개)', since_kst: '12-04 21:10', alerted: false },
+    ],
+    alerts_sent_this_run: [],
+    thresholds: { coverage_ratio_listing: 0.97, coverage_ratio_highwater: 0.9, volume_vs_baseline: 0.5, gap_alert_s: 20, confirm_runs: 2, volume_confirm_runs: 3 },
+    runtime_s: 0.9,
+  };
+
   it('no file yet → a plain empty state, not an empty table', () => {
-    const s = dataQualitySection(null, GEN);
-    expect(s).toMatchObject({ kind: 'text', title: '수집 품질 (오더북 판매용)' });
-    expect((s as { body: string }).body).toContain('아직 자료가 없어요');
+    const secs = dataQualitySections(null, GEN);
+    expect(secs).toHaveLength(1);
+    expect(secs[0]).toMatchObject({ kind: 'text', title: '수집 품질 (오더북 판매용)' });
+    expect((secs[0] as { body: string }).body).toContain('아직 자료가 없어요');
   });
-  it('exchanges as a list or an object; missing figures are — and never 0', () => {
-    const doc = { generated_at: new Date(GEN).toISOString(), exchanges: { binance: { coins: 312, rows_per_min: 18400.4, gaps: [] }, bybit: { coins: 280, gaps: 3, status: '지연' }, okx: { note: '아직 모름' } } };
-    const s = dataQualitySection(doc, GEN + 5 * 60_000) as { kind: string; title: string; rows: string[][] };
-    expect(s.kind).toBe('table');
-    expect(s.title).toContain('거래소 3곳');
-    expect(s.rows[0]).toEqual(['binance', '312', '18,400', '없음', '—']);
-    expect(s.rows[1]).toEqual(['bybit', '280', '—', '3곳', '지연']);
-    expect(s.rows[2]).toEqual(['okx', '—', '—', '—', '— · 아직 모름']);
+  it('wrong shape or an empty object → says so, never invents rows', () => {
+    expect((dataQualitySections('x', GEN)[0] as { body: string }).body).toContain('읽지 못했어요');
+    expect((dataQualitySections({ exchanges: [] }, GEN)[0] as { body: string }).body).toContain('비어 있어요');
   });
-  it('a file with no exchange rows, or the wrong shape, says so', () => {
-    expect((dataQualitySection({ exchanges: [] }, GEN) as { body: string }).body).toContain('비어 있어요');
-    expect((dataQualitySection('x', GEN) as { body: string }).body).toContain('읽지 못했어요');
+  it('official schema: heading, collector, thresholds, coverage vs mode threshold, issues, procs (KST, 0 restarts is 0)', () => {
+    const secs = dataQualitySections(dq, Date.parse('2026-12-04T21:25:41+09:00'));
+    const head = secs[0]!;
+    expect(head.kind).toBe('kv');
+    expect(head.title).toBe('수집 품질 (오더북 판매용) · 기준 미달 · 수집 이상 4건');
+    const kv = Object.fromEntries((head as { rows: [string, string][] }).rows);
+    expect(kv['점검 시각']).toBe('12-04 21:20 · 5분 전');
+    expect(kv['한줄']).toBe('수집 이상 4건');
+    expect(kv['수집기 디스크']).toBe('32.9% 사용 · 남은 1,441GB');
+    expect(kv['수집기 메모리']).toBe('남은 13.8GB');
+    expect(kv['수집기 부하']).toBe('2.9');
+    expect(kv['기준']).toBe('상장 97.0% · 최고 기록 90.0% · 거래량 50.0% · 끊김 20초 · 확인 2번 · 거래량 확인 3번');
+    expect(kv['이번 점검 알림']).toBe('없음');
+    expect(kv['점검에 걸린 시간']).toBe('0.9초');
+
+    const issues = secs.find((x) => x.kind === 'list') as { title: string; items: { text: string; hint?: string; at?: string }[] };
+    expect(issues.title).toBe('열린 문제 2건');
+    expect(issues.items[0]).toMatchObject({ text: 'Bitget 현물: 받는 코인이 54개야 (기준 78개)', hint: '알림 보냄', at: '12-04 21:10' });
+    expect(issues.items[1]).toMatchObject({ hint: '아직 알림 안 보냄' });
+
+    const markets = secs.find((x) => x.kind === 'table' && x.title.startsWith('시장 커버리지')) as { rows: string[][] };
+    expect(markets.rows).toHaveLength(3);
+    expect(markets.rows[0]).toEqual(['바이낸스 현물', '정상', '573 / 536 · 106.9% (기준 97.0%)', '상장 기준', '1개 정상', '—']);
+    expect(markets.rows[1]![0]).toBe('Bitget 현물');
+    expect(markets.rows[1]![1]).toBe('기준 미달');
+    expect(markets.rows[1]![2]).toBe('54 / 78 · 69.2% (기준 90.0%) · 상장 3,582개');
+    expect(markets.rows[1]![3]).toBe('최고 기록 기준');
+    expect(markets.rows[1]![4]).toBe('1개 이상 · bitget_spot/book');
+    expect(markets.rows[1]![5]).toContain('받는 코인이 54개야');
+    expect(markets.rows[2]).toEqual(['빈 시장', '—', '—', '상장 기준', '—', '—']);
+
+    const procs = secs.find((x) => x.kind === 'table' && x.title.startsWith('수집 프로세스')) as { rows: string[][] };
+    expect(procs.rows[0]).toEqual(['빗썸', '돌아가고 있어요', '0회', '12-04 15:47', '3,028,170']);
+    expect(procs.rows[1]).toEqual(['Gate', '실패했어요', '2회', '—', '—']);
+  });
+  it('dqSinceKst converts systemd UTC, leaves empty as —, and a stale file is marked', () => {
+    expect(dqSinceKst('Fri 2026-12-04 06:47:26 UTC')).toBe('12-04 15:47');
+    expect(dqSinceKst(null)).toBe('—');
+    const stale = dataQualitySections(dq, Date.parse('2026-12-04T21:40:41+09:00'));
+    expect(stale[0]!.title).toContain('자료가 오래됐어요');
   });
   it('is only added when asked for, and readQuantStatus always asks', async () => {
     expect(quantStatusSections(feed(), GEN).sections.some((x) => x.title.startsWith('수집 품질'))).toBe(false);
     expect(quantStatusSections(feed(), GEN, undefined, null).sections.some((x) => x.title.startsWith('수집 품질'))).toBe(true);
+    expect(quantStatusSections(feed(), GEN, undefined, dq).sections.some((x) => x.title.startsWith('시장 커버리지'))).toBe(true);
+  });
+  it('dataQualitySection still returns the heading (empty state or kv)', () => {
+    expect(dataQualitySection(null, GEN).kind).toBe('text');
+    expect(dataQualitySection(dq, Date.parse('2026-12-04T21:25:41+09:00')).kind).toBe('kv');
   });
 });

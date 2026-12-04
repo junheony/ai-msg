@@ -190,41 +190,166 @@ export function collectorStatusSection(data: unknown, now: number): HubSection |
 
 
 const DQ_TITLE = '수집 품질 (오더북 판매용)';
+/** The file is rewritten every 5 minutes; past 15 minutes (three misses) it is marked 오래됨. */
+const DQ_STALE_MIN = 15;
+const DQ_OVERALL: Record<string, string> = { ok: '정상', breach: '기준 미달', warn: '주의', unknown: '모름' };
+const DQ_MODE: Record<string, string> = { listing: '상장 기준', highwater: '최고 기록 기준' };
+const DQ_STATUS: Record<string, string> = { ok: '정상', breach: '기준 미달', warn: '주의', stale: '지연' };
+const DQ_ACTIVE: Record<string, string> = { active: '돌아가고 있어요', inactive: '멈춰 있어요', failed: '실패했어요', activating: '시작하는 중', deactivating: '멈추는 중', unknown: '모름' };
+
+const dqWord = (table: Record<string, string>, v: unknown): string => { const s = text(v, 40); return s ? (table[s] ?? s) : '—'; };
+const dqPct = (n: number | null, digits = 1): string => (n === null ? '—' : `${(Math.round(n * 10 ** digits) / 10 ** digits).toFixed(digits)}%`);
+/** Quant stores coverage/volume thresholds as 0–1 ratios. */
+const dqRatioPct = (v: unknown): string => { const n = num(v); return n === null ? '—' : dqPct(Math.abs(n) <= 1.5 ? n * 100 : n); };
+const dqGb = (n: number): string => (n >= 2000 ? `${(n / 1000).toFixed(1)}TB` : n >= 10 ? `${fmtInt(Math.round(n))}GB` : `${n.toFixed(1)}GB`);
+
+function dqDisk(sys: Record<string, unknown>): string {
+  const free = num(sys.disk_free_gb), used = num(sys.disk_pct);
+  if (free === null && used === null) return '—';
+  return [used === null ? '' : `${dqPct(used)} 사용`, free === null ? '' : `남은 ${dqGb(free)}`].filter(Boolean).join(' · ');
+}
+function dqMem(sys: Record<string, unknown>): string {
+  const mb = num(sys.mem_avail_mb);
+  if (mb === null) return '—';
+  return mb >= 1000 ? `남은 ${(mb / 1000).toFixed(1)}GB` : `남은 ${fmtInt(Math.round(mb))}MB`;
+}
+function dqLoad(sys: Record<string, unknown>): string { const n = num(sys.load1); return n === null ? '—' : n.toFixed(1); }
+function dqRuntime(v: unknown): string { const n = num(v); return n === null ? '—' : `${n < 10 ? n.toFixed(1) : fmtInt(Math.round(n))}초`; }
+
+/** systemd `since` is usually `Fri 2026-12-04 06:47:26 UTC` — shown in KST. Unparsed values stay as written (trimmed). */
+export function dqSinceKst(v: unknown): string {
+  const s = text(v, 80);
+  if (!s) return '—';
+  const m = s.match(/(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\s*UTC)?/);
+  if (m) {
+    const t = Date.parse(`${m[1]}T${m[2]}Z`);
+    if (Number.isFinite(t)) return fmtKst(new Date(t).toISOString());
+  }
+  const iso = toIso(s);
+  return iso ? fmtKst(iso) : s;
+}
+
+function dqThresholds(th: Record<string, unknown>): string {
+  const parts = [
+    num(th.coverage_ratio_listing) !== null ? `상장 ${dqRatioPct(th.coverage_ratio_listing)}` : '',
+    num(th.coverage_ratio_highwater) !== null ? `최고 기록 ${dqRatioPct(th.coverage_ratio_highwater)}` : '',
+    num(th.volume_vs_baseline) !== null ? `거래량 ${dqRatioPct(th.volume_vs_baseline)}` : '',
+    num(th.gap_alert_s) !== null ? `끊김 ${fmtInt(Math.round(num(th.gap_alert_s)!))}초` : '',
+    num(th.confirm_runs) !== null ? `확인 ${fmtInt(Math.round(num(th.confirm_runs)!))}번` : '',
+    num(th.volume_confirm_runs) !== null ? `거래량 확인 ${fmtInt(Math.round(num(th.volume_confirm_runs)!))}번` : '',
+  ].filter(Boolean);
+  return parts.length ? parts.join(' · ') : '—';
+}
+
+function dqCoverage(sym: Record<string, unknown>, mode: string, th: Record<string, unknown>): string {
+  const nowN = num(sym.now), exp = num(sym.expected), ratio = num(sym.ratio);
+  const lists = num(sym.exchange_lists);
+  const bar = nowN === null && exp === null ? '—' : `${nowN === null ? '—' : fmtInt(Math.round(nowN))} / ${exp === null ? '—' : fmtInt(Math.round(exp))}`;
+  const thv = mode === 'highwater' ? num(th.coverage_ratio_highwater) : mode === 'listing' ? num(th.coverage_ratio_listing) : null;
+  const r = ratio === null && nowN !== null && exp && exp > 0 ? nowN / exp : ratio;
+  const vs = r === null ? '' : (thv === null ? dqRatioPct(r) : `${dqRatioPct(r)} (기준 ${dqRatioPct(thv)})`);
+  const extra = lists !== null && (exp === null || Math.round(lists) !== Math.round(exp)) ? `상장 ${fmtInt(Math.round(lists))}개` : '';
+  return [bar, vs, extra].filter(Boolean).join(' · ') || '—';
+}
+
+function dqStreams(raw: unknown): string {
+  const rows = objs(raw).slice(0, 40);
+  if (rows.length === 0) return '—';
+  const bad = rows.filter((s) => { const st = text(s.status, 20); return st !== '' && st !== 'ok'; });
+  if (bad.length) return `${fmtInt(bad.length)}개 이상 · ${bad.map((s) => text(s.key ?? s.name, 40) || '—').join(', ')}`;
+  return `${fmtInt(rows.length)}개 정상`;
+}
+
+function dqAlerts(raw: unknown): string {
+  if (!Array.isArray(raw)) return '—';
+  if (raw.length === 0) return '없음';
+  return raw.slice(0, 20).map((x) => (typeof x === 'string' ? text(x, 160) : isObj(x) ? text(x.text ?? x.message ?? x.what, 160) : '') || '—').join(' · ');
+}
+
 /**
- * Pure: ~/quant-status/data_quality.json → 「수집 품질」 card: per exchange the coin count, rows per minute and gaps.
- * The file may not exist yet (Quant is building it): then a plain empty state says so instead of an empty or invented table.
- * Read leniently (exchanges as an array or an object keyed by name; counts or lists for gaps); a missing figure is 「—」, never 0.
+ * Pure: ~/quant-status/data_quality.json (Quant schema, rewritten every 5 min) → QUANT 탭 「수집 품질」 sections.
+ * Official keys: generated_kst, overall, summary, collector_sys, procs[], markets[] (symbols + streams + issues),
+ * open_issues[], alerts_sent_this_run[], thresholds, runtime_s. A missing figure is 「—」, never 0.
+ * The file may not exist yet: then one empty-state text section is returned, never an empty table.
  */
-export function dataQualitySection(data: unknown, now: number): HubSection {
-  const empty = (why: string): HubSection => sec.text(DQ_TITLE, why, { open: true, note: '거래소별 코인 수 · 분당 행 수 · 끊긴 구간을 보여줘요. 읽기만 해요.' });
+export function dataQualitySections(data: unknown, now: number): HubSection[] {
+  const empty = (why: string): HubSection[] => [sec.text(DQ_TITLE, why, { open: true, note: '거래소별 커버리지(지금/기준, 비율) · 열린 문제 · 수집 프로세스 상태를 보여줘요. 읽기만 해요.' })];
   if (data === null || data === undefined) return empty('아직 자료가 없어요. Quant 가 data_quality.json 을 쓰면 여기에 나와요.');
   if (!isObj(data)) return empty('자료 파일 모양이 달라서 읽지 못했어요.');
-  const raw = data.exchanges ?? data.venues ?? data.rows;
-  const list: Record<string, unknown>[] = Array.isArray(raw) ? objs(raw) : isObj(raw) ? Object.entries(raw).flatMap(([k, v]) => (isObj(v) ? [{ exchange: k, ...v }] : [])) : [];
-  if (list.length === 0) return empty('자료 파일은 있는데 거래소 항목이 아직 비어 있어요.');
-  const gen = toIso(data.generated_at ?? data.as_of);
+  const markets = objs(data.markets);
+  const procs = objs(data.procs);
+  const issues = objs(data.open_issues);
+  const hasShape = markets.length > 0 || procs.length > 0 || issues.length > 0 || isObj(data.collector_sys) || data.overall != null || data.summary != null;
+  if (!hasShape) return empty('자료 파일은 있는데 시장·프로세스 항목이 아직 비어 있어요.');
+
+  const gen = toIso(data.generated_kst ?? data.generated_at ?? data.as_of);
   const ageMin = minutesAgo(gen, now);
-  const gapOf = (r: Record<string, unknown>): string => {
-    const g = r.gaps ?? r.gap_count ?? r.gaps_24h;
-    if (Array.isArray(g)) return g.length === 0 ? '없음' : `${fmtInt(g.length)}곳`;
-    const n = num(g);
-    return n === null ? '—' : n === 0 ? '없음' : `${fmtInt(n)}곳`;
-  };
-  const rows = list.slice(0, 40).map((r) => {
-    const coins = num(r.coins ?? r.coin_count ?? r.symbols);
-    const rpm = num(r.rows_per_min ?? r.rows_min ?? r.rpm);
-    const st = text(r.status, 20);
-    const note = text(r.note ?? r.memo, 80);
+  const stale = ageMin !== null && ageMin > DQ_STALE_MIN;
+  const overall = dqWord(DQ_OVERALL, data.overall);
+  const summary = text(data.summary, 200);
+  const th = isObj(data.thresholds) ? data.thresholds : {};
+  const sys = isObj(data.collector_sys) ? data.collector_sys : {};
+  const title = `${DQ_TITLE} · ${overall}${summary ? ` · ${summary}` : ''}${stale ? ' · 자료가 오래됐어요' : ''}`;
+  const head = sec.kv(title, [
+    ['점검 시각', gen ? `${fmtKst(gen)} · ${ageText(ageMin)}` : '—'],
+    ['한줄', summary || '—'],
+    ['수집기 디스크', dqDisk(sys)],
+    ['수집기 메모리', dqMem(sys)],
+    ['수집기 부하', dqLoad(sys)],
+    ['기준', dqThresholds(th)],
+    ['이번 점검 알림', dqAlerts(data.alerts_sent_this_run)],
+    ['점검에 걸린 시간', dqRuntime(data.runtime_s)],
+  ], { open: true, note: 'Quant 수집 품질 피드(data_quality.json)를 읽기만 해요. 숫자는 그 파일의 값입니다.' });
+
+  const issueSec = issues.length === 0 ? null : sec.list(`열린 문제 ${fmtInt(issues.length)}건`, issues.slice(0, 40).map((it) => ({
+    text: text(it.text, 200) || '—',
+    hint: it.alerted === true ? '알림 보냄' : it.alerted === false ? '아직 알림 안 보냄' : undefined,
+    at: text(it.since_kst, 40) || undefined,
+    level: 'warn' as const,
+  })), { open: true });
+
+  const marketRows = markets.slice(0, 40).map((m) => {
+    const mode = text(m.mode, 20);
+    const sym = isObj(m.symbols) ? m.symbols : {};
+    const issueText = Array.isArray(m.issues)
+      ? m.issues.map((x) => (typeof x === 'string' ? text(x, 160) : isObj(x) ? text(x.text, 160) : '')).filter(Boolean).join(' · ')
+      : '';
     return [
-      text(r.exchange ?? r.venue ?? r.name, 40) || '—',
-      coins === null ? '—' : fmtInt(coins),
-      rpm === null ? '—' : fmtInt(Math.round(rpm)),
-      gapOf(r),
-      `${st || '—'}${note ? ` · ${note}` : ''}`,
+      text(m.name, 40) || text(m.id, 40) || '—',
+      dqWord(DQ_STATUS, m.status),
+      dqCoverage(sym, mode, th),
+      dqWord(DQ_MODE, mode),
+      dqStreams(m.streams),
+      issueText || '—',
     ];
   });
-  const stale = ageMin !== null && ageMin > 60;
-  return sec.table(`${DQ_TITLE} · 거래소 ${rows.length}곳${stale ? ' · 자료가 오래됐어요' : ''}`, ['거래소', '코인 수', '분당 행 수', '끊긴 구간', '상태'], rows, { open: true, num: [1, 2], wrap: [4], note: `자료 ${gen ? fmtKst(gen) : '시각 모름'} · ${ageText(ageMin)}` });
+  const marketSec = markets.length === 0 ? null : sec.table(
+    `시장 커버리지 ${fmtInt(marketRows.length)}곳`,
+    ['시장', '상태', '지금 / 기준 · 비율', '방식', '스트림', '문제'],
+    marketRows,
+    { open: true, wrap: [2, 5], fold: [0, 1, 2], note: '지금 / 기준은 받는 코인 수와 기대 수. 비율이 방식별 기준(상장·최고 기록)보다 낮으면 기준 미달이에요.' },
+  );
+
+  const procRows = procs.slice(0, 40).map((p) => [
+    text(p.name, 40) || text(p.proc, 40) || '—',
+    dqWord(DQ_ACTIVE, p.active),
+    num(p.n_restarts) === null ? '—' : `${fmtInt(Math.round(num(p.n_restarts)!))}회`,
+    dqSinceKst(p.since),
+    num(p.pid) === null ? '—' : fmtInt(Math.round(num(p.pid)!)),
+  ]);
+  const procSec = procs.length === 0 ? null : sec.table(
+    `수집 프로세스 ${fmtInt(procRows.length)}개`,
+    ['프로세스', '상태', '재시작', '시작', 'PID'],
+    procRows,
+    { open: true, num: [2, 4], note: '시작 시각은 한국 시간. 재시작 0회는 실제로 안 재시작한 거예요.' },
+  );
+
+  return [head, issueSec, marketSec, procSec].filter((x): x is HubSection => x !== null);
+}
+
+/** One section (the heading / empty state). Prefer `dataQualitySections` when laying out the tab. */
+export function dataQualitySection(data: unknown, now: number): HubSection {
+  return dataQualitySections(data, now)[0]!;
 }
 
 function rp(v: unknown): string {
@@ -370,7 +495,7 @@ export function quantStatusSections(data: unknown, now: number, collectors?: unk
   const collectSec = collectorStatusSection(collectors, now);
   // 오너 t332u: 디떱 현황을 맨 위, 엔진 카드 다음, 작업 기록은 맨 아래 접기. 수집 상태 표도 아래로.
   const dwfSec = dwfSection(data, asOf);
-  return { sections: [...(dwfSec ? [dwfSec] : []), cards, issueSec, jobSec, invSec, ...(dataQuality === undefined ? [] : [dataQualitySection(dataQuality, now)]), ...(collectSec ? [{ ...collectSec, open: false }] : []), logSec], headline, ageMin, stale, missing: null, real, issues: issues.length };
+  return { sections: [...(dwfSec ? [dwfSec] : []), cards, issueSec, jobSec, invSec, ...(dataQuality === undefined ? [] : dataQualitySections(dataQuality, now)), ...(collectSec ? [{ ...collectSec, open: false }] : []), logSec], headline, ageMin, stale, missing: null, real, issues: issues.length };
 }
 
 /** Reads the feed fresh each call (no cache: the collector rewrites it every 5 min). Never throws. */
