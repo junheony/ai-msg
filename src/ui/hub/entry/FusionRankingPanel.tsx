@@ -21,6 +21,7 @@ export function FusionRankingPanel({ data, error }: { data: FusionRanking | null
     <section className="en-props" aria-label="융합 제안 랭킹 (추정)" data-testid="fusion-ranking">
       <div className="en-props-h"><b>융합 제안 랭킹</b> <span className="tr-dim">점수=기대 순R · 페이퍼 · 추정 · {head}</span></div>
       {data.rows.length === 0 ? <div className="tr-dim" data-testid="fusion-empty">지금 기대값이 0보다 큰 제안 없음</div> : (
+        <div className="en-fusion-wrap" role="region" aria-label="융합 제안 랭킹 표" tabIndex={0}>
         <table className="en-fusion" data-testid="fusion-table">
           <thead><tr><th>#</th><th>코인</th><th>셋업</th><th>상태</th><th>점수</th><th>손익비 T1/T2</th><th>승률</th><th>켈리(위험$)</th><th>진입</th><th>손절</th><th>T1</th><th>T2</th><th>경과</th></tr></thead>
           <tbody>
@@ -33,6 +34,7 @@ export function FusionRankingPanel({ data, error }: { data: FusionRanking | null
             ))}
           </tbody>
         </table>
+        </div>
       )}
     </section>
   );

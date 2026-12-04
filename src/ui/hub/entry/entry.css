@@ -253,3 +253,27 @@
 .pb-split-facts { margin: 0; line-height: var(--td-lh-body); }
 .pb-split-empty { margin: 0; font-size: var(--td-fs-body); line-height: var(--td-lh-body); color: var(--fg); }
 @media (max-width: 720px) { .pb-split { grid-template-columns: minmax(0, 1fr); } }
+
+/* 융합 제안 랭킹 (AM-21, 2026-12-04): en-props / en-fusion 이 정의돼 있지 않아 표가 맨 글씨로 나오던 것.
+   기존 카드(.en-pc)와 같은 면·테두리, 글자는 trading-tokens(13/14/16), 색은 토큰만. 표는 박스 안에서 옆으로 밀고,
+   390 에서는 코인 열을 붙들어 둔다(# 열은 줄 순서가 곧 순위라 숨김). */
+.en-props { display: flex; flex-direction: column; gap: var(--td-s3); min-width: 0; padding: var(--td-s3) var(--td-s4); border: 1px solid var(--glass-line); border-radius: var(--td-r-out); background: var(--glass); }
+.en-props-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--td-s1) var(--td-s3); min-width: 0; font-size: var(--td-fs-label); line-height: var(--td-lh-body); color: var(--td-label); overflow-wrap: anywhere; }
+.en-props-h b { font-size: var(--td-fs-head); font-weight: 700; color: var(--fg-strong); }
+.en-fusion-wrap { min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.en-fusion-wrap:focus-visible { outline: 2px solid var(--mode-ink); outline-offset: 2px; border-radius: var(--td-r-in); }
+.en-fusion { width: 100%; border-collapse: collapse; font-size: var(--td-fs-label); line-height: 1.4; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.en-fusion :is(th, td) { padding: var(--td-s2) var(--td-s3); text-align: right; border-bottom: 1px solid var(--td-line); }
+.en-fusion :is(th, td):nth-child(-n+4) { text-align: left; }
+.en-fusion th { font-weight: 600; color: var(--td-label); }
+.en-fusion td { color: var(--fg); }
+.en-fusion td:nth-child(2) { font-family: var(--hub-font); font-weight: 700; color: var(--fg-strong); }
+.en-fusion tbody tr:last-child td { border-bottom: 0; }
+.en-fusion tbody tr { transition: background var(--td-t); }
+.en-fusion tbody tr:hover { background: var(--glass); }
+@media (max-width: 720px) {
+  .en-props { padding: var(--td-s3); }
+  .en-fusion :is(th, td):nth-child(1) { display: none; }
+  .en-fusion :is(th, td):nth-child(2) { position: sticky; left: 0; background: var(--bg-raised); }
+}
+@media (prefers-reduced-motion: reduce) { .en-fusion tbody tr { transition: none; } }
