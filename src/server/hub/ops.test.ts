@@ -517,6 +517,26 @@ describe('OPS collector', () => {
       noHome(m);
     });
 
+    it('the 12-04 15:50 BS change: the clip cell shows $60 (decision.new), not the pre-change cur $320', async () => {
+      const fx = live4();
+      const ts = (min: number): number => (NOW - min * 60_000) / 1000;
+      fx.files!['risex_autosize/state.json'] = JSON.stringify({
+        ...JSON.parse(fx.files!['risex_autosize/state.json']!),
+        bs: { last_change_ts: ts(1000), last_applied: { clip: 320, vol: 320000, cost: 90 } },
+      });
+      const changes = (fx.files!['risex_autosize/changes.jsonl'] ?? '').split('\n').filter(Boolean);
+      changes.push(JSON.stringify({ ts: ts(50), account: 'bs', before: { clip: 320, vol: 320000, cost: 90 }, after: { clip: 60, vol: 100000, cost: 15 } }));
+      fx.files!['risex_autosize/changes.jsonl'] = changes.join('\n');
+      const decisions = (fx.files!['risex_autosize/decisions.jsonl'] ?? '').split('\n').filter((l) => !l.includes('"account":"bs"'));
+      decisions.push(JSON.stringify({ ts: ts(50), account: 'bs', cur: { clip: 320, vol: 320000, cost: 90 }, action: 'change', why: 'bal $13 -> clip target 60', new: { clip: 60, vol: 100000, cost: 15 }, clip_target: 60 }));
+      fx.files!['risex_autosize/decisions.jsonl'] = decisions.join('\n');
+      const m = await collectOps(deps(fx).deps);
+      const row = fleetTable(m.page!.sections).rows.find((r) => r[0] === 'BS');
+      expect(row?.[3]).toBe('$60');
+      expect(row?.[4]).toBe('$100K · 비용 $15');
+      expect(row?.[7]).toMatch(/클립 \$320→\$60/);
+    });
+
     it('the 12-04 12:02 BS case: collateral fell to $12.96, the printer refuses and stops — 3/4, row says 정지 · 입금 필요, decision is the deposit', async () => {
       const fx = live4();
       const bsLine = `${new Date(NOW - 5 * 60_000).toISOString().replace(/\.\d+Z$/, '+00:00')} h env[1]: [x] cycle 9: $213,381 volume and $63.28 cost left today · balance $12.96 · patient_close arm 480 (#78)`;

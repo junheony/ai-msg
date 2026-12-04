@@ -100,6 +100,24 @@ const sizingOf = (o: unknown): Sizing | null => (isObj(o) ? { clip: num(o.clip),
 
 export interface AutosizeDigest { sizing: Sizing | null; lastChange: FleetAccount['lastChange']; decision: FleetAccount['decision'] }
 
+/** The size in force now: a change decision's `new` (else the log's `after`), never the pre-change `cur`. A no-change decision uses `cur`. */
+export function currentSizing(decision: Record<string, unknown> | null, change: Record<string, unknown> | null, state: Record<string, unknown> | null): Sizing | null {
+  if (decision) {
+    const after = sizingOf(decision.new);
+    if (after) return after;
+    // `cur` is only current when this decision did not change the size
+    if (decision.action !== 'change') {
+      const cur = sizingOf(decision.cur);
+      if (cur) return cur;
+    }
+  }
+  if (change) {
+    const after = sizingOf(change.after);
+    if (after) return after;
+  }
+  return state ? sizingOf(state.last_applied) : null;
+}
+
 /** Per account: latest decision (applied sizing, action, why), last change (from changes.jsonl, else state.json). */
 export function digestAutosize(profile: string, state: Record<string, unknown> | null, changes: Record<string, unknown>[], decisions: Record<string, unknown>[]): AutosizeDigest {
   const lastDecision = decisions.filter((d) => d.account === profile).sort((a, b) => (num(a.ts) ?? 0) - (num(b.ts) ?? 0)).at(-1) ?? null;
@@ -107,7 +125,8 @@ export function digestAutosize(profile: string, state: Record<string, unknown> |
   const st = state && isObj(state[profile]) ? state[profile] : null;
   const stTs = st ? num(st.last_change_ts) : null;
   const chgTs = lastChg ? num(lastChg.ts) : null;
-  const sizing = (lastDecision ? sizingOf(lastDecision.cur) : null) ?? (st ? sizingOf(st.last_applied) : null);
+  // Current size is `new` after a change (and the change log's `after`); `cur` is the size before the change, or the size when action is none.
+  const sizing = currentSizing(lastDecision, lastChg, st);
   let lastChange: AutosizeDigest['lastChange'] = null;
   const at = isoFromEpoch(Math.max(stTs ?? 0, chgTs ?? 0) || null);
   if (at) {
