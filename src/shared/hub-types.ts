@@ -169,6 +169,8 @@ export interface HubMode {
   trading?: TradingMerged;
   /** QUANT only: 오더북 수집 품질 · 디스크 정리 · IOC 실시간 채점 (Quant 파일 읽기 전용, 쉬운 한국어로 바꾼 값). */
   quantCollect?: import('./quant-collect').QuantCollectView;
+  /** QUANT only: 연구 점검 카드 (Quant 가 쓴 ~/quant-status/research-cards.json, 읽기 전용). */
+  quantResearch?: import('./quant-research').QuantResearchView;
   /** 게임 스튜디오 only: the gamified studio view (manifests in studio/games/*.json + ~/jobs agents). */
   studio?: GameStudio;
   /** 영상 only: the Shorts 공장 project (~/shorts_status files, read-only), shown as the mode's second tab. */
