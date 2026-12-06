@@ -29,6 +29,7 @@ import { parseTests, type TestCount } from './loop-learn';
 import { testFacts, type TestFact } from './test-facts';
 import { serverTabKey } from '../../../shared/tab-key';
 import { attachHarnessFacts, deliverableOf, unresolvedFailures, type HarnessFacts } from './harness-facts';
+import { briefSections } from './brief-template';
 
 export const PASS_SCORE = 70;
 /** A job sent back this many times is not sent back again: its chain stops with the grader's reason. */
@@ -733,19 +734,22 @@ export type VerifyService = ReturnType<typeof createVerify>;
 export function fixBrief(o: { original: string; verdict: Verdict; reportPath: string; readOnly?: boolean }): string {
   const v = o.verdict;
   return [
-    o.original.trim(), '',
-    `## 검증에서 돌려보냄 (${v.attempt + 1}/${MAX_FIXES}) — ${v.grader} ${v.score}점, 기준 ${PASS_SCORE}점`,
-    `이전 실행의 보고서: \`${o.reportPath}/REPORT.md\`. 같은 작업 폴더에서 이어서 고친다(처음부터 다시 하지 않는다).`,
-    ...(v.issues.length ? ['부족한 점 (돌려보낸 이유):', ...v.issues.map((x) => `- ${x}`)] : []),
-    '', '## 이번엔 이걸 고쳐라',
-    ...(v.fixes.length ? v.fixes : v.issues.length ? v.issues : ['산출물(파일·커밋·측정 숫자)을 만들고 `msg-evidence` 로 확인 명령을 돌린다']).map((x, i) => `${i + 1}. ${x}`),
-    '각 항목을 고친 뒤 `msg-evidence <이름> -- <명령>` 으로 확인하고, REPORT 에 `산출물: <경로>` 와 그 테스트 줄을 붙인다.', '',
-    '이것은 수정 실행이다: 위 원래 브리프의 라이브 적용·서비스 재시작·배포 단계는 이미 한 것으로 보고 다시 하지 않는다(커밋은 작업 폴더의 로컬 브랜치에만). 지적된 것만 고치고, 재시작 같은 게 꼭 필요하면 하지 말고 `msg-approve request` 로 올린다.',
-    ...(o.readOnly ? ['**읽기 전용 수정**: 원래 작업이 운영 중인 것을 바꿨다. 이번에는 코드·설정·서비스·데이터를 바꾸지 않는다. 조회 명령으로 증거를 모아 REPORT.md 만 새로 쓴다. 바꿔야만 고칠 수 있으면 그 내용을 `msg-approve request` 로 올리고 `STATUS: BLOCKED: 승인 필요` 로 끝낸다.'] : []),
-    ...(v.kind === 'format' ? ['**형식만 고친다**: 작업 내용은 건드리지 않는다. 이미 한 일을 REPORT.md 에 아래 형식으로 다시 쓴다: 마지막 줄 `STATUS: …`, `요구 대조:` 브리프 항목마다 한 줄(했다/안 했다 + 근거 경로), `테스트: <명령> → <끝줄>` 또는 `테스트: 안 돌림 — <이유>`.'] : []),
-    ...(v.issues.some((x) => /라이브 샷/.test(x)) ? ['', ...SHOT_CHECKLIST, ''] : []),
-    '고친 뒤 REPORT.md 를 새로 쓰고, 마지막 줄 STATUS 와 요구 대조, 테스트·빌드 숫자, 스크린샷 경로를 적는다.',
-  ].join('\n');
+    o.original.trim(), '', '---', '',
+    ...briefSections({
+      goal: [`- 검증에서 돌려보냄 (${v.attempt + 1}/${MAX_FIXES}) — ${v.grader} ${v.score}점, 기준 ${PASS_SCORE}점. 지적된 것만 고친다.`, ...(v.issues.length ? ['- 부족한 점 (돌려보낸 이유):', ...v.issues.map((x) => `  - ${x}`)] : [])],
+      context: [`- 이전 실행의 보고서: \`${o.reportPath}/REPORT.md\`. 같은 작업 폴더에서 이어서 고친다(처음부터 다시 하지 않는다).`],
+      done: [
+        ...(v.fixes.length ? v.fixes : v.issues.length ? v.issues : ['산출물(파일·커밋·측정 숫자)을 만들고 `msg-evidence` 로 확인 명령을 돌린다']).map((x, i) => `${i + 1}. ${x}`),
+        '- 고친 뒤 REPORT.md 를 새로 쓰고, 마지막 줄 STATUS 와 요구 대조, 테스트·빌드 숫자, 스크린샷 경로를 적는다.',
+        ...(v.kind === 'format' ? ['- **형식만 고친다**: 작업 내용은 건드리지 않는다. 이미 한 일을 REPORT.md 에 아래 형식으로 다시 쓴다: 마지막 줄 `STATUS: …`, `요구 대조:` 브리프 항목마다 한 줄(했다/안 했다 + 근거 경로), `테스트: <명령> → <끝줄>` 또는 `테스트: 안 돌림 — <이유>`.'] : []),
+      ],
+      avoid: [
+        '- 수정 실행이다: 위 원래 브리프의 라이브 적용·서비스 재시작·배포 단계는 이미 한 것으로 보고 다시 하지 않는다(커밋은 작업 폴더의 로컬 브랜치에만). 재시작 같은 게 꼭 필요하면 하지 말고 `msg-approve request` 로 올린다.',
+        ...(o.readOnly ? ['- **읽기 전용 수정**: 원래 작업이 운영 중인 것을 바꿨다. 이번에는 코드·설정·서비스·데이터를 바꾸지 않는다. 조회 명령으로 증거를 모아 REPORT.md 만 새로 쓴다. 바꿔야만 고칠 수 있으면 그 내용을 `msg-approve request` 로 올리고 `STATUS: BLOCKED: 승인 필요` 로 끝낸다.'] : []),
+      ],
+      check: ['- 각 항목을 고친 뒤 `msg-evidence <이름> -- <명령>` 으로 확인하고, REPORT 에 `산출물: <경로>` 와 그 테스트 줄을 붙인다.', ...(v.issues.some((x) => /라이브 샷/.test(x)) ? SHOT_CHECKLIST : [])],
+    }),
+  ].join('\n').trimEnd();
 }
 
 /**
@@ -757,18 +761,21 @@ export function repairBrief(o: { title: string; original: string; verdict: Verdi
   const v = o.verdict;
   return [
     `# 자동 수리 — ${o.title}`, '',
-    `자가 개선 루프가 멈춘 연쇄를 오너 클릭 없이 고치러 보낸 작업이다. 이 작업은 수정 ${MAX_FIXES}번 뒤에도 검증 기준(${PASS_SCORE}점)에 못 미쳐 멈췄다: ${o.reason.replace(/\s+/g, ' ').slice(0, 300)}`,
-    `멈춘 실행의 보고서: \`${o.reportPath}/REPORT.md\`. 같은 작업 폴더에서 이어서 고친다(처음부터 다시 하지 않는다).`, '',
-    ...(v?.issues.length ? ['## 마지막 채점의 지적', ...v.issues.map((x) => `- ${x}`), ''] : []),
-    '## 할 일',
-    '1. 이전 REPORT·run.log 와 위 지적을 읽고, 같은 지적이 여러 번 돌아온 원인을 REPORT 에 `원인: <한 줄>` 로 적는다(지적을 다시 말하지 말고, 왜 고쳐지지 않았는지).',
-    ...(v?.fixes.length ? ['2. 그 원인을 고치고 아래를 끝낸다:', ...v.fixes.map((x) => `   - ${x}`)] : ['2. 그 원인을 고치고 원래 작업의 남은 요구를 끝낸다.']),
-    '3. 확인 명령은 `msg-evidence <이름> -- <명령>` 으로 돌린다. REPORT 를 새로 쓰고 마지막 줄 STATUS, `요구 대조:` 항목별 한 줄, `산출물: <경로>`, 테스트 줄을 적는다.',
-    '4. 이 수리가 채점을 통과하면 루프가 멈춤을 풀고 연쇄를 이어 간다. 또 미달이면 연쇄는 멈춘 채 오너에게 남는다(자동 수리는 한 번뿐).',
-    '이것은 수리 실행이다: 원래 브리프의 라이브 적용·서비스 재시작·배포·push 는 하지 않는다(커밋은 작업 폴더의 로컬 브랜치에만). 꼭 필요하면 `msg-approve request` 로 올린다.',
-    ...(o.readOnly ? ['**읽기 전용 수리**: 원래 작업이 운영 중인 것을 바꿨다. 이번에는 코드·설정·서비스·데이터를 바꾸지 않는다. 조회 명령으로 증거를 모아 REPORT.md 만 새로 쓴다. 바꿔야만 고칠 수 있으면 그 내용을 `msg-approve request` 로 올리고 `STATUS: BLOCKED: 승인 필요` 로 끝낸다.'] : []),
-    ...(v?.issues.some((x) => /라이브 샷/.test(x)) ? ['', ...SHOT_CHECKLIST] : []),
-    '', '## 원래 브리프', o.original.trim().slice(0, 6000),
+    ...briefSections({
+      goal: [`- 자가 개선 루프가 멈춘 연쇄를 오너 클릭 없이 고치러 보낸 작업이다. 수정 ${MAX_FIXES}번 뒤에도 검증 기준(${PASS_SCORE}점)에 못 미쳐 멈췄다: ${o.reason.replace(/\s+/g, ' ').slice(0, 300)}`, ...(v?.issues.length ? ['- 마지막 채점의 지적:', ...v.issues.map((x) => `  - ${x}`)] : [])],
+      context: [`- 멈춘 실행의 보고서: \`${o.reportPath}/REPORT.md\`. 같은 작업 폴더에서 이어서 고친다(처음부터 다시 하지 않는다). 원래 브리프는 맨 아래.`],
+      done: [
+        '1. 이전 REPORT·run.log 와 위 지적을 읽고, 같은 지적이 여러 번 돌아온 원인을 REPORT 에 `원인: <한 줄>` 로 적는다(지적을 다시 말하지 말고, 왜 고쳐지지 않았는지).',
+        ...(v?.fixes.length ? ['2. 그 원인을 고치고 아래를 끝낸다:', ...v.fixes.map((x) => `   - ${x}`)] : ['2. 그 원인을 고치고 원래 작업의 남은 요구를 끝낸다.']),
+        '3. 이 수리가 채점을 통과하면 루프가 멈춤을 풀고 연쇄를 이어 간다. 또 미달이면 연쇄는 멈춘 채 오너에게 남는다(자동 수리는 한 번뿐).',
+      ],
+      avoid: [
+        '- 수리 실행이다: 원래 브리프의 라이브 적용·서비스 재시작·배포·push 는 하지 않는다(커밋은 작업 폴더의 로컬 브랜치에만). 꼭 필요하면 `msg-approve request` 로 올린다.',
+        ...(o.readOnly ? ['- **읽기 전용 수리**: 원래 작업이 운영 중인 것을 바꿨다. 이번에는 코드·설정·서비스·데이터를 바꾸지 않는다. 조회 명령으로 증거를 모아 REPORT.md 만 새로 쓴다. 바꿔야만 고칠 수 있으면 그 내용을 `msg-approve request` 로 올리고 `STATUS: BLOCKED: 승인 필요` 로 끝낸다.'] : []),
+      ],
+      check: ['- 확인 명령은 `msg-evidence <이름> -- <명령>` 으로 돌린다. REPORT 를 새로 쓰고 마지막 줄 STATUS, `요구 대조:` 항목별 한 줄, `산출물: <경로>`, 테스트 줄을 적는다.', ...(v?.issues.some((x) => /라이브 샷/.test(x)) ? SHOT_CHECKLIST : [])],
+    }),
+    '## 원래 브리프', o.original.trim().slice(0, 6000),
   ].join('\n');
 }
 

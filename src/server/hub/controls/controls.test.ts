@@ -251,7 +251,7 @@ describe('jobs: launch, list, stop, rerun', () => {
   let spawned: { argv: string[]; cwd: string; env: NodeJS.ProcessEnv }[];
   let killed: number[];
   let nextPid: number;
-  const mk = (fablePct: number | null = null, advisor?: 'none') => createJobs({
+  const mk = (fablePct: number | null = null, advisor?: 'none' | 'fable') => createJobs({
     home, now: () => Date.parse('2026-11-02T03:00:00Z'), selfPid: 10, parentPid: 9, secrets: [TOKEN],
     env: { PATH: '/bin', GITHUB_TOKEN: 'x', DECK_TOKEN_FILE: 'y', HOME: home, ...(advisor ? { MSG_ADVISOR: advisor } : {}) },
     // claude-pick hands out c (exit 3 prints it anyway): c is retired, so the job runs on b
@@ -303,8 +303,8 @@ describe('jobs: launch, list, stop, rerun', () => {
     expect(spawned[1]!.argv.slice(-1)[0]).toBe('claude-fable-5-2');
     await mk(100, 'none').create({ mode: 'msg', engine: 'claude', model: 'sonnet', brief: 'Fix the README typo', title: 'README typo' });
     expect(spawned[2]!.argv.slice(-1)[0]).toBe('sonnet');
-    // the advisor on (the default): Fable never runs the job, even with its week free — Opus writes, Fable advises
-    await mk(10).create({ mode: 'msg', engine: 'claude', brief: 'Fix the README typo\n-m fable', title: 'README typo' });
+    // the advisor on (MSG_ADVISOR=fable; off by default since 2026-12-07): Fable never runs the job, even with its week free — Opus writes, Fable advises
+    await mk(10, 'fable').create({ mode: 'msg', engine: 'claude', brief: 'Fix the README typo\n-m fable', title: 'README typo' });
     expect(spawned[3]!.argv.slice(-2)).toEqual(['--model', 'opus']);
     expect(spawned[3]!.env.MSG_ADVISOR).toBe('fable');
   });

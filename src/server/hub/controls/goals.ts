@@ -13,6 +13,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parseLaunch, type LaunchItem } from '../../../shared/launch-checklist';
+import { briefSections } from './brief-template';
 
 export interface TabGoal { tab: string; goals: string[]; source: string; where: string | null; file: string }
 export interface TabAlert { level: 'down' | 'warn' | 'info'; text: string; since: string }
@@ -89,17 +90,17 @@ export function goalReportLines(report: string): { now: string | null; next: str
 }
 
 /** What the goal job itself does (fixed, read-only): the risk check reads this, not the quoted goals and alerts. */
-const GOAL_ACTIONS = [
-  '## 할 일',
+const GOAL_DO = [
   '1. 목표의 각 기준마다 지금 값을 읽기 전용으로 확인한다 (파일·로그·허브 API 읽기만). 값을 못 찾으면 "못 찾음: 어디를 봤는지"를 적는다.',
   '2. 목표와의 차이가 가장 큰 기준 하나를 고르고, 그 차이를 줄일 다음 작업 하나를 구체적으로 쓴다 (폴더·파일·완료 조건).',
-  '3. 열린 알림이 목표를 막고 있으면 그 원인을 한 줄로 적는다.', '',
-  '## REPORT 형식 (이 줄들을 그대로 쓴다)',
-  '- `현재: <기준별 지금 값 한 줄>`',
-  '- `다음: <다음 작업 제목 한 줄>`',
-  '- `## 다음 단계` 아래에 다음 작업을 1~3줄로 (루프가 이걸로 다음 작업을 만든다).', '',
-  '금지: 실거래·주문·포지션 변경, 키·토큰 출력, ledger 수정, 파일 삭제, 서비스 재시작, 유료 생성, 공개 배포, push. 읽기와 이 잡 폴더에 쓰기만.',
+  '3. 열린 알림이 목표를 막고 있으면 그 원인을 한 줄로 적는다.',
 ];
+const GOAL_REPORT = [
+  '- REPORT 형식 (이 줄들을 그대로 쓴다): `현재: <기준별 지금 값 한 줄>`, `다음: <다음 작업 제목 한 줄>`',
+  '- `## 다음 단계` 아래에 다음 작업을 1~3줄로 (루프가 이걸로 다음 작업을 만든다).',
+];
+const GOAL_AVOID = '금지: 실거래·주문·포지션 변경, 키·토큰 출력, ledger 수정, 파일 삭제, 서비스 재시작, 유료 생성, 공개 배포, push. 읽기와 이 잡 폴더에 쓰기만.';
+const GOAL_ACTIONS = [...GOAL_DO, ...GOAL_REPORT, GOAL_AVOID];
 
 /**
  * The read-only brief for one tab's gap job: measure now against the goal, propose the next job. `actions` is the part
@@ -109,24 +110,26 @@ export function goalBrief(g: GoalGap, tilde: (p: string) => string): { title: st
   const title = `목표 점검: ${g.tab} — 목표와 지금의 차이`;
   const brief = [
     `# ${title}`, '',
-    `자가 개선 루프가 탭 목표(${tilde(g.file)})에서 만든 작업입니다. 이 탭의 목표와 지금 상태의 차이를 재고, 그 차이를 줄일 다음 작업 하나를 제안합니다.`, '',
-    '## 목표 (오너 문서 그대로)',
-    ...g.goals.map((x) => `- ${x}`),
-    g.source ? `출처: ${g.source}` : '',
-    g.where ? `현재 값 보는 곳: ${g.where}` : '',
-    '',
-    '## 지금 열린 알림 (허브 기준)',
-    ...(g.alerts.length ? g.alerts.map((a) => `- [${a.level}] ${a.text}${a.since ? ` (since ${a.since.slice(0, 16)})` : ''}`) : ['- 없음']),
-    '',
-    ...(g.launch ? [
-      `## 출시 체크리스트 (${tilde(g.launch.file)}, ${g.launch.done}/${g.launch.total} 완료)`,
-      g.launch.next
-        ? `이번 회차는 다음 열린 항목 하나만 집는다: **${g.launch.next.group} · ${g.launch.next.text}**${g.launch.next.note ? ` — ${g.launch.next.note}` : ''}. 이 항목의 지금 상태와 완료 조건, 그걸 끝낼 다음 작업을 쓴다.`
-        : '모든 항목이 완료로 표시돼 있다. 완료 표시가 실제와 맞는지 하나씩 확인한다.',
-      '',
-    ] : []),
-    ...GOAL_ACTIONS,
-  ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
+    ...briefSections({
+      goal: [
+        `- 자가 개선 루프가 탭 목표(${tilde(g.file)})에서 만든 작업: 이 탭의 목표와 지금 상태의 차이를 재고, 그 차이를 줄일 다음 작업 하나를 제안한다.`,
+        '- 목표 (오너 문서 그대로):', ...g.goals.map((x) => `  - ${x}`),
+        ...(g.source ? [`- 출처: ${g.source}`] : []), ...(g.where ? [`- 현재 값 보는 곳: ${g.where}`] : []),
+      ],
+      context: [
+        '- 지금 열린 알림 (허브 기준):', ...(g.alerts.length ? g.alerts.map((a) => `  - [${a.level}] ${a.text}${a.since ? ` (since ${a.since.slice(0, 16)})` : ''}`) : ['  - 없음']),
+        ...(g.launch ? [
+          `- 출시 체크리스트 (${tilde(g.launch.file)}, ${g.launch.done}/${g.launch.total} 완료):`,
+          g.launch.next
+            ? `  이번 회차는 다음 열린 항목 하나만 집는다: **${g.launch.next.group} · ${g.launch.next.text}**${g.launch.next.note ? ` — ${g.launch.next.note}` : ''}. 이 항목의 지금 상태와 완료 조건, 그걸 끝낼 다음 작업을 쓴다.`
+            : '  모든 항목이 완료로 표시돼 있다. 완료 표시가 실제와 맞는지 하나씩 확인한다.',
+        ] : []),
+      ],
+      done: [...GOAL_DO, ...GOAL_REPORT],
+      avoid: [GOAL_AVOID],
+      check: ['- 각 기준의 "지금 값"에 읽은 곳(파일·API)을 붙인다.'],
+    }),
+  ].join('\n').trimEnd();
   return { title, brief, actions: GOAL_ACTIONS.join('\n') };
 }
 
@@ -141,23 +144,27 @@ export const goalItemKey = (g: GoalGap): string | null => (g.launch?.next ? `${g
 export function goalExecBrief(g: GoalGap, tilde: (p: string) => string, same: number): { title: string; brief: string; actions: string } {
   const item = g.launch!.next!;
   const title = `목표 실행: ${g.tab} — ${item.text}`.slice(0, 110);
-  const actions = [
-    '## 할 일',
+  const done = [
     `1. 항목 "${item.text}" 를 완료 조건대로 끝낸다 (공개 웹 조사·문서 작성·초안까지. 조사 근거는 링크로 남긴다).`,
     `2. 만든 문서는 ~/wiki 아래(보통 research/)에 쓴다. ${tilde(g.launch!.file)} 의 항목 줄은 고치지 않는다 — \`[x]\` 는 채점 통과 뒤 루프가 찍는다.`,
-    '3. 끝낸 뒤 바로 다음 열린 항목을 구체적으로 제안한다 (`## 다음 단계`).', '',
-    '## REPORT 형식 (이 줄들을 그대로 쓴다)',
-    '- `현재: <이 항목의 결과 한 줄>`', '- `다음: <다음 작업 제목 한 줄>`', '',
-    '금지: 실거래·주문·포지션 변경, 키·토큰 출력, ledger 수정, 파일 삭제, 서비스 재시작, 유료 생성, 공개 배포, push.',
+    '3. 끝낸 뒤 바로 다음 열린 항목을 구체적으로 제안한다 (`## 다음 단계`).',
+    '- REPORT 형식 (이 줄들을 그대로 쓴다): `현재: <이 항목의 결과 한 줄>`, `다음: <다음 작업 제목 한 줄>`',
   ];
+  const avoid = '금지: 실거래·주문·포지션 변경, 키·토큰 출력, ledger 수정, 파일 삭제, 서비스 재시작, 유료 생성, 공개 배포, push.';
+  const actions = ['## 할 일', ...done, '', avoid];
   const brief = [
     `# ${title}`, '',
-    `자가 개선 루프가 만든 작업입니다. 목표 점검이 같은 항목을 ${same}회 연속 제안하고도 아무도 하지 않아, 이번엔 읽기만 하지 않고 직접 합니다.`, '',
-    `## 목표 (오너 문서 그대로, ${tilde(g.file)})`, ...g.goals.map((x) => `- ${x}`), '',
-    `## 이번 항목 (${tilde(g.launch!.file)}, ${g.launch!.done}/${g.launch!.total} 완료)`,
-    `**${item.group} · ${item.text}**${item.note ? ` — ${item.note}` : ''}`, '',
-    ...actions,
-  ].join('\n');
+    ...briefSections({
+      goal: [
+        `- 목표 점검이 같은 항목을 ${same}회 연속 제안하고도 아무도 하지 않아, 이번엔 읽기만 하지 않고 직접 한다: **${item.group} · ${item.text}**${item.note ? ` — ${item.note}` : ''}`,
+        `- 목표 (오너 문서 그대로, ${tilde(g.file)}):`, ...g.goals.map((x) => `  - ${x}`),
+      ],
+      context: [`- 이번 항목: ${tilde(g.launch!.file)}, ${g.launch!.done}/${g.launch!.total} 완료`],
+      done,
+      avoid: [avoid],
+      check: ['- 조사 근거 링크와 쓴 문서 경로를 REPORT 에 적는다.'],
+    }),
+  ].join('\n').trimEnd();
   return { title, brief, actions: actions.join('\n') };
 }
 
@@ -282,16 +289,28 @@ export function goalWorkBrief(g: GoalGap, pick: GoalPick | null, tilde: (p: stri
     '- `## 다음 단계` 아래 1~3줄.', '',
     '금지: 실전 거래·주문·포지션 변경, 키·토큰 사용이나 출력, 입금·이체, 결제, 코인 배포, 공개 출시(유튜브 공개·가입·결제), ledger 수정, 파일 삭제, 서비스 재시작, push 는 하지 않는다. 필요하면 msg-approve request 로 올린다.',
   ];
+  const iRep = actions.indexOf('## REPORT 형식 (이 줄들을 그대로 쓴다)');
+  const doLines = actions.slice(1, iRep - 1);
+  const repLines = actions.slice(iRep + 1, -2);
   const brief = [
     `# ${title}`, '',
-    `자가 개선 루프가 탭 목표(${where})에서 만든 산출물 작업입니다. 조사·제안만 하고 끝내지 않고, 결과물을 하나 만들어 남깁니다.`, '',
-    '## 목표 (오너 문서 그대로)', ...g.goals.map((x) => `- ${x}`), g.source ? `출처: ${g.source}` : '', g.where ? `현재 값 보는 곳: ${g.where}` : '', '',
-    '## 지금 열린 알림 (허브 기준)', ...(g.alerts.length ? g.alerts.map((a) => `- [${a.level}] ${a.text}`) : ['- 없음']), '',
-    ...(pick ? [`## 이번 항목 (${tilde(pick.file)}, ${pick.done}/${pick.total} 완료${pick.skipped ? `, 오너 몫이라 건너뛴 항목 ${pick.skipped}개` : ''})`, `**${pick.item.group} · ${pick.item.text}**${pick.item.note ? ` — ${pick.item.note}` : ''}`, ''] : []),
-    ...(o.recentNext?.length ? ['## 최근 보고서의 다음 제안 (참고)', ...o.recentNext.map((x) => `- ${x}`), ''] : []),
-    ...(o.lessons?.trim() ? [o.lessons.trim(), ''] : []),
-    ...actions,
-  ].filter((l, i, a) => l !== '' || a[i - 1] !== '').join('\n');
+    ...briefSections({
+      goal: [
+        `- 자가 개선 루프가 탭 목표(${where})에서 만든 산출물 작업: 조사·제안만 하고 끝내지 않고 결과물을 하나 만들어 남긴다.${pick ? ` 이번 항목: **${pick.item.group} · ${pick.item.text}**${pick.item.note ? ` — ${pick.item.note}` : ''}` : ''}`,
+        '- 목표 (오너 문서 그대로):', ...g.goals.map((x) => `  - ${x}`),
+        ...(g.source ? [`- 출처: ${g.source}`] : []), ...(g.where ? [`- 현재 값 보는 곳: ${g.where}`] : []),
+      ],
+      context: [
+        '- 지금 열린 알림 (허브 기준):', ...(g.alerts.length ? g.alerts.map((a) => `  - [${a.level}] ${a.text}`) : ['  - 없음']),
+        ...(pick ? [`- 이번 항목 (${tilde(pick.file)}, ${pick.done}/${pick.total} 완료${pick.skipped ? `, 오너 몫이라 건너뛴 항목 ${pick.skipped}개` : ''})`] : []),
+        ...(o.recentNext?.length ? ['- 최근 보고서의 다음 제안 (참고):', ...o.recentNext.map((x) => `  - ${x}`)] : []),
+        ...(o.lessons?.trim() ? ['', o.lessons.trim(), ''] : []),
+      ],
+      done: [...doLines, ...repLines],
+      avoid: [actions[actions.length - 1]!],
+      check: ['- 산출물 경로와 `msg-evidence` 로 남긴 확인 명령·끝줄을 REPORT 에 적는다.'],
+    }),
+  ].join('\n').trimEnd();
   return { title, brief, actions: actions.join('\n') };
 }
 

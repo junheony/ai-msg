@@ -154,7 +154,7 @@ describe('채점: 산출물 먼저', () => {
   it('the fix brief says what to fix this time, numbered', () => {
     const v = { attempt: 0, grader: 'rules:cap', score: 40, issues: ['산출물 없음'], fixes: ['out/ 에 파일을 만든다', '확인 명령을 돌린다'] } as unknown as Verdict;
     const b = fixBrief({ original: '# x', verdict: v, reportPath: '~/jobs/j' });
-    expect(b).toContain('## 이번엔 이걸 고쳐라\n1. out/ 에 파일을 만든다\n2. 확인 명령을 돌린다');
+    expect(b).toContain('## 완료 기준\n1. out/ 에 파일을 만든다\n2. 확인 명령을 돌린다');
     expect(b).not.toContain('읽기 전용 수정');
   });
 

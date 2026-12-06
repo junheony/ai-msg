@@ -5,6 +5,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { ApprovalItem } from './approvals';
+import { briefSections } from './brief-template';
 
 /** The card ids a REPORT waits on: every id after `승인 대기:` (comma / space separated), first 60 lines. */
 export function waitIds(report: string): string[] {
@@ -47,15 +48,14 @@ export function resumeVerdict(report: string, pending: ApprovalItem[], decided: 
 export function resumeBrief(o: { title: string; path: string; cwd: string | null; notes: string[]; why: string }): string {
   return [
     `# 이어서: ${o.title}`.slice(0, 120), '',
-    `\`${o.path}\` 작업은 오너 승인을 기다리며 BLOCKED 로 끝났고, 그 카드가 승인됐습니다. msg-autopilot 이 이어서 한 번 보냅니다.`,
-    ...o.notes.map((n) => `- 결정 ${n}`),
-    `막혔던 이유 (보고 그대로): ${o.why}`, '',
-    '## 할 일',
-    `1. \`${o.path}\` 의 BRIEF.md 와 REPORT.md 를 먼저 읽고, 승인으로 풀린 부분부터 이어서 끝낸다 (이미 한 일은 다시 하지 않는다).`,
-    ...(o.cwd ? [`2. 작업 폴더: \`${o.cwd}\` (메인 체크아웃이면 새 git worktree 를 만들어 거기서 작업).`] : ['2. 코드를 바꾸면 새 git worktree 의 로컬 브랜치에서.']),
-    '3. 승인 범위 밖의 일(돈·키·삭제·공개 배포·서비스 재시작)은 하지 않고 `msg-approve request` 로 올린다.',
-    '4. REPORT.md 첫 줄 요약, 마지막 줄 `STATUS: DONE|BLOCKED: <이유>`.',
-  ].join('\n');
+    ...briefSections({
+      goal: [`- \`${o.path}\` 작업의 승인으로 풀린 부분을 끝낸다 (BLOCKED 였고 그 카드가 승인됨, msg-autopilot 이 한 번 이어 보냄).`, ...o.notes.map((n) => `- 결정 ${n}`), `- 막혔던 이유 (보고 그대로): ${o.why}`],
+      context: [`- \`${o.path}\` 의 BRIEF.md 와 REPORT.md 를 먼저 읽는다.`, ...(o.cwd ? [`- 작업 폴더: \`${o.cwd}\` (메인 체크아웃이면 새 git worktree 를 만들어 거기서 작업).`] : ['- 코드를 바꾸면 새 git worktree 의 로컬 브랜치에서.'])],
+      done: ['- 승인으로 풀린 부분부터 이어서 끝낸다 (이미 한 일은 다시 하지 않는다).', '- REPORT.md 첫 줄 요약, 마지막 줄 `STATUS: DONE|BLOCKED: <이유>`.'],
+      avoid: ['- 승인 범위 밖의 일(돈·키·삭제·공개 배포·서비스 재시작)은 하지 않고 `msg-approve request` 로 올린다.'],
+      check: ['- 풀린 부분이 실제로 끝났는지 확인한 명령과 끝줄을 REPORT 에 적는다.'],
+    }),
+  ].join('\n').trimEnd();
 }
 
 /** Approved cards whose branch is not in its base: the owner said yes, the work never landed. */

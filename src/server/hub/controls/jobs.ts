@@ -35,13 +35,14 @@ export const SCAN_CONCURRENCY = 16;
 /**
  * 조언자(advisor) 방식 (owner, 2026-11-15 10:38 "Fable advisor 방식 MSG 전체에 적용해"): Fable only advises — a plan, a
  * mid-way check and a final check (`~/.local/bin/fable-advise`, ~3 calls a job, each on a short input) — while the cheaper
- * model the job runs on writes the code. A job that asks for Fable runs on Opus with Fable as its advisor. The server's
- * MSG_ADVISOR=none turns it off (no header, no rules, the model as asked).
+ * model the job runs on writes the code. A job that asks for Fable runs on Opus with Fable as its advisor.
+ * OFF BY DEFAULT since 2026-12-07 (owner "허브 Fable 조언 끄기 끄고", token burn): no header, no rules, the model as asked.
+ * MSG_ADVISOR=fable or =opus turns it back on. (The game queue's own fable-advise.sh is separate and untouched.)
  */
 export const ADVISOR_MARKER = '<!-- msg:advisor -->';
 export const ADVISOR_END = '<!-- /msg:advisor -->';
 export type AdvisorMode = 'fable' | 'opus' | 'none';
-export const advisorMode = (env: NodeJS.ProcessEnv): AdvisorMode => (env.MSG_ADVISOR === 'none' || env.MSG_ADVISOR === 'opus' ? env.MSG_ADVISOR : 'fable');
+export const advisorMode = (env: NodeJS.ProcessEnv): AdvisorMode => (env.MSG_ADVISOR === 'fable' || env.MSG_ADVISOR === 'opus' ? env.MSG_ADVISOR : 'none');
 /** The three policy lines at the very top of every BRIEF.md. */
 export function advisorHeader(mode: AdvisorMode): string {
   if (mode === 'none') return '';

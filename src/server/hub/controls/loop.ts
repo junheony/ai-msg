@@ -62,11 +62,15 @@ export interface LoopConfig {
   verifyWindowH: number;
   /** Model gradings a KST day (cache hits and small changes by the rules do not count); past it only those are graded. */
   gradeDailyCap: number;
+  /** 목표 실행 launches a KST day, all tabs (config `goalDailyCap`; GOAL_DAILY_CAP when absent). */
+  goalDailyCap: number;
+  /** 목표 실행 launches a KST day for one tab (config `goalPerTabDay`; GOAL_PER_TAB_DAY when absent). */
+  goalPerTabDay: number;
   /** Tabs (run mode) graded before other non-loop runs; loop runs and their fixes always come first. */
   gradeTabs: string[];
 }
 
-export const LOOP_DEFAULTS: LoopConfig = { enabled: false, enabledAt: null, dailyCap: 18, dailyCapMax: 30, chainCap: 3, codexAtWeeklyPct: 85, everyMin: 10, maxClaude: 4, verifyWindowH: 24, gradeDailyCap: 40, gradeTabs: ['msg', 'nexus', 'trading', 'quant', 'video', 'game', 'ops', 'yapping', 'blog', 'artist', 'research', 'home', 'design', 'products', 'payback', 'stock'] };
+export const LOOP_DEFAULTS: LoopConfig = { enabled: false, enabledAt: null, dailyCap: 18, dailyCapMax: 30, chainCap: 3, codexAtWeeklyPct: 85, everyMin: 10, maxClaude: 4, verifyWindowH: 24, gradeDailyCap: 40, goalDailyCap: 24, goalPerTabDay: 2, gradeTabs: ['msg', 'nexus', 'trading', 'quant', 'video', 'game', 'ops', 'yapping', 'blog', 'artist', 'research', 'home', 'design', 'products', 'payback', 'stock'] };
 /** Grading takes a model call; at most this many per tick. */
 export const GRADES_PER_TICK = 2;
 /** The day's model gradings are released over the day: this many hours' worth are open at 00:00 KST, one more each hour. */
@@ -82,7 +86,7 @@ export function gradeRoom(o: { cap: number; used: number; nowMs: number }): numb
   return Math.max(0, open - o.used);
 }
 /** Read-only runs (evidence only, nothing changed) a KST day: counted apart from the launches that change things. */
-export const READ_ONLY_CAP = 24;
+export const READ_ONLY_CAP = 12;
 
 /**
  * The day's cap on launches that change things, from the Claude accounts' room: the lowest weekly use among the
@@ -188,8 +192,8 @@ export const isAiMsg = (cwd: string | null | undefined): boolean => !!cwd && /^(
 
 /** How long a failed start waits before its one retry. */
 export const RETRY_FAILED_MS = 20 * 60_000;
-/** 목표 실행 limits: a tab at most 3 a KST day, all tabs 24, two at once (inside the server's heavy-slot policy of 3). */
-export const GOAL_PER_TAB_DAY = 3;
+/** 목표 실행 limits (defaults; config.json `goalPerTabDay` / `goalDailyCap` override): a tab at most 2 a KST day, all tabs 24, two at once (inside the server's heavy-slot policy of 3). Owner 2026-12-07 "게임 줄이고 … MSG 루프도 개선해" (token burn). */
+export const GOAL_PER_TAB_DAY = 2;
 export const GOAL_DAILY_CAP = 24;
 export const GOAL_ALIVE = 2;
 /**
@@ -353,6 +357,8 @@ export function parseConfig(raw: unknown): LoopConfig {
     maxClaude: int(o.maxClaude, 1, 8, LOOP_DEFAULTS.maxClaude),
     verifyWindowH: int(o.verifyWindowH, 1, 24 * 14, LOOP_DEFAULTS.verifyWindowH),
     gradeDailyCap: int(o.gradeDailyCap, 0, 200, LOOP_DEFAULTS.gradeDailyCap),
+    goalDailyCap: int(o.goalDailyCap, 0, 200, LOOP_DEFAULTS.goalDailyCap),
+    goalPerTabDay: int(o.goalPerTabDay, 0, 20, LOOP_DEFAULTS.goalPerTabDay),
     gradeTabs: Array.isArray(o.gradeTabs) && o.gradeTabs.every((t) => typeof t === 'string') ? (o.gradeTabs as string[]).slice(0, 20) : [...LOOP_DEFAULTS.gradeTabs],
   };
 }
@@ -1159,7 +1165,7 @@ export function createLoop(deps: LoopDeps) {
           const day = kstDay(now());
           const goalRuns = (job: string) => runs.filter((r) => sameJob(r, job));
           const todayGoal = st.launches.filter((l) => l.goal && !l.goal.startsWith('assign:') && kstDay(Date.parse(l.at)) === day);
-          if (todayGoal.length >= GOAL_DAILY_CAP) return false;
+          if (todayGoal.length >= cfg.goalDailyCap) return false;
           const aliveGoal = runs.filter((r) => r.loop?.root.startsWith('goal:') && (r.alive || r.working)).length;
           if (aliveGoal >= GOAL_ALIVE) return false;
           const busyItems = new Set(Object.values(st.goals).filter((x) => x.job && goalRuns(x.job).some((r) => r.alive || r.working)).map((x) => x.item).filter((x): x is string => !!x));
@@ -1169,7 +1175,7 @@ export function createLoop(deps: LoopDeps) {
           for (const g of gaps) {
             const last = st.goals[g.tab];
             const n = nToday(g.tab);
-            if (n >= GOAL_PER_TAB_DAY) continue;
+            if (n >= cfg.goalPerTabDay) continue;
             if (last?.job) {
               const rs = goalRuns(last.job);
               if (rs.some((r) => r.alive || r.working)) continue;
@@ -1207,7 +1213,7 @@ export function createLoop(deps: LoopDeps) {
             const alerts = g.alerts.filter((a) => a.level !== 'info').length;
             const what = pick ? `${pick.item.text.slice(0, 50)}${pick.skipped ? ` (오너 항목 ${pick.skipped}개 건너뜀)` : ''}` : '다음 한 걸음 만들기';
             const rec = await goalPickRec([pick ? pick.file : g.file], pick?.item.text ?? null, iso());
-            await launchStep({ r: { id: root, statusKind: 'none' }, title, brief, cwd: null, loop: { root, depth: 0, from: root }, act: 'launched', note: `목표 실행 ${g.tab} ${n + 1}/${GOAL_PER_TAB_DAY} · ${what}${same > 1 ? ` · 같은 항목 ${same}회째` : ''}${alerts ? ` · 열린 알림 ${alerts}건` : ''}`, goal: g.tab, goalItem: { item, same, rec } });
+            await launchStep({ r: { id: root, statusKind: 'none' }, title, brief, cwd: null, loop: { root, depth: 0, from: root }, act: 'launched', note: `목표 실행 ${g.tab} ${n + 1}/${cfg.goalPerTabDay} · ${what}${same > 1 ? ` · 같은 항목 ${same}회째` : ''}${alerts ? ` · 열린 알림 ${alerts}건` : ''}`, goal: g.tab, goalItem: { item, same, rec } });
             if (out.some((d) => d.act === 'failed')) st.handled[root] = { at: iso(), act: 'failed', tries: (h?.tries ?? 0) + 1 };
             return true;
           }

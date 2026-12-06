@@ -240,7 +240,7 @@ describe('self-improvement loop', () => {
     const gap = (tab: string, launch?: { file: string }) => ({ tab, goals: [`${tab} 목표`], source: 's', where: null, file: path.join(dir, `${tab}.md`), alerts: [], ...(launch ? { launch: { next: null, done: 0, total: 2, file: launch.file } } : {}) });
     const loop = createLoop({ root, home, now: () => t, jobs, approvals: createApprovals({ root, now: () => new Date(t) }), pick: async () => pick, openAiLimited: async () => openAi,
       goals: async () => [gap('stable', { file: path.join(dir, 'stable-launch.md') }), gap('nexus', { file: path.join(dir, 'nexus-live-ready.md') }), gap('blog')] });
-    await fs.writeFile(path.join(root, 'loop', 'config.json'), JSON.stringify({ enabled: true, enabledAt: new Date(NOW).toISOString(), dailyCap: 1, maxClaude: 9 }));
+    await fs.writeFile(path.join(root, 'loop', 'config.json'), JSON.stringify({ enabled: true, enabledAt: new Date(NOW).toISOString(), dailyCap: 1, maxClaude: 9, goalPerTabDay: 3 }));
     const briefOf = async (d: LoopDecision) => fs.readFile(path.join(home, d.job!.replace(/^~\//, ''), 'BRIEF.md'), 'utf8');
     t += 60_000;
     // blog first (GOAL_PRIORITY), its open loop item — the owner's AdPost signup is passed over
@@ -677,7 +677,7 @@ describe('self-improvement loop', () => {
     await finish('## 다음 단계\n- 화면 정리\nSTATUS: DONE');
     expect((await loop.tick()).at(-1)).toMatchObject({ act: 'daily-cap', why: '오늘 2/2회' });
     const st = await loop.status();
-    expect(st).toMatchObject({ today: 2, dailyCap: 2, readOnly: { today: 0, cap: 24 } });
+    expect(st).toMatchObject({ today: 2, dailyCap: 2, readOnly: { today: 0, cap: 12 } });
   });
 
   it('KILL stops the running loop job and every later tick', async () => {

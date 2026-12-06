@@ -22,6 +22,7 @@ import { type EngineId } from './engines';
 import { isLockedMode, LOCKED_LABEL } from './guard';
 import { JobError, type JobsService, type RunItem } from './jobs';
 import { RISK_LABEL, risksOf, type Risk } from './next';
+import { briefSections } from './brief-template';
 
 export const CARD_ACTIONS = ['investigate', 'repair', 'retry', 'custom', 'mute', 'unmute', 'tidy', 'untidy', 'regrade', 'assign'] as const;
 export type CardAction = (typeof CARD_ACTIONS)[number];
@@ -115,21 +116,15 @@ export function cardBrief(action: 'investigate' | 'repair' | 'custom', c: CardRe
   const lines = [
     `# ${title}`,
     '',
-    `오너가 MSG 허브 개요의 카드에서 '${head === '오너 지시' ? '이렇게 해 줘' : head === '원인 조사' ? '원인 조사 맡기기' : '고쳐서 다시'}'를 눌렀습니다.`,
-    '',
-    '## 카드',
-    `- 대상: ${subject}`,
-    ...(c.why ? [`- 상황: ${c.why}`] : []),
-    ...(c.runId ? [`- 관련 작업: ${c.runId} (그 작업 폴더의 BRIEF.md·REPORT.md·run.log 를 먼저 읽는다)`] : []),
-    ...(c.approvalId ? [`- 관련 승인 요청: ~/.msg/approvals/pending/${c.approvalId}.json`] : []),
-    '',
-    '## 할 일',
-    ...todo,
-    ...(note ? ['', '## 오너 한 줄 지시', note] : []),
-    '',
-    FENCE,
+    ...briefSections({
+      goal: [`- ${head}: ${subject}${c.why ? ` — 상황: ${c.why}` : ''}`, ...(note ? [`- 오너 한 줄 지시: ${note}`] : [])],
+      context: [`- 오너가 MSG 허브 개요의 카드에서 '${head === '오너 지시' ? '이렇게 해 줘' : head === '원인 조사' ? '원인 조사 맡기기' : '고쳐서 다시'}'를 눌렀다.`, ...(c.runId ? [`- 관련 작업: ${c.runId} (그 작업 폴더의 BRIEF.md·REPORT.md·run.log 를 먼저 읽는다)`] : []), ...(c.approvalId ? [`- 관련 승인 요청: ~/.msg/approvals/pending/${c.approvalId}.json`] : [])],
+      done: todo,
+      avoid: [FENCE],
+      check: [action === 'repair' ? '- 같은 증상을 다시 확인한 결과를 REPORT 에 적는다.' : '- 근거로 읽은 기록·로그 경로를 REPORT 에 적는다.'],
+    }),
   ];
-  return { title, brief: lines.join('\n') };
+  return { title, brief: lines.join('\n').trimEnd() };
 }
 
 export interface CardActsDeps {

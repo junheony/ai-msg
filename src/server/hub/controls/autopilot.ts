@@ -45,6 +45,7 @@ import { execCap, kstDay, type Pick } from './loop';
 import { failureKey } from './next';
 import { launchFor, type RouteInput, type RouteVerdict } from './router';
 import { shipHold } from './verify';
+import { briefSections } from './brief-template';
 
 /** Launches a day when the Claude accounts are tight; AP_DAILY_MAX when they have room (execCap). */
 export const AP_DAILY_CAP = 12;
@@ -239,19 +240,14 @@ export const shipsHere = (a: ApprovalItem): boolean => (a.from === 'msg-autopilo
 export function autoBrief(a: { id: string; title: string; humanTitle?: string | null; detail: string }, label: string): string {
   return [
     `# 자동 처리: ${a.humanTitle || a.title}`.slice(0, 120), '',
-    `오너가 2026-11-16 에 정한 자동 승인 규칙으로 msg-autopilot 이 승인함 카드 \`${a.id}\` 를 승인했습니다 (${label}). 카드가 요청한 일을 하고 결과를 한 줄로 남깁니다.`, '',
-    '## 카드', `제목: ${a.title}`.slice(0, 220), `내용 (그대로):`, redact(a.detail.slice(0, 1500)), '',
-    '## 할 일',
-    '1. 카드가 가리키는 작업 폴더·REPORT 를 먼저 읽고, 카드가 요청한 일만 한다. 이미 끝나 있으면 확인만 하고 끝낸다.',
-    '2. 머지라면 그 레포의 테스트·빌드를 돌려 통과할 때만 로컬 main 에 머지한다. 실패하면 머지하지 않고 BLOCKED.',
-    '3. 재시작은 MSG 자신의 서비스(ai-msg, msg-*)만, 일반 재시작으로. 파일 정리는 옮기기(mv)만 한다.',
-    '4. 카드 밖의 일(돈이 오가는 일, 비밀 값, 지우기, 보호된 서비스·포트)이 필요하면 하지 않고 `STATUS: BLOCKED — 오너: <무엇을>` 으로 끝낸다.',
-    '5. REPORT.md 첫 줄은 한 줄 결과, 마지막 줄은 `STATUS: DONE|BLOCKED`.', '',
-    '## 규칙',
-    '- push 금지. ai-msg 코드는 새 git worktree 브랜치에서만 (main 머지·재시작은 msg-autopilot 이 테스트 후).',
-    '- rm 으로 파일 삭제 금지. 키·시크릿 출력 금지.',
-    '- 띄운 dev/preview 서버는 끝날 때 끄고 REPORT 에 `남긴 프로세스:` 를 적기.',
-  ].join('\n');
+    ...briefSections({
+      goal: [`- 승인함 카드 \`${a.id}\` 가 요청한 일을 하고 결과를 한 줄로 남긴다 (오너가 2026-11-16 에 정한 자동 승인 규칙으로 msg-autopilot 이 승인함: ${label}).`],
+      context: [`- 카드 제목: ${a.title}`.slice(0, 224), '- 카드 내용 (그대로):', redact(a.detail.slice(0, 1500)), '- 카드가 가리키는 작업 폴더·REPORT 를 먼저 읽는다.'],
+      done: ['- 카드가 요청한 일만 한다. 이미 끝나 있으면 확인만 하고 끝낸다.', '- 재시작은 MSG 자신의 서비스(ai-msg, msg-*)만, 일반 재시작으로. 파일 정리는 옮기기(mv)만 한다.', '- REPORT.md 첫 줄은 한 줄 결과, 마지막 줄은 `STATUS: DONE|BLOCKED`.'],
+      avoid: ['- 카드 밖의 일(돈이 오가는 일, 비밀 값, 지우기, 보호된 서비스·포트)이 필요하면 하지 않고 `STATUS: BLOCKED — 오너: <무엇을>` 으로 끝낸다.', '- push 금지. ai-msg 코드는 새 git worktree 브랜치에서만 (main 머지·재시작은 msg-autopilot 이 테스트 후).', '- rm 으로 파일 삭제 금지. 키·시크릿 출력 금지.'],
+      check: ['- 머지라면 그 레포의 테스트·빌드를 돌려 통과할 때만 로컬 main 에 머지한다. 실패하면 머지하지 않고 BLOCKED.', '- 띄운 dev/preview 서버는 끝날 때 끄고 REPORT 에 `남긴 프로세스:` 를 적는다.'],
+    }),
+  ].join('\n').trimEnd();
 }
 
 export const plainTitle = (t: string) => t.replace(/^(?:\s*(?:자동 수리:|수정 \d+\/\d+ —|다음 작업 —)\s*)+/, '').trim() || t;

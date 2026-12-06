@@ -33,6 +33,7 @@ import { dropSecrets } from '../../../shared/devtext';
 import { isRegrade, loopRaw, loopSummary } from './loopSummary';
 
 import type { PipeView, TabAct, TabDecision, TabRec, TabTimelineItem, TabView } from './tabnext.types';
+import { briefSections } from './brief-template';
 export type { PipeView, TabAct, TabDecision, TabRec, TabTimelineItem, TabView };
 
 export interface TabStore {
@@ -99,19 +100,14 @@ export function tabBrief(mode: string, title: string, why: string, body: string)
   return [
     `# ${tabName(mode)}: ${title}`,
     '',
-    `오너가 MSG 허브 ${tabName(mode)} 탭의 '다음 할 일'에서 [실행]을 눌렀습니다.`,
-    ...(why ? ['', `왜: ${why}`] : []),
-    '',
-    '## 할 일',
-    body.trim() || `- ${title}`,
-    '',
-    `## 목표`,
-    `- 탭 목표 파일: ~/wiki/goals/${GOAL_FILE[mode] ?? mode}.md (먼저 읽는다)`,
-    '- REPORT.md 첫 줄: 무엇을 했고 무엇이 바뀌었는지 한 문장(쉬운 한국어). 실제로 돌린 명령과 끝줄 숫자를 남긴다.',
-    '',
-    FENCE,
-    ...(isResearchMode(mode) ? [RESEARCH_FENCE] : []),
-  ].join('\n');
+    ...briefSections({
+      goal: [`- ${title}${why ? ` — 왜: ${why}` : ''}`],
+      context: [`- 오너가 MSG 허브 ${tabName(mode)} 탭의 '다음 할 일'에서 [실행]을 눌렀다.`, `- 탭 목표 파일: ~/wiki/goals/${GOAL_FILE[mode] ?? mode}.md (먼저 읽는다)`],
+      done: [body.trim() || `- ${title}`, '- REPORT.md 첫 줄: 무엇을 했고 무엇이 바뀌었는지 한 문장(쉬운 한국어).'],
+      avoid: [FENCE, ...(isResearchMode(mode) ? [RESEARCH_FENCE] : [])],
+      check: ['- 실제로 돌린 명령과 끝줄 숫자를 REPORT 에 남긴다.'],
+    }),
+  ].join('\n').trimEnd();
 }
 
 /* ───────── goal file → rule cards ───────── */

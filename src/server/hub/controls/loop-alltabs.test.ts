@@ -29,12 +29,19 @@ describe('모든 탭이 루프 안에 있다', () => {
   });
   it('the cap defaults', () => {
     expect(GOAL_DAILY_CAP).toBe(24);
-    expect(GOAL_PER_TAB_DAY).toBe(3);
+    expect(GOAL_PER_TAB_DAY).toBe(2);
     expect(GOAL_ALIVE).toBe(2);
     expect(LOOP_DEFAULTS).toMatchObject({ dailyCap: 18, dailyCapMax: 30, gradeDailyCap: 40 });
     // every active tab gets at least its one run a day, and most a second, inside the goal cap
     expect(GOAL_DAILY_CAP).toBeGreaterThanOrEqual((GOAL_TABS.length - LOOP_SKIP_TABS.size) * 1.5);
     expect(parseConfig({}).dailyCapMax).toBe(30);
+  });
+  it('goal-run caps come from config.json (goalDailyCap/goalPerTabDay), with 24 / 2 as the defaults (2026-12-07)', () => {
+    expect(LOOP_DEFAULTS).toMatchObject({ goalDailyCap: 24, goalPerTabDay: 2 });
+    expect(parseConfig({})).toMatchObject({ goalDailyCap: 24, goalPerTabDay: 2 });
+    expect(parseConfig({ goalDailyCap: 10, goalPerTabDay: 1 })).toMatchObject({ goalDailyCap: 10, goalPerTabDay: 1 });
+    // out of range falls back to the default
+    expect(parseConfig({ goalDailyCap: 9999, goalPerTabDay: 99 })).toMatchObject({ goalDailyCap: 24, goalPerTabDay: 2 });
   });
   it('라이브 프로덕트 is a loop tab with its own grade, inside the same cap', () => {
     expect(GOAL_TABS).toEqual(expect.arrayContaining(['products', 'payback', 'stock']));
