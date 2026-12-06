@@ -183,8 +183,8 @@ describe('reportClaimsUiWork — game 탭은 보고서 문장이 아니라 MSG U
     const gameDiff = ' out/store-pack/cover.png | Bin 0 -> 9000 bytes\n 1 file changed';
     for (const c of cases) expect(touchesUiWork('game', gameDiff, c)).toBe(false);
     expect(touchesUiWork('game', uiDiff, '- 화면: 상세 패널 줄바꿈 수정')).toBe(true);
-    expect(touchesUiWork('ops', gameDiff, cases[0])).toBe(true);
-    expect(touchesUiWork(null, uiDiff, cases[0])).toBe(false);
+    expect(touchesUiWork('ops', gameDiff, cases[0]!)).toBe(true);
+    expect(touchesUiWork(null, uiDiff, cases[0]!)).toBe(false);
   });
 });
 
