@@ -1,7 +1,7 @@
 // design-lint — `npm run test:design`: the designer's nine repeat findings, measured on every hub tab at 360 · 390 · 980 · 1440 · 1920
 // (src/server/hub/controls/design-lint.ts has the rules and why each one is there).
 //
-//   npm run build && npm run test:design -- [--widths 360,1440] [--out <folder>] [--shots] [--tabs overview,quant] [--url <address> …] [--base <hub url>] [--no-static] [--expand N]
+//   npm run build && npm run test:design -- [--widths 360,1440] [--out <folder>] [--shots] [--tabs overview,quant] [--url <address> …] [--base <hub url>] [--no-static] [--expand N] [--sections N]
 //
 // Without --base it serves this checkout's dist/ui itself on a free 127.0.0.1 port and passes GET/HEAD for /api and /lab to
 // the live hub (DESIGN_API, default http://127.0.0.1:9320) — any other method gets 405 and the WebSocket is refused, so the
@@ -9,6 +9,8 @@
 // ~/.config/deck/token inside this process and never printed.
 // --url pages (a studio page, a preview) are checked instead of the hub tabs; --tabs picks hub tabs (names as devtext-scan).
 // --expand N: before measuring, open the N-th (1-based) <details> on every page, so the unfolded state is linted (none there = 열지 못함).
+// --sections N: look at the pane the page scrolls in N times from top to bottom and judge each look (tabs.json gets one row per look, with `section`); a violation seen in several looks is listed once.
+// --widths also takes 1060 (the Mac app window, 1024–1100), which is not in the default five.
 // The source font check (scripts/lint-font-size.mjs, `lint:font`) runs first and joins the same list as source "static".
 //
 // Writes <out>/violations.json ({ rule, tab, viewport, selector, measured, expected, message }[]), <out>/warnings.json
@@ -30,7 +32,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cookieValueFor, COOKIE_NAME } from '../src/server/auth';
-import { COLLECT_LINES, COLLECT_PAGE, type PageSnapshot, type ScreenLine } from '../src/server/hub/controls/screen-check';
+import { COLLECT_LINES, COLLECT_PAGE, COLLECT_SCROLLER, SCROLL_TO, scrollStops, WIDTH_1060, type PageSnapshot, type ScreenLine } from '../src/server/hub/controls/screen-check';
 import { COLLECT_LAYOUT, SWEEP_RULES, againstBaseline, judgeLayout, marksOf, type LayoutSnapshot } from '../src/server/hub/controls/layout-sweep';
 import { COLLECT_DESIGN, DESIGN_RULES, formatViolations, staticFontViolations, tabularWarnings, tally, judgeDesign, type DesignSnapshot, type Violation, type Warning } from '../src/server/hub/controls/design-lint';
 // @ts-expect-error — plain .mjs, no types
@@ -43,6 +45,8 @@ const out = path.resolve(vals('out')[0] ?? path.join(repo, 'dist', 'design-lint'
 const urls = vals('url');
 const only = vals('tabs')[0]?.split(',');
 const expandRaw = vals('expand')[0];
+const sectionsRaw = vals('sections')[0];
+const sections = sectionsRaw === undefined ? 0 : Number(sectionsRaw);
 const expand = expandRaw === undefined ? 0 : Number(expandRaw);
 const api = process.env.DESIGN_API ?? 'http://127.0.0.1:9320';
 const reportOnly = process.env.DESIGN_LINT_REPORT_ONLY === '1';
@@ -66,13 +70,14 @@ const DEFAULT_VPS = [{ name: '360', width: 360, height: 780 }, { name: '390', wi
 const VPS = (sweep
   ? [{ name: '390', width: 390, height: 844 }, { name: '1024', width: 1024, height: 800 }, { name: '1100', width: 1100, height: 800 }, { name: '1280', width: 1280, height: 800 }, { name: '1440', width: 1440, height: 900 }]
   // 병목 개편(2026-11-22): 기본 검사 폭은 360 · 390 · 980 · 1440 · 1920 다섯 개
-  : DEFAULT_VPS).filter((vp) => onlyWidths.size === 0 || onlyWidths.has(vp.name));
+  : [...DEFAULT_VPS, ...(onlyWidths.has('1060') ? [WIDTH_1060] : [])]).filter((vp) => onlyWidths.size === 0 || onlyWidths.has(vp.name));
 /** sweep: what each screen showed — opened, how much text (too little = 검사 못 함), its findings */
 const screens: { tab: string; viewport: string; opened: boolean; chars: number; checked: boolean; why?: string; findings: number; shot?: string }[] = [];
 const sweepFound: Violation[] = [];
 
 const fail = (why: string): never => { console.error(`디자인 린트를 돌리지 못했어요: ${why}`); process.exit(2); };
 if (expandRaw !== undefined && !(Number.isInteger(expand) && expand >= 1)) fail('--expand 는 1 이상의 정수');
+if (sectionsRaw !== undefined && !(Number.isInteger(sections) && sections >= 2)) fail('--sections 는 2 이상의 정수');
 
 // ── playwright + chromium, found the way screen-verify finds them (no install into the shared node_modules)
 const pw = findPlaywright();
@@ -144,7 +149,7 @@ type Target = { tab: string; url: string };
 const targets: Target[] = urls.length
   ? urls.map((u, i) => ({ tab: urls.length > 1 ? `화면 ${i + 1}` : '화면', url: u }))
   : ALL_TABS.filter(([n]) => !only || only.includes(n)).map(([tab, p, h]) => ({ tab, url: base + p + h }));
-const tabs: { tab: string; viewport: string; opened: boolean; why?: string; apiErrors: number; violations: number }[] = [];
+const tabs: { tab: string; viewport: string; opened: boolean; why?: string; apiErrors: number; violations: number; section?: string; details?: number }[] = [];
 
 await fs.mkdir(out, { recursive: true });
 const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
@@ -206,11 +211,28 @@ try {
         console.log(`  ${t.tab} ${vp.name}: 좁은 칸 검사 ${found.length}건${checked ? '' : ' (검사 못 함: 자료 없음)'}`);
         continue;
       }
-      const vs = judgeDesign(got.d, got.p, got.l, t.tab, vp.name);
-      violations.push(...vs);
-      warnings.push(...tabularWarnings(got.d, t.tab, vp.name));
-      tabs.push({ tab: t.tab, viewport: vp.name, opened: true, apiErrors, violations: vs.length });
-      console.log(`  ${t.tab} ${vp.name}: ${vs.length}건${apiErrors ? ` (자료 요청 실패 ${apiErrors}번)` : ''}`);
+      if (sections) {
+        const pane = await page.evaluate(COLLECT_SCROLLER) as { inPane: boolean; maxScroll: number; details: number };
+        const stops = scrollStops(pane.maxScroll, sections);
+        for (const [k, y] of stops.entries()) {
+          await page.evaluate(`(${SCROLL_TO})(${y}, ${pane.inPane})`);
+          await page.waitForTimeout(300);
+          const look = await read().catch(() => got);
+          const seenKeys = new Set(violations.map((v) => `${v.rule}|${v.tab}|${v.viewport}|${v.selector}|${v.measured}`));
+          const vs = judgeDesign(look.d, look.p, look.l, t.tab, vp.name);
+          violations.push(...vs.filter((v) => !seenKeys.has(`${v.rule}|${v.tab}|${v.viewport}|${v.selector}|${v.measured}`)));
+          if (k === 0) warnings.push(...tabularWarnings(look.d, t.tab, vp.name));
+          tabs.push({ tab: t.tab, viewport: vp.name, opened: true, apiErrors, violations: vs.length, section: `${k + 1}/${stops.length}`, details: pane.details });
+          console.log(`  ${t.tab} ${vp.name} 구간 ${k + 1}/${stops.length}: ${vs.length}건`);
+        }
+        await page.evaluate(`(${SCROLL_TO})(0, ${pane.inPane})`);
+      } else {
+        const vs = judgeDesign(got.d, got.p, got.l, t.tab, vp.name);
+        violations.push(...vs);
+        warnings.push(...tabularWarnings(got.d, t.tab, vp.name));
+        tabs.push({ tab: t.tab, viewport: vp.name, opened: true, apiErrors, violations: vs.length });
+        console.log(`  ${t.tab} ${vp.name}: ${vs.length}건${apiErrors ? ` (자료 요청 실패 ${apiErrors}번)` : ''}`);
+      }
       if (args.includes('--shots')) {
         // the hub fills the window and scrolls inside its own pane, so a full-page shot stops at the first screen: grow the
         // window to the tallest inner scroller (after judging, so the measurements above are of the real window), shoot, put it back

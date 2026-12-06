@@ -12,6 +12,35 @@ import path from 'node:path';
 import { findBrokenKo, findDevText, hasSecret } from '../../../shared/devtext';
 
 export const VIEWPORTS = [{ name: '1440', width: 1440, height: 900 }, { name: '1024', width: 1024, height: 768 }, { name: '390', width: 390, height: 844 }] as const;
+/** 1060 sits in the 1024–1100 window the Mac app uses; asked for with --widths, not part of the default three. */
+export const WIDTH_1060 = { name: '1060', width: 1060, height: 900 } as const;
+/** The viewports a run uses: the default three, or the named ones (1060 included) in the order asked. */
+export function pickViewports(widths: readonly string[]): { name: string; width: number; height: number }[] {
+  const known = [...VIEWPORTS, WIDTH_1060];
+  return widths.length ? widths.flatMap((w) => known.filter((v) => v.name === w)) : [...VIEWPORTS];
+}
+/** Scroll offsets for `count` evenly spaced looks from the top to the bottom of a pane that can scroll `maxScroll` px; a pane that does not scroll has one. */
+export function scrollStops(maxScroll: number, count: number): number[] {
+  if (!(maxScroll > 0) || count < 2) return [0];
+  return Array.from({ length: count }, (_, i) => Math.round((maxScroll * i) / (count - 1)));
+}
+/** Runs in the page: marks the pane the hub scrolls in (the one with the most to scroll, or the window) and returns how far it can scroll and how many folds (<details>) the page has. */
+export const COLLECT_SCROLLER = `(() => {
+  const cands = [...document.querySelectorAll('body *')].filter((el) => /(auto|scroll)/.test(getComputedStyle(el).overflowY) && el.scrollHeight - el.clientHeight > 1);
+  cands.sort((a, b) => (b.scrollHeight - b.clientHeight) - (a.scrollHeight - a.clientHeight));
+  document.querySelectorAll('[data-qa-scroller]').forEach((e) => e.removeAttribute('data-qa-scroller'));
+  const pane = cands[0];
+  if (pane) pane.setAttribute('data-qa-scroller', '1');
+  const root = document.scrollingElement || document.documentElement;
+  const winMax = Math.max(0, root.scrollHeight - innerHeight);
+  const paneMax = pane ? pane.scrollHeight - pane.clientHeight : 0;
+  return { inPane: !!pane && paneMax >= winMax, maxScroll: Math.max(paneMax, winMax), details: document.querySelectorAll('details').length };
+})()`;
+/** Page function, called with (offset, inPane): scrolls the pane COLLECT_SCROLLER found. */
+export const SCROLL_TO = `((y, inPane) => { const el = inPane ? document.querySelector('[data-qa-scroller]') : (document.scrollingElement || document.documentElement); if (el) el.scrollTop = y; })`;
+/** Page function, called with a selector: the element is on screen now (not zero-sized, some of it inside the window). */
+export const IS_ON_SCREEN = `((sel) => { const el = document.querySelector(sel); if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth; })`;
+
 /** The first run plus two fix rounds. */
 export const MAX_FIX_ROUNDS = 2;
 export const RESULT_FILE = 'screen-check.json';
@@ -227,7 +256,7 @@ export interface ScreenCheck {
   pass: boolean;
   /** Failed on the last allowed round: the job stops fixing and says so in its REPORT (STATUS: PARTIAL / BLOCKED). */
   exhausted: boolean;
-  pages: { page: string; viewport: string; shot: string; issues: Issue[] }[];
+  pages: { page: string; viewport: string; shot: string; issues: Issue[]; /** "2/6": the second of six scroll looks (--sections) */ section?: string; /** folds (<details>) on the page; 0 = nothing to unfold */ details?: number }[];
   /** All issues, one plain line each. */
   failed: string[];
 }

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { isLiveSocketNoise, isSettled, judgeSnapshot, MAX_FIX_ROUNDS, nextRound, onlyTransientErrors, RESULT_FILE, screenFact, screenFooter, summarize, touchesScreen, type PageSnapshot } from './screen-check';
+import { isLiveSocketNoise, isSettled, judgeSnapshot, MAX_FIX_ROUNDS, nextRound, onlyTransientErrors, pickViewports, scrollStops, RESULT_FILE, screenFact, screenFooter, summarize, touchesScreen, type PageSnapshot } from './screen-check';
 import { rulesFooter } from './jobs';
 
 const snap = (o: Partial<PageSnapshot> = {}): PageSnapshot => ({ innerWidth: 390, scrollWidth: 390, sticksOut: [], overlaps: [], textLength: 400, errors: [], ...o });
@@ -174,4 +174,16 @@ describe.skipIf(!PW || !CHROME)('screen-verify in a real browser', () => {
     expect(r.code).toBe(1);
     expect(r.result.failed.some((f) => /펼칠 99번째 항목이 없어요/.test(f))).toBe(true);
   }, 120_000);
+});
+
+describe('widths and scroll looks', () => {
+  it('opens the default three widths, or the named ones with 1060 included', () => {
+    expect(pickViewports([]).map((v) => v.name)).toEqual(['1440', '1024', '390']);
+    expect(pickViewports(['1440', '1060', '390']).map((v) => [v.name, v.width])).toEqual([['1440', 1440], ['1060', 1060], ['390', 390]]);
+    expect(pickViewports(['777'])).toEqual([]);
+  });
+  it('spreads N looks from the top to the very bottom, and gives a pane that does not scroll one look', () => {
+    expect(scrollStops(1000, 6)).toEqual([0, 200, 400, 600, 800, 1000]);
+    expect(scrollStops(0, 6)).toEqual([0]);
+  });
 });
