@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
-/** 개요 맨 위 인프라 상태판: tailnet first, warned devices as cards (with the reason in easy Korean), normal ones as one line,
- *  unmeasured ones folded under 확인 불가 — never drawn as healthy. */
+/** 개요 맨 위 인프라 상태판: tailnet first, warned devices as cards (with the reason in easy Korean).
+ *  The owner's own machines stay as the same full cards even when they are fine; AWS healthy devices stay one line.
+ *  Unmeasured ones stay visible under 확인 불가 — never drawn as healthy. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
-import { InfraStrip, cpuBusy, deviceState } from './InfraStrip';
+import { InfraStrip, cpuBusy, deviceState, pinnedOffline } from './InfraStrip';
 import { buildInfraView, type FeedInput, type InfraView } from '../../shared/infra-health';
+import { SECRET_FIELD_RE, stripSecrets } from '../../server/hub/shared';
 
 afterEach(cleanup);
 const NOW = Date.parse('2026-12-04T11:55:00Z');
@@ -56,8 +58,11 @@ describe('InfraStrip', () => {
     expect(lin.textContent).toContain('확인');
     expect(lin.textContent).toContain('연결 안 됨'); // the unmounted disk is said, not drawn as 0%
     expect(screen.getByTestId('ib-card-macbook').textContent).toContain('꺼짐');
-    expect(screen.getByTestId('ib-row-macmini').textContent).toContain('8.0GB 남음');
-    expect(screen.queryByTestId('ib-card-macmini')).toBeNull();
+    const mini = screen.getByTestId('ib-card-macmini');
+    expect(mini.textContent).toContain('정상');
+    expect(mini.textContent).toContain('8.0GB');
+    expect(mini.textContent).toContain('부하');
+    expect(screen.queryByTestId('ib-row-macmini')).toBeNull();
     const unread = screen.getByTestId('ib-unread');
     expect(unread.textContent).toContain('업비트');
     expect(unread.textContent).toContain('확인 불가');
@@ -95,13 +100,15 @@ describe('InfraStrip', () => {
     const aws = screen.getByTestId('ib-sec-aws');
     expect(within(mine).getByTestId('ib-card-linux')).toBeTruthy();
     expect(within(mine).getByTestId('ib-card-macbook')).toBeTruthy(); // offline: a card, in the owner's own section
-    expect(within(mine).getByTestId('ib-row-macmini')).toBeTruthy(); // healthy ones sit in the same section, compact
+    expect(within(mine).getByTestId('ib-card-macmini')).toBeTruthy(); // healthy own machines stay the same full card
     expect(mine.textContent).not.toContain('업비트');
     expect(within(aws).getByTestId('ib-unread').textContent).toContain('업비트'); // not buried, not in 내 인프라
     expect(within(aws).queryByTestId('ib-card-linux')).toBeNull();
-    // problem devices come before the healthy rows inside a section
-    const kids = [...mine.children].map((e) => e.className);
-    expect(kids.indexOf('ib-cards')).toBeLessThan(kids.indexOf('ib-list'));
+    // problem devices come first inside the card list; no compact row list in 내 인프라
+    const cards = [...mine.querySelectorAll('.ib-card')].map((e) => e.getAttribute('data-testid'));
+    expect(cards.indexOf('ib-card-macbook')).toBeLessThan(cards.indexOf('ib-card-linux')); // 꺼짐 before 확인
+    expect(cards.indexOf('ib-card-linux')).toBeLessThan(cards.indexOf('ib-card-macmini')); // then the healthy one
+    expect(mine.querySelector('.ib-list')).toBeNull();
     expect(screen.getByTestId('infra-board').textContent!.indexOf('내 인프라')).toBeLessThan(screen.getByTestId('infra-board').textContent!.indexOf('AWS'));
   });
   it('AWS rows are grouped 감시 / 수집; a bare "/" reads 시스템', () => {
@@ -112,15 +119,36 @@ describe('InfraStrip', () => {
     expect(sec.textContent).toContain('수집 서버');
     expect(within(screen.getByTestId('ib-row-han')).getByText('시스템')).toBeTruthy();
   });
-  it('all calm: says 모두 정상, no card', () => {
+  it('all calm: says 모두 정상, owner machine still a full card', () => {
     const calm = buildInfraView({ ...own, doc: { generated_at: iso(1), devices: [dev('linux', '리눅스 서버', { mem_avail_gb: 100 })], tailnet: { as_of: iso(1), ok: true, error: null, devices: [{ name: '리눅스 서버', os: 'linux', online: true, last_seen: null, pinned: true }] } } }, none, NOW);
     render(<InfraStrip view={calm} now={NOW} />);
     expect(screen.getByTestId('infra-board').textContent).toContain('모두 정상이에요');
-    expect(screen.queryByTestId('ib-card-linux')).toBeNull();
+    const lin = screen.getByTestId('ib-card-linux');
+    expect(lin.textContent).toContain('정상');
+    expect(lin.textContent).toContain('부하');
+    expect(screen.queryByTestId('ib-row-linux')).toBeNull();
   });
   it('deviceState: unknown is 확인 불가, never 정상', () => {
     const v = view();
     expect(deviceState(v.devices.find((d) => d.id === 'upbit')!)).toEqual({ lamp: 'none', word: '확인 불가' });
     expect(deviceState(v.devices.find((d) => d.id === 'macmini')!)).toEqual({ lamp: 'ok', word: '정상' });
+  });
+  it('header never says NaN when the offline count is missing, and stripSecrets keeps tailPinnedOffline', () => {
+    expect(SECRET_FIELD_RE.test('tailKeyOffline')).toBe(true); // the old name was dropped on the way out
+    expect(SECRET_FIELD_RE.test('tailPinnedOffline')).toBe(false);
+    const v = view();
+    expect(pinnedOffline(v)).toBe(1);
+    const stripped = stripSecrets(v);
+    expect(stripped.summary.tailPinnedOffline).toBe(1);
+    expect(stripped.summary).not.toHaveProperty('tailKeyOffline');
+    const { unmount } = render(<InfraStrip view={stripped} now={NOW} />);
+    expect(screen.getByTestId('infra-board').textContent).toContain('내 기기 1대 꺼짐');
+    expect(screen.getByTestId('infra-board').textContent).not.toMatch(/NaN/);
+    unmount();
+    const broken: InfraView = { ...v, summary: { ...v.summary, tailPinnedOffline: undefined as unknown as number } };
+    delete (broken.summary as { tailPinnedOffline?: number }).tailPinnedOffline;
+    expect(pinnedOffline(broken)).toBe(0);
+    render(<InfraStrip view={broken} now={NOW} />);
+    expect(screen.getByTestId('infra-board').textContent).not.toMatch(/NaN/);
   });
 });

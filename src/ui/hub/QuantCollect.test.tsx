@@ -21,7 +21,7 @@ const view: QuantCollectView = {
   offload: { ok: false, why: '아직 자료 없음 — Quant 가 디스크 정리 기록을 쓰면 여기에 나와요.', at: null, title: '디스크 정리', started: '', before: [], log: [], after: [], counts: { moved: 0, failed: 0 }, done: false, sections: [] },
   ioc: { ok: true, why: null, at: '2026-12-06T10:20:02.000Z', stale: false, oneLine: '아직 실주문 후보 없음.', target: { word: '아직 못 닫음', note: '' }, latest: [{ label: '맞힌 비율', value: '12.6%', note: '' }], jobs: [], trial: [{ label: '최근 시험', value: '−947원', note: '' }] },
 };
-const infra = (devices: Partial<InfraDevice>[]): InfraView => ({ generatedAt: '', devices: devices.map((d) => ({ id: '', name: '', group: 'collector', online: true, cpuPct: null, load1: null, cores: null, memTotalGb: null, memAvailGb: null, swapPct: null, disks: [], memo: null, measuredAt: '2026-12-06T10:23:08.000Z', source: 'quant', warnings: [], ...d })) as InfraDevice[], tailnet: { asOf: null, ok: true, error: null, devices: [] }, sources: [], summary: { warnings: 0, devicesWithWarn: 0, tailOnline: 0, tailTotal: 0, tailKeyOffline: 0 } });
+const infra = (devices: Partial<InfraDevice>[]): InfraView => ({ generatedAt: '', devices: devices.map((d) => ({ id: '', name: '', group: 'collector', online: true, cpuPct: null, load1: null, cores: null, memTotalGb: null, memAvailGb: null, swapPct: null, disks: [], memo: null, measuredAt: '2026-12-06T10:23:08.000Z', source: 'quant', warnings: [], ...d })) as InfraDevice[], tailnet: { asOf: null, ok: true, error: null, devices: [] }, sources: [], summary: { warnings: 0, devicesWithWarn: 0, tailOnline: 0, tailTotal: 0, tailPinnedOffline: 0 } });
 
 describe('QuantCollect', () => {
   it('open issue first, both servers, per-market symbols, empty states in plain words', () => {

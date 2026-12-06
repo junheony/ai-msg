@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createInfraHealthService, pickQuantFile } from './infraHealth';
+import { SECRET_FIELD_RE, stripSecrets } from './shared';
 
 const NOW = Date.parse('2026-12-04T11:55:00Z');
 describe('pickQuantFile', () => {
@@ -39,5 +40,31 @@ describe('createInfraHealthService', () => {
     const v = await svc.get();
     expect(v.devices.every((d) => d.measuredAt === null)).toBe(true);
     expect(v.sources.map((s) => s.note)).toEqual(['아직 파일이 없어요', '아직 파일이 없어요']);
+  });
+});
+
+describe('infra payload vs stripSecrets', () => {
+  it('keeps tailPinnedOffline (the old tailKeyOffline name would be dropped and the header would say NaN)', async () => {
+    const doc = {
+      generated_at: new Date(NOW - 60_000).toISOString(),
+      devices: [{ id: 'linux', name: '리눅스 서버', online: true, cpu_pct: 10, mem_total_gb: 200, mem_avail_gb: 100, disks: [{ mount: '/', used_pct: 50 }] }],
+      tailnet: { as_of: new Date(NOW - 60_000).toISOString(), ok: true, error: null, devices: [
+        { name: '리눅스 서버', os: 'linux', online: true, last_seen: null, pinned: true },
+        { name: '맥북 M4 Max', os: 'macOS', online: false, last_seen: '2026-12-04T05:00:00Z', pinned: true },
+      ] },
+    };
+    const svc = createInfraHealthService({
+      ownFile: '/own.json', quantDir: '/q', now: () => NOW,
+      readdir: async () => [],
+      stat: async (p: string) => { if (p !== '/own.json') throw Object.assign(new Error('x'), { code: 'ENOENT' }); return { size: 1, mtimeMs: NOW - 60_000 }; },
+      readFile: async (p: string) => (p === '/own.json' ? JSON.stringify(doc) : ''),
+    });
+    const view = await svc.get();
+    expect(view.summary.tailPinnedOffline).toBe(1);
+    expect(SECRET_FIELD_RE.test('tailPinnedOffline')).toBe(false);
+    expect(SECRET_FIELD_RE.test('tailKeyOffline')).toBe(true);
+    const sent = stripSecrets(view);
+    expect(sent.summary.tailPinnedOffline).toBe(1);
+    expect(JSON.stringify(sent)).not.toMatch(/NaN/);
   });
 });

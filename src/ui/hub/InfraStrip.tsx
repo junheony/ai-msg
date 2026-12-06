@@ -8,7 +8,8 @@ import './infra.css';
  * Order: one tailnet line → two sections, 「내 인프라」 (the owner's own machines: group main) and 「AWS」 (every cloud server:
  * the collector's groups watch + collector; the Quant feed's roles for all of them read "AWS …"). Inside a section: devices
  * that need a look first (full width, the number that matters first) → devices we could not read (visible, never folded)
- * → every healthy device as one aligned row. Backup HDDs (/mnt/qbkN) are a quieter sub-block with their own 90% line.
+ * → healthy devices: the owner's own machines (내 인프라) stay as the same full cards, only the state word changes;
+ *   AWS healthy devices stay one aligned row. Backup HDDs (/mnt/qbkN) are a quieter sub-block with their own 90% line.
  * One severity scale everywhere: ok · warn · bad, plus a dashed "none" for 확인 불가. Nothing else carries colour.
  */
 
@@ -208,14 +209,22 @@ function Chip({ t, now }: { t: InfraTailDevice; now: number }) {
 }
 
 const isAws = (d: InfraDevice): boolean => d.group !== 'main';
+/** The offline-count of pinned own machines. A missing/non-finite value must not become NaN in the header. */
+export function pinnedOffline(view: InfraView): number {
+  const n = view.summary?.tailPinnedOffline;
+  return typeof n === 'number' && Number.isFinite(n) ? n : 0;
+}
 
-/** One section of the panel: its problem devices as cards, then the ones we could not read, then the healthy ones as rows. */
+/** One section of the panel: its problem devices as cards, then the ones we could not read, then the healthy ones.
+ *  The owner's own machines (내 인프라) stay as full cards even when they are fine; AWS healthy devices stay rows. */
 function Section({ id, title, devices, groups, now }: { id: 'own' | 'aws'; title: string; devices: InfraDevice[]; groups: InfraGroup[]; now: number }) {
   if (devices.length === 0) return null;
   const lamp = (d: InfraDevice) => deviceState(d).lamp;
-  const cards = devices.filter((d) => lamp(d) === 'bad' || lamp(d) === 'warn').sort((a, b) => (lamp(a) === 'bad' ? 0 : 1) - (lamp(b) === 'bad' ? 0 : 1));
-  const rows = devices.filter((d) => lamp(d) === 'ok');
+  const attention = devices.filter((d) => lamp(d) === 'bad' || lamp(d) === 'warn').sort((a, b) => (lamp(a) === 'bad' ? 0 : 1) - (lamp(b) === 'bad' ? 0 : 1));
+  const healthy = devices.filter((d) => lamp(d) === 'ok');
   const unread = devices.filter((d) => lamp(d) === 'none');
+  const cards = id === 'own' ? [...attention, ...healthy] : attention;
+  const rows = id === 'own' ? [] : healthy;
   const worst: Tone = cards.some((d) => lamp(d) === 'bad') ? 'bad' : cards.length ? 'warn' : unread.length ? 'none' : 'ok';
   const sub = groups.map((g) => ({ g, ds: rows.filter((d) => d.group === g) })).filter((x) => x.ds.length);
   const say = [`${devices.length}대`, cards.length ? `확인할 곳 ${cards.length}곳` : unread.length ? '' : '모두 정상', unread.length ? `확인 불가 ${unread.length}곳` : ''].filter(Boolean).join(' · ');
@@ -254,9 +263,10 @@ export function InfraStrip({ view, now }: { view: InfraView | null | undefined; 
   const rest = t.devices.filter((x) => !x.pinned);
   // the header counts what the cards show: the server's rules, minus a backup HDD under its own 90% line, plus the CPU line
   const lamps = view.devices.map((d) => deviceState(d).lamp);
-  const n = view.devices.reduce((s, d) => s + issuesOf(d, now).length, 0) + view.summary.tailKeyOffline;
-  const places = lamps.filter((l) => l === 'bad' || l === 'warn').length + (view.summary.tailKeyOffline > 0 ? 1 : 0);
-  const worst: Tone = lamps.includes('bad') || view.summary.tailKeyOffline > 0 ? 'bad' : n > 0 ? 'warn' : 'ok';
+  const off = pinnedOffline(view);
+  const n = view.devices.reduce((s, d) => s + issuesOf(d, now).length, 0) + off;
+  const places = lamps.filter((l) => l === 'bad' || l === 'warn').length + (off > 0 ? 1 : 0);
+  const worst: Tone = lamps.includes('bad') || off > 0 ? 'bad' : n > 0 ? 'warn' : 'ok';
   const sayAll = n === 0 ? '모두 정상이에요' : `확인할 곳 ${places}곳 · 경고 ${n}건`;
   const src = view.sources.map((s) => `${s.id === 'msg' ? 'MSG 수집기' : 'Quant 점검'} ${s.asOf ? relTime(s.asOf, now) : (s.note ?? '값 없음')}`).join(' · ');
   return (
@@ -269,7 +279,7 @@ export function InfraStrip({ view, now }: { view: InfraView | null | undefined; 
         <p className="ib-tl">
           <b>테일넷</b>
           {t.ok ? <span className="num">켜진 기기 {view.summary.tailOnline} / {view.summary.tailTotal}대</span> : <span className="ib-tw">{t.error ?? '읽지 못했어요'}</span>}
-          {t.ok && pinned.length > 0 && (view.summary.tailKeyOffline > 0 ? <span className="ib-tw">내 기기 {view.summary.tailKeyOffline}대 꺼짐</span> : <span>내 기기 {pinned.length}대 모두 켜짐</span>)}
+          {t.ok && pinned.length > 0 && (off > 0 ? <span className="ib-tw">내 기기 {off}대 꺼짐</span> : <span>내 기기 {pinned.length}대 모두 켜짐</span>)}
         </p>
         {t.ok && pinnedOff.length > 0 && <ul className="ib-chips">{pinnedOff.map((x) => <Chip key={x.name} t={x} now={now} />)}</ul>}
         {t.ok && rest.length > 0 && (

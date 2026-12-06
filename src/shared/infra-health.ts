@@ -36,7 +36,7 @@ export interface InfraView {
   devices: InfraDevice[];
   tailnet: { asOf: string | null; ok: boolean; error: string | null; devices: InfraTailDevice[] };
   sources: InfraSource[];
-  summary: { warnings: number; devicesWithWarn: number; tailOnline: number; tailTotal: number; tailKeyOffline: number };
+  summary: { warnings: number; devicesWithWarn: number; tailOnline: number; tailTotal: number; /** pinned own machines that are offline; name must not contain 'key' (stripSecrets would drop it) */ tailPinnedOffline: number };
 }
 
 /** The devices the owner named, in screen order. Placeholders keep an unmeasured server visible instead of silently missing. */
@@ -261,9 +261,9 @@ export function buildInfraView(own: FeedInput, quant: FeedInput, nowMs: number):
   const tailDevices = [...(tailSrc?.devices ?? [])].sort((p, q) => rank(p) - rank(q) || (Date.parse(q.lastSeen ?? '') || 0) - (Date.parse(p.lastSeen ?? '') || 0) || p.name.localeCompare(q.name, 'ko'));
   const tailnet = { asOf: tailSrc?.asOf ?? null, ok: !!tailSrc?.ok, error: tailSrc ? tailSrc.error : '테일넷 값을 아직 못 읽었어요', devices: tailDevices };
   const warnings = devices.reduce((n, d) => n + d.warnings.length, 0);
-  const tailKeyOffline = tailDevices.filter((t) => t.pinned && !t.online).length;
+  const tailPinnedOffline = tailDevices.filter((t) => t.pinned && !t.online).length;
   return {
     generatedAt: new Date(nowMs).toISOString(), devices, tailnet, sources,
-    summary: { warnings: warnings + tailKeyOffline, devicesWithWarn: devices.filter((d) => d.warnings.length > 0).length + (tailKeyOffline > 0 ? 1 : 0), tailOnline: tailDevices.filter((t) => t.online).length, tailTotal: tailDevices.length, tailKeyOffline },
+    summary: { warnings: warnings + tailPinnedOffline, devicesWithWarn: devices.filter((d) => d.warnings.length > 0).length + (tailPinnedOffline > 0 ? 1 : 0), tailOnline: tailDevices.filter((t) => t.online).length, tailTotal: tailDevices.length, tailPinnedOffline },
   };
 }

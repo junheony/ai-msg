@@ -132,7 +132,7 @@ describe('buildInfraView', () => {
   it('tailnet: own machines first, an offline own machine is a warning, others do not count', () => {
     const v = buildInfraView(own(1), none, NOW);
     expect(v.tailnet.devices.map((t) => t.name)).toEqual(['맥북 M4 Max', '리눅스 서버', 'Galaxy Z Fold7', 'iphone194']);
-    expect(v.summary.tailKeyOffline).toBe(1);
+    expect(v.summary.tailPinnedOffline).toBe(1);
     expect(v.summary).toMatchObject({ tailOnline: 2, tailTotal: 4 });
     expect(v.summary.warnings).toBeGreaterThanOrEqual(1);
   });
