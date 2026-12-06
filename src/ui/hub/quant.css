@@ -407,3 +407,14 @@
 .qf-freshness { margin: 6px 0 0; font-size: 13px; color: var(--fg); line-height: 1.5; overflow-wrap: anywhere; }
 
 .qf-n dd, .qf-sum dd { max-width: 100%; overflow-wrap: anywhere; }
+
+/* Current result numbers form a compact ledger; longer research stays in the final archive. */
+.qo-results { min-width: 0; }
+.qo-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 20px; margin: 12px 0 0; }
+.qo-tile { min-width: 0; padding: 12px 0; border-top: 1px solid var(--q-line-2); }
+.qo-tile dt { font-size: 13px; color: var(--fg); overflow-wrap: anywhere; }
+.qo-tile-value { margin: 6px 0; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--fg-strong); overflow-wrap: anywhere; }
+.qo-tile-value.up { color: var(--q-up); }
+.qo-tile-value.down { color: var(--q-down); }
+.qo-tile-note { margin: 0; font-size: 13px; line-height: 1.5; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 640px) { .qo-tiles { grid-template-columns: minmax(0, 1fr); gap: 0; } }

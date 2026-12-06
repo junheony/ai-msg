@@ -6,6 +6,7 @@ export function quantText(value: string): string {
   if (value === 'PAPER ONLY') return value;
   const words: [RegExp, string][] = [
     [/\bG1\s*[-–/]\s*G2\b/gi, '단계별 검증'], [/\bG[0123][a-z]?\b/gi, '전략 검증'], [/\bV4\b/g, '이전 검증'],
+    [/\bV1\b/g, '고정 방식'], [/\bV2\b/g, '변동 방식'], [/오너\s*OK\b/g, '오너 승인'], [/\bOK\b/g, '정상'],
     [/\bHS_N4\b/g, '종목 조합'], [/\b(?:NONBN_COMB|COMB)\b/g, '거래소 조합'],
     [/\b(?:FOUND|HOLD)\b/g, '후보 검토'], [/\bmid\b/g, '중간가'], [/\bRE\b/g, '재현 실험'],
     [/\bbp\b/g, '만분율'], [/\bms\b/g, '밀리초'],
@@ -14,15 +15,20 @@ export function quantText(value: string): string {
     [/\bHan\b/g, '한'], [/\bOTC\b/g, '장외거래'], [/\bLIVE\b/g, '실계좌'],
     [/\bPAPER\b/g, '모의 거래'], [/\bpess\b/gi, '보수적 가정'],
     [/\bPID\b/g, '프로세스'], [/\bPnL\b/gi, '손익'],
+    [/\bPR\s*#\d+\b/g, '변경안'], [/\s*\(#\d+\)/g, ''],
   ];
-  let text = value.replaceAll('PAPER ONLY', '모의전용표시보존');
+  let text = value.replaceAll('PAPER ONLY', '모의전용표시보존').replace(/([+−-]?\d[\d,]*(?:\.\d+)?)\s*bp\b/gi, (_all, amount: string) => {
+    const sign = /^[+−-]/.exec(amount)?.[0] ?? '';
+    const percent = Math.abs(Number(amount.replace('−', '-').replaceAll(',', ''))) / 100;
+    return `${sign}${Number(percent.toFixed(6))}%`;
+  });
   for (const [pattern, word] of words) text = text.replace(pattern, word);
   return ownerText(text).replaceAll('모의전용표시보존', 'PAPER ONLY').replace(/^(?:—|-|자료 없음|데이터 없음|미확인)$/, '확인 불가');
 }
 
 /** Only display fields change; routes, symbols, ids and status enum values retain their contract. */
 export function quantSection(section: HubSection): HubSection {
-  const display = new Set(['title', 'name', 'label', 'text', 'hint', 'body', 'note', 'sub', 'badge', 'lead', 'detail', 'reason', 'conclusion', 'warning', 'warn', 'value', 'state', 'uptime']);
+  const display = new Set(['title', 'name', 'label', 'text', 'hint', 'body', 'note', 'desc', 'sub', 'badge', 'lead', 'detail', 'reason', 'conclusion', 'warning', 'warn', 'value', 'state', 'uptime']);
   const cells = new Set(['rows', 'columns', 'tips', 'subs']);
   const walk = (value: unknown, key = '', inCells = false): unknown => {
     if (typeof value === 'string') {

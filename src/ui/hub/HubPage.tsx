@@ -3,7 +3,7 @@ import './hud.css';
 import { FOCUS_MODES, QuantLoopLog, QuantNext, TabTop } from './controls/TabNext';
 import { FriendCards } from './QuantFriends';
 import type { TabFocusFacts } from './controls/TabFocus';
-import { QuantStatusCards } from './QuantHero';
+import { QuantStatusCards, QuantTiles } from './QuantHero';
 import { quantSection, quantText } from './quantText';
 import type { HubAlert, HubKpi, HubMode, HubModeId, HubSection, HubState, NexusHome as NexusHomeT, NexusPanel } from '../../shared/hub-types';
 import type { LabState } from '../../shared/lab-types';
@@ -529,11 +529,12 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
     </details>
   );
   const quantAlertsLate = mode?.id === 'quant';
-  // Owner order is independent of the source's friends → AWS → engines order.
+  // The owner feed owns the reading order. Only closed history groups move to the final archive.
   const accountSection = sections.find((s): s is Extract<HubSection, { kind: 'cards' }> => s.kind === 'cards' && /^우리 계정/.test(s.title));
-  const friendSection = sections.find((s): s is Extract<HubSection, { kind: 'table' }> => s.kind === 'table' && !!s.bots);
+  const friendSection = sections.find((s) => (s.kind === 'table' && !!s.bots) || (s.kind === 'text' && s.title === '디떱봇'));
   const awsSection = sections.find((s): s is Extract<HubSection, { kind: 'cards' }> => s.kind === 'cards' && s.title === 'AWS 수집 상태');
-  const quantDetails = sections.filter((s) => s !== accountSection && s !== friendSection && s !== awsSection);
+  const quantHistory = sections.filter((s) => s.kind === 'group' && s.open === false);
+  const quantCurrent = sections.filter((s) => !quantHistory.includes(s));
   const attention = (m: NonNullable<typeof mode>) => (
     <section className="sec open-static" aria-label="주의">
       <div className="sh"><span className="sec-title">주의</span><span className="cnt">{m.alerts.length}</span></div>
@@ -574,15 +575,25 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
     </>
   ) : quantAlertsLate ? (
     <>
-      <QuantStatusCards s={accountSection ?? { kind: 'cards', title: '우리 계정 3개', items: ['한', '천억', 'OKX'].map((title) => ({ title, badge: '확인 불가', sub: 'PAPER ONLY · 읽기 전용', rows: [{ label: '오늘 손익', value: '확인 불가' }] })) }} />
-      {friendSection?.bots ? <FriendCards b={friendSection.bots} note={friendSection.note} /> : <section className="qo-status" data-testid="quant-friends"><div className="qo-heading"><h2>디떱봇</h2><span>실계좌 관측 · 읽기 전용</span></div><p className="qo-caption">확인 불가</p></section>}
-      <QuantStatusCards s={awsSection ?? { kind: 'cards', title: 'AWS 수집 상태', items: ['빗썸', '업비트', '바이낸스', 'OKX'].map((title) => ({ title, badge: '확인 불가', rows: [{ label: '마지막 수신', value: '확인 불가' }] })) }} collection />
+      {!accountSection && <QuantStatusCards s={{ kind: 'cards', title: '우리 계정 3개', items: ['한', '천억', 'OKX'].map((title) => ({ title, badge: '확인 불가', sub: 'PAPER ONLY · 읽기 전용', rows: [{ label: '오늘 손익', value: '확인 불가' }] })) }} />}
+      {quantCurrent.map((source, i) => {
+        const s = quantSection(source);
+        const key = sectionKeys[sections.indexOf(source)] ?? String(i);
+        if (s.kind === 'cards' && /^우리 계정/.test(s.title)) return <QuantStatusCards key={key} s={s} />;
+        if (s.kind === 'table' && s.bots) return <FriendCards key={key} b={s.bots} note={s.note} />;
+        if (s.kind === 'text' && s.title === '디떱봇') return <section key={key} className="qo-status" data-testid="quant-friends"><div className="qo-heading"><h2>디떱봇</h2><span>실계좌 관측 · 읽기 전용</span></div><p className="qo-caption">{s.body || '확인 불가'}</p></section>;
+        if (s.kind === 'cards' && s.title === 'AWS 수집 상태') return <QuantStatusCards key={key} s={s} collection />;
+        if (s.kind === 'kvgrid' && s.open !== false) return <QuantTiles key={key} s={s} />;
+        return <SectionView key={key} s={s} name="QUANT" />;
+      })}
+      {!friendSection && <section className="qo-status" data-testid="quant-friends"><div className="qo-heading"><h2>디떱봇</h2><span>실계좌 관측 · 읽기 전용</span></div><p className="qo-caption">확인 불가</p></section>}
+      {!awsSection && <QuantStatusCards s={{ kind: 'cards', title: 'AWS 수집 상태', items: ['빗썸', '업비트', '바이낸스', 'OKX'].map((title) => ({ title, badge: '확인 불가', rows: [{ label: '마지막 수신', value: '확인 불가' }] })) }} collection />}
       <details className="qo-details" data-testid="quant-next-fold"><summary>다음 할 일</summary><QuantNext mode={modeKey} readOnly /></details>
       <details className="qo-details" data-testid="quant-detail-fold">
-        <summary>상세 기록{mode && mode.alerts.length > 0 && <span>확인할 일 {mode.alerts.length}건</span>}</summary>
+        <summary>지난 자료{mode && mode.alerts.length > 0 && <span>확인할 일 {mode.alerts.length}건</span>}</summary>
         {mode && mode.alerts.length > 0 && attention({ ...mode, alerts: mode.alerts.map((a) => ({ ...a, text: quantText(a.text), ...(a.hint ? { hint: quantText(a.hint) } : {}) })) })}
-        {mode && quantDetails.map((s, i) => <SectionView key={`${s.title}#${i}`} s={{ ...s, open: false }} name="QUANT" extra={/^지난 자료/.test(s.title) ? <QuantReportCards /> : undefined} />)}
-        {!quantDetails.some((s) => /^지난 자료/.test(s.title)) && <QuantReportCards />}
+        {quantHistory.flatMap((s) => s.kind === 'group' ? s.sections : []).map((s, i) => <SectionView key={`${s.title}#${i}`} s={s} name="QUANT" />)}
+        <QuantReportCards />
         <QuantLoopLog mode={modeKey} />
       </details>
     </>

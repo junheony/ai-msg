@@ -222,3 +222,17 @@ export function QuantStatusCards({ s, collection = false }: { s: Extract<import(
     </section>
   );
 }
+
+/** Current results stay numeric; a tile carries only the first line of its explanation. */
+export function QuantTiles({ s }: { s: Extract<import('../../shared/hub-types').HubSection, { kind: 'kvgrid' }> }) {
+  return <section className="qo-results" aria-label={s.title} data-testid="quant-result-tiles">
+    <div className="qo-heading"><h2>{s.title}</h2></div>
+    <dl className="qo-tiles">{s.rows.map((row, i) => {
+      const note = (row.desc || row.sub || '').split(/\r?\n/, 1)[0]!.trim();
+      return <div className="qo-tile" key={`${row.label}#${i}`}>
+        <dt>{row.label}</dt><dd className={`qo-tile-value ${pnlTone(row.value)}`}>{row.value || '확인 불가'}</dd>
+        {note && <dd className="qo-tile-note" title={note}>{note}</dd>}
+      </div>;
+    })}</dl>
+  </section>;
+}

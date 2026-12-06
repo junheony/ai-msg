@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { quantSection } from './quantText';
+import { quantSection, quantText } from './quantText';
 import { HubPage, NexusHeadPills, headlineOf, kpisOf, ownFacts } from './HubPage';
 import { TabTopProvider } from './controls/TabNext';
 import { HubOverview } from './HubOverview';
@@ -23,15 +23,26 @@ const page = (id: string, extra: Partial<Parameters<typeof HubPage>[0]> = {}) =>
 
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
 
+it('uses approval wording and readable percentages without changing token symbols or PAPER ONLY', () => {
+  expect(quantText('오너 OK 대기 · V1 V2 · +23.6bp · 4bp')).toBe('오너 승인 대기 · 고정 방식 변동 방식 · +0.236% · 0.04%');
+  expect(quantText('GWEI BILL XRP OKX PAPER ONLY')).toBe('GWEI BILL XRP OKX PAPER ONLY');
+  expect(quantText('−5bp')).toBe('−0.05%');
+  expect(quantText('1,234.5bp · -0.5 bp · +1,000bp')).toBe('12.345% · -0.005% · +10%');
+  expect(quantText('화면 합치기 (#25) · PR #123')).toBe('화면 합치기 · 변경안');
+});
+
 describe('HubPage template', () => {
-  it('QUANT: source order cannot move our three accounts below bots or AWS; secondary content starts folded', () => {
+  it('QUANT: keeps current sections in source order and moves only closed history groups to the final fold', () => {
     const base = mode('ops');
     const accounts = { kind: 'cards' as const, title: '우리 계정 3개', items: ['한', '천억', 'OKX'].map((title) => ({ title, sub: 'PAPER ONLY', rows: [{ label: '오늘 손익', value: title === '한' ? '+16,777원' : '확인 불가' }] })) };
     const aws = { kind: 'cards' as const, title: 'AWS 수집 상태', items: [{ title: '빗썸', rows: [{ label: '수집 종목', value: '100개' }] }] };
     const row = { label: '아주 긴 디떱봇 실계좌 관측 이름', exchange: '빗썸', n7: -1234567890, y: null, syms: '', seen: '', days: [] };
     const bots = { kind: 'table' as const, title: '원본 친구봇', columns: [], rows: [], bots: { period: '7일', range: '', total: -1234567890, rows: [row], check: { ok: true, total: -1234567890, rowSum: -1234567890, diff: 0 } } };
-    const old = { kind: 'text' as const, title: 'G1-G2 판정 근거', body: 'C3 E2 R/P IOC', open: true };
-    render(<HubPage modeKey={'quant' as never} mode={{ ...base, id: 'quant', name: 'QUANT', alerts: [], page: { headline: 'G1-G2', decision: '실거래 시작', kpis: [{ label: '중복', value: '10' }], sections: [bots, old, aws, accounts] } }} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={STATUS.generated_at} {...quiet} />);
+    const old = { kind: 'group' as const, title: '지난 자료', open: false, sections: [{ kind: 'text' as const, title: 'G1-G2 판정 근거', body: 'C3 E2 R/P IOC', open: true }] };
+    const nodes = { kind: 'cards' as const, title: '보관 서버', open: true, items: [{ title: '수집 보관', rows: [{ label: '저장량', value: '23' }] }] };
+    const tiles = { kind: 'kvgrid' as const, title: '오늘 결과', open: true, rows: [{ label: '손익', value: '+900원', desc: 'C3 IOC 한 줄 설명\n숨길 둘째 줄' }] };
+    const pending = { kind: 'table' as const, title: '정할 일', open: true, columns: ['항목'], rows: [['확인할 내용']] };
+    render(<HubPage modeKey={'quant' as never} mode={{ ...base, id: 'quant', name: 'QUANT', alerts: [], page: { headline: 'G1-G2', decision: '실거래 시작', kpis: [{ label: '중복', value: '10' }], sections: [accounts, bots, aws, old, nodes, tiles, pending] } }} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={STATUS.generated_at} {...quiet} />);
     const a = screen.getByTestId('quant-accounts'), f = screen.getByTestId('quant-friends'), c = screen.getByTestId('quant-collection');
     expect(a.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(f.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -40,6 +51,18 @@ describe('HubPage template', () => {
     expect(screen.getByTestId('quant-next-fold').hasAttribute('open')).toBe(false);
     const detail = screen.getByTestId('quant-detail-fold');
     expect(detail.hasAttribute('open')).toBe(false);
+    const result = screen.getByTestId('quant-result-tiles');
+    const node = screen.getByTestId('hub-sec-cards');
+    const decision = screen.getByTestId('hub-sec-table');
+    expect(c.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(node.compareDocumentPosition(result) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(result.compareDocumentPosition(decision) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(decision.compareDocumentPosition(detail) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(result.closest('details')).toBeNull();
+    expect(decision.hasAttribute('open')).toBe(true);
+    expect(result.textContent).toContain('매도 방식 검증 즉시 체결 시험 한 줄 설명');
+    expect(document.body.textContent).not.toContain('숨길 둘째 줄');
+    expect(detail.contains(screen.getByTestId('hub-sec-text'))).toBe(true);
     expect(document.body.textContent).not.toMatch(/G1|G2|C3|E2|R\/P|IOC/);
     expect(screen.queryByTestId('hub-kpis')).toBeNull();
     expect(screen.queryByTestId('hub-lead')).toBeNull();
@@ -54,6 +77,17 @@ describe('HubPage template', () => {
     expect(accounts.textContent).toContain('OKX');
     expect(accounts.textContent).toContain('확인 불가');
     expect(accounts.textContent).toContain('PAPER ONLY');
+  });
+  it('QUANT: a missing friends section is shown once in its supplied position', () => {
+    const accounts = { kind: 'cards' as const, title: '우리 계정', open: true, items: [{ title: '한', rows: [{ label: '오늘 손익', value: '확인 불가' }] }] };
+    const missing = { kind: 'text' as const, title: '디떱봇', body: '확인 불가', open: true };
+    const aws = { kind: 'cards' as const, title: 'AWS 수집 상태', open: true, items: [] };
+    page('quant', { mode: { ...mode('quant'), page: { headline: '', decision: '', kpis: [], sections: [accounts, missing, aws] } } });
+    const friends = screen.getAllByTestId('quant-friends');
+    expect(friends).toHaveLength(1);
+    expect(friends[0]!.textContent).toContain('확인 불가');
+    expect(screen.getByTestId('quant-accounts').compareDocumentPosition(friends[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(friends[0]!.compareDocumentPosition(screen.getByTestId('quant-collection')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
   it('QUANT: 리포트 카드는 첫 화면이 아니라 「지난 자료」 접힘 안에 — 결론이 맨 위 (2026-11-16 디자이너 NO 7.2)', () => {
     const base = mode('ops');

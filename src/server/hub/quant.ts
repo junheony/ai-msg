@@ -10,6 +10,7 @@ import { type AgentJob, agentSource, iocStanding, readAgentCards } from './quant
 import { boardSection, logSections, ownerDecisions } from './quantBoard';
 import { readVolmax } from './quantVolmax';
 import { readQuantStatus } from './quantStatus';
+import { ownerSnapshotSections } from './quantOwnerSnapshot';
 import { HAN_LIVE_TAG } from './quantHan';
 import { ARCHIVE_ITEMS, FRIEND_OWNER_TAGS, FRIEND_PNL_BASIS } from './quantOwnerFacts';
 import { DATA_KO, IOC_JOBS, PROCESS_KO, RESEARCH_KO, readG1, readHs, readIocJob, readStopEvidence, type G1Reading } from './quantResearch';
@@ -370,7 +371,10 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   const friendsSrc: HubSource = { name: 'friends_snapshot.json', ok: fr.value !== null && !fr.stale, ms: Math.max(0, deps.now() - t0), ...(fr.error ? { error: fr.error } : fr.value === null ? { error: '파일 없음' } : {}) };
   const snap = isObj(data) ? data : null;
   const feed = await feedP;
-  if (!snap && !fr.value && !g1.latestDay && !g1.heartbeatAt && feed.missing) return { ...downMode('quant', 'QUANT', source, links), sources: [source, friendsSrc] };
+  if (!snap && !fr.value && !g1.latestDay && !g1.heartbeatAt && feed.missing) return {
+    ...downMode('quant', 'QUANT', source, links), sources: [source, friendsSrc],
+    page: page(feed.headline, '확인 불가', [], [feed.sections[0]!, sec.text('디떱봇', '확인 불가', { open: true }), ...feed.sections.slice(1)]),
+  };
   const tabs = snap ? parseSnapshot(snap) : [];
   const friends = fr.value;
   const today = fmtDate(new Date(now).toISOString());
@@ -657,16 +661,17 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   // 옛 Han 카드(dashboard_v2 의 han 블록, 11/18 이후 멈춤)와 IOC 고정 문구는 피드의 엔진 카드 · 잡 표가 대신한다.
   // 판정 · 아카이브 · 에이전트 진행 기록은 맨 아래 「지난 자료」 하나로 접는다 (화면에서는 루프 기록 다음).
   // The owner snapshot is already read via the allowlisted GET; no additional upstream is needed.
-  const ownerSections = tabs.find(t => t.tab === 'now')?.sections ?? [];
+  const ownerSections = !snapshotStale ? tabs.find(t => t.tab === 'now')?.sections ?? [] : [];
   const ownerFriends = ownerSections.find(s => s.id === 'friends' && s.kind === 'friends');
-  const snapshotFriends = ownerFriends?.rows.length ? friendTable(ownerFriends.rows.slice(0, 60).map((r): FriendRow => ({
+  const ownerFriendSection = (s: { rows: Record<string, unknown>[]; asof: string | null }): HubSection => s.rows.length ? friendTable(s.rows.slice(0, 60).map((r): FriendRow => ({
     label: scrub(r.label, 80) || '이름 확인 불가', exchange: scrub(r.exchange, 30) || '확인 불가',
-    y: num(r.y), n7: num(r.n7), today: ownerFriends.asof && fmtDate(ownerFriends.asof) === today ? num(r.today) : null, n30: num(r.n30), n30Days: num(r.n30Days) ?? 0,
-    capital: num(r.capital), syms: '', seen: ownerFriends.asof ? fmtKst(ownerFriends.asof) : '확인 불가',
+    y: num(r.y), n7: num(r.n7), today: s.asof && fmtDate(s.asof) === today ? num(r.today) : null, n30: num(r.n30), n30Days: num(r.n30Days) ?? 0,
+    capital: num(r.capital), syms: '', seen: s.asof ? fmtKst(s.asof) : '확인 불가',
     days: Array.isArray(r.days) ? r.days.map(num) : [],
     dates: Array.isArray(r.dates) ? r.dates.map(d => /^\d{2}-\d{2}$/.test(String(d)) ? `0000-${d}` : scrub(d, 10)) : [],
     symbols: Array.isArray(r.symbols) ? r.symbols.map(x => scrub(x, 20)) : [],
-  })), `실계좌 관측 · 우리 계정과 합산하지 않음 · ${ownerFriends.asof ? `관측 ${fmtKst(ownerFriends.asof)}${now - Date.parse(ownerFriends.asof) > 2 * HOUR_MS ? ' · 이전 자료' : ''}` : '관측 시각 확인 불가'}`, '', ownerFriends.asof && fmtDate(ownerFriends.asof) === today ? fmtClock(ownerFriends.asof) : '') : null;
+  })), `실계좌 관측 · 우리 계정과 합산하지 않음 · ${s.asof ? `관측 ${fmtKst(s.asof)}${now - Date.parse(s.asof) > 2 * HOUR_MS ? ' · 이전 자료' : ''}` : '관측 시각 확인 불가'}`, '', s.asof && fmtDate(s.asof) === today ? fmtClock(s.asof) : '') : sec.text('디떱봇', '확인 불가', { open: true });
+  const snapshotFriends = ownerFriends?.rows.length ? ownerFriendSection(ownerFriends) : null;
   const ownerAws = ownerSections.find(s => s.id === 'aws');
   const feedSections = feed.sections.map(s => {
     if (s.title !== 'AWS 수집 상태' || s.note !== '수집 자료 확인 불가' || !ownerAws?.rows.length) return s;
@@ -678,8 +683,21 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
       rows: [{ label: '마지막 수신', value: scrub(r.last, 40) || '확인 불가' }, { label: '오늘 빠진 시간', value: scrub(r.gap, 40) || '확인 불가' }],
     })), { cols: 3, open: true, note: ownerAws.asof ? `점검 ${fmtKst(ownerAws.asof)}${old ? ' · 갱신 확인 필요' : ''}` : '점검 시각 확인 불가' });
   });
-  const sections: HubSection[] = [...feedSections, !fr.value?.accts.length && snapshotFriends ? snapshotFriends : friendsTable, ...volmax.top];
-  const older: HubSection[] = [...volmax.rest.map((x) => ({ ...x, open: false })), ...logSections(agentCards, now).map((x) => ({ ...x, open: false }))];
+  const ownerView = snapshotStale ? null : ownerSnapshotSections(snap, now, feed.sections, s => ownerFriendSection({ rows: objs(s.rows), asof: toIso(s.asof) }));
+  const isAccount = (s: HubSection) => s.kind === 'cards' && /^우리 계정/.test(s.title);
+  const isAws = (s: HubSection) => s.kind === 'cards' && s.title === 'AWS 수집 상태';
+  const feedDetails = feedSections.filter(s => !isAccount(s) && !isAws(s));
+  const fallbackFriends = !fr.value?.accts.length && snapshotFriends ? snapshotFriends
+    : botRows.length ? friendsTable : sec.text('디떱봇', '확인 불가', { open: true });
+  const sections: HubSection[] = ownerView?.sections ?? [
+    ...feedSections.filter(isAccount), fallbackFriends,
+    ...feedSections.filter(isAws),
+  ];
+  const older: HubSection[] = [
+    ...(ownerView?.past ?? []), ...feedDetails.map(s => ({ ...s, open: false })),
+    ...volmax.top.map(s => ({ ...s, open: false })), ...volmax.rest.map((x) => ({ ...x, open: false })),
+    ...logSections(agentCards, now).map((x) => ({ ...x, open: false })),
+  ];
   const past: HubSection[] = [{ ...board, open: false }];
   // The final result sits first, right under the headline: chip + why + what next. Trading stays in the QUANT chat.
   if (outcome) past.push(sec.cards('G1 최종 판정', [{
@@ -718,7 +736,8 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   const state: HubState = alertState === 'down' ? 'down' : feed.missing || feed.stale || feed.issues > 0 ? 'warn' : alertState;
   const feedSrc: HubSource = { name: 'quant-status/status.json', ok: !feed.missing && !feed.stale, ms: Math.max(0, deps.now() - t0), ...(feed.missing ? { error: feed.missing } : feed.stale ? { error: `${feed.ageMin === null ? '시각 모름' : `${fmtInt(feed.ageMin)}분 전`} · 30분 넘음` } : {}) };
   const researchSrc: HubSource = { name: 'G1 · IOC 연구 파일', ok: g1.reasons.length === 0, ms: Math.max(0, deps.now() - t0), ...(g1.reasons.length ? { error: g1.reasons.slice(0, 2).join(' · ') } : {}) };
-  return { id: 'quant', name: 'QUANT', state, lastActivity, metrics, alerts: sortAlerts(alerts), links, sources: [source, friendsSrc, researchSrc, agentSrc, feedSrc], tag: feed.real ? HAN_LIVE_TAG : 'PAPER', page: page(feed.headline, decision, kpis, sections) };
+  const headline = ownerView ? '우리 계정 · 디떱봇 · 수집 상태' : feed.headline;
+  return { id: 'quant', name: 'QUANT', state, lastActivity, metrics, alerts: sortAlerts(alerts), links, sources: [source, friendsSrc, researchSrc, agentSrc, feedSrc], tag: feed.real ? HAN_LIVE_TAG : 'PAPER', page: page(headline, decision, kpis, sections) };
 }
 
 const addDay = (day: string, n: number): string => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
