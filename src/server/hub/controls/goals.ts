@@ -251,6 +251,7 @@ export const TAB_FENCE: Record<string, string> = {
   quant: '이 탭 항목은 화면·가독성·표시만 고친다. ~/quant-status 와 수집기·타이머·주문은 건드리지 않는다.',
   nexus: '이 탭 항목은 화면·가독성·표시와 페이퍼 분석만 한다. 주문·키·장부·DB·hold.json·엔진 재시작은 하지 않는다.',
   artist: '가입·결제·공개 발행은 오너 몫이다: `[오너]` 로만 적고 하지 않는다.',
+  game: '게임 산출물 항목은 MSG 화면을 바꾸지 않는다: REPORT 에 "MSG 화면 변경 없음" 한 줄을 적는다. 게임 화면 샷은 게임 폴더 산출물이지 MSG 화면 샷이 아니다. MSG 화면(src/ui)을 고쳤을 때만 아래 화면 증거 규칙을 따른다.',
   products: '이 탭 항목은 ~/wiki/products/*.md 상태 파일과 화면만 고친다. BBai·Aipet·SoH 의 코드·서버·DB·크론·배포·플래그는 읽기만 하고, 헬스 확인은 GET 만 한다. 시크릿·env 값은 변수 이름만 적는다.',
 };
 /** The live-evidence rule of every item that changes a tab's screen (verify.ts uiEvidenceGap grades by it). */

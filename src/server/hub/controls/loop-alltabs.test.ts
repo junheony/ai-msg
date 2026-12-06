@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { goalOrder, GOAL_ALIVE, GOAL_DAILY_CAP, GOAL_PER_TAB_DAY, LOOP_DEFAULTS, parseConfig } from './loop';
 import { GOAL_PRIORITY, GOAL_TABS, LOOP_SKIP_TABS, goalRank, loopTodo, parseGoal, readGoals, goalWorkBrief, UI_EVIDENCE_RULE, type GoalGap } from './goals';
-import { floorOf, tabOfRun, uiEvidenceGap, rulesVerdict, type VerifyFacts } from './verify';
+import { floorOf, reportClaimsUiWork, touchesUiWork, tabOfRun, uiEvidenceGap, rulesVerdict, type VerifyFacts } from './verify';
 import { tabCoverageLines } from './report-line';
 import { serverTabKey } from '../../../shared/tab-key';
 import { tabName } from './tabnext';
@@ -101,6 +101,8 @@ describe('라이브 증거 없이는 화면 항목이 통과하지 못한다', (
     expect(b('quant')).toContain('~/quant-status');
     expect(b('artist')).toContain('오너 몫');
     expect(b('yapping')).toContain('Telegram');
+    expect(b('game')).toContain('MSG 화면 변경 없음');
+    expect(b('ops')).not.toContain('MSG 화면 변경 없음');
   });
   it('a goal job carries its lessons in the brief, not in the actions (P1-5: goal jobs had none)', () => {
     const g: GoalGap = { tab: 'ops', goals: ['g'], source: '', where: null, file: '/x/ops.md', alerts: [] };
@@ -155,6 +157,55 @@ describe('명시 탭 키 · 판정 불가 · 회전 · 탭별 줄', () => {
       const md = await fs.readFile(path.join(dir, `${t}.md`), 'utf8').catch(() => null);
       if (md === null) continue; // a machine without the wiki
       expect(loopTodo(md).filter((i) => !i.done && !i.owner).length, t).toBeGreaterThanOrEqual(1);
+    }
+  });
+});
+
+describe('reportClaimsUiWork — a report that denies touching the screen is not a screen job', () => {
+  it('"UI 변경 없음"·"해당 없음"·"안 돌림" 줄만 있으면 화면 일이 아니다', () => {
+    expect(reportClaimsUiWork('- 화면 샷·디자인 린트 → 해당 없음 — UI 변경 없음\n스크린샷: 없음\n디자인 린트: 안 돌림 — 화면 변경 없음')).toBe(false);
+    expect(reportClaimsUiWork('- 샷·화면 변경 없음 — 디자인 린트·화면 검증은 해당 없음(UI 코드 변경 0).')).toBe(false);
+    expect(reportClaimsUiWork(null)).toBe(false);
+    expect(reportClaimsUiWork('BUILD_WIN exit=0 · BUILD_MAC exit=0')).toBe(false);
+  });
+  it('실제로 화면을 만졌다고 쓴 줄이 하나라도 있으면 화면 일이다', () => {
+    expect(reportClaimsUiWork('- 화면: 상세 패널 줄바꿈 수정\n- 해당 없음')).toBe(true);
+    expect(reportClaimsUiWork('1440 샷 → 했다')).toBe(true);
+    expect(reportClaimsUiWork('UI 코드 변경 120줄')).toBe(true);
+  });
+});
+
+describe('reportClaimsUiWork — game 탭은 보고서 문장이 아니라 MSG UI 경로 diff 로만 화면 일을 센다', () => {
+  const cases = [
+    '결과: game: Neon Apex 발매 준비 묶음 완성 — 상점 문구 EN·KO 1벌, 스크린샷 3장(1280x720), 자체 점검 11개 항목 전부 통과.\n스크린샷: /home/max/jobs/20261126-game/out/store-pack/ (게임 화면, 빌드 sha cdc079f9)',
+    '- `python3 out/check_itch.py` → 12개 PASS: 외부 리소스 요청 0, viewport meta 있음, 스크린샷 3장 1280x720.\n오너가 화면에서 이름이 다르면 맞춰 넣으면 된다.',
+    '- 패키지는 구버전 빌드 기준으로 통과다. 지금 패키지를 그대로 올리면 폰 점검·스크린샷도 구버전 기준이다.',
+  ];
+  it('사례 3건(20261126-game, 20261126-game-2, 20261128-game-neon-apex-itch-v2-6)은 화면 일이 아니다', () => {
+    for (const c of cases) expect(reportClaimsUiWork(c, 'game')).toBe(false);
+  });
+  it('다른 탭은 같은 문장이 그대로 화면 일이고, game 이어도 src/ui 를 바꾼 diff 는 화면 일로 남는다', () => {
+    for (const c of cases.slice(0, 2)) expect(reportClaimsUiWork(c, 'ops')).toBe(true);
+    const uiDiff = ' src/ui/tabs/GameTab.tsx | 12 ++++--\n 1 file changed, 8 insertions(+), 4 deletions(-)';
+    const gameDiff = ' out/store-pack/cover.png | Bin 0 -> 9000 bytes\n 1 file changed';
+    for (const c of cases) expect(touchesUiWork('game', gameDiff, c)).toBe(false);
+    expect(touchesUiWork('game', uiDiff, '- 화면: 상세 패널 줄바꿈 수정')).toBe(true);
+    expect(touchesUiWork('ops', gameDiff, cases[0]!)).toBe(true);
+    expect(touchesUiWork(null, uiDiff, cases[0]!)).toBe(false);
+  });
+});
+
+describe('touchesUiWork — 12/02~12/04 game 사례 3건 (Neon Apex 조회수 수집·집계, MSG 화면 안 만짐)', () => {
+  const cases = [
+    '화면 변경 없음 — 바꾼 파일: out/daily/ 아래 위 5개와 schedule 2개뿐(화면 코드 render_table.py 는 game-2 커밋 6a0d20d 그대로). 샷·디자인 린트는 해당 없음\n스크린샷: 없음',
+    '스크린샷: 없음 — 화면을 바꾸지 않았다(러너·타이머 파일뿐). 허브 경고 neon-apex-phone-check(빌드 후 소스 수정)는 범위 밖이라 보고만 한다.',
+    '스크린샷: 없음 — UI 변경 없음. 디자인 린트·화면 검증·디자이너 점검은 적용하지 않는다.\n요구 대조: UI 빌드·샷·디자인 린트·화면 검증 → 안 했다 — 이번 작업은 보고서 형식 수정으로 UI 조건 비적용.',
+  ];
+  it('20261202-game-neon-apex-1, 20261203-game-neon-apex-1, 20261204-1-2-game-neon-apex 는 화면 일이 아니라 샷 캡이 없다', () => {
+    for (const c of cases) {
+      expect(touchesUiWork('game', null, c)).toBe(false);
+      const f = { status: 'done', statusLine: 'DONE', shots: [], uiTab: touchesUiWork('game', null, c) ? 'game' : null } as unknown as VerifyFacts;
+      expect(floorOf(f)).toBeNull();
     }
   });
 });

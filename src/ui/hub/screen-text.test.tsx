@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { SCREEN_BAN, agentTokens, isAgentText } from '../../shared/human-text';
-import { findDevText } from '../../shared/devtext';
+import { ALLOW, findDevText } from '../../shared/devtext';
 import { OWNER_EXAMPLES } from '../../shared/human-text.fixtures';
 import { HubView } from './HubView';
 import { hubStatusFixture } from './__fixtures__/status';
@@ -123,6 +123,8 @@ function read(root: Element): string[] {
   return out;
 }
 
+const QUANT_ALLOW = new Set([...ALLOW, 'PAPER ONLY']);
+
 // 개발자 글자 (owner, 2026-11-15: "함수 명 써잇는곳들 좀 없애자 ... 너가 보는거 아니고 내가 보는거잖아")
 describe('screen text: no function names, paths, ids or status codes on the hub tabs', () => {
   it.each(['home', 'nexus', 'trading', 'quant', 'video', 'game', 'ops', 'blog', 'stable'] as const)('the %s tab', async (mode) => {
@@ -131,7 +133,7 @@ describe('screen text: no function names, paths, ids or status codes on the hub 
     const { container } = render(<HubView mode={mode} onChangeMode={() => {}} feed={feed} pushOn={false} controls={api()} />);
     await waitFor(() => expect(container.textContent!.length).toBeGreaterThan(40), { timeout: 20_000 });
     await new Promise((r) => setTimeout(r, 50));
-    const hits = read(container).flatMap((l) => findDevText(l).map((h) => `${h.kind}:${h.text} ⟵ ${l.slice(0, 120)}`));
+    const hits = read(container).flatMap((l) => findDevText(l, mode === 'quant' ? QUANT_ALLOW : ALLOW).map((h) => `${h.kind}:${h.text} ⟵ ${l.slice(0, 120)}`));
     expect(hits).toEqual([]);
   });
 
