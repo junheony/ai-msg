@@ -110,6 +110,10 @@ describe('InfraStrip', () => {
     expect(cards.indexOf('ib-card-linux')).toBeLessThan(cards.indexOf('ib-card-macmini')); // then the healthy one
     expect(mine.querySelector('.ib-list')).toBeNull();
     expect(screen.getByTestId('infra-board').textContent!.indexOf('내 인프라')).toBeLessThan(screen.getByTestId('infra-board').textContent!.indexOf('AWS'));
+    // 3 own machines, only linux (확인) and macbook (꺼짐) need a look — the healthy macmini must not inflate the count
+    expect(screen.getByTestId('ib-sec-own').querySelector('.ib-ss')!.textContent).toContain('3대');
+    expect(screen.getByTestId('ib-sec-own').querySelector('.ib-ss')!.textContent).toContain('확인할 곳 2곳');
+    expect(screen.getByTestId('ib-sec-own').querySelector('.ib-ss')!.textContent).not.toContain('확인할 곳 3곳');
   });
   it('AWS rows are grouped 감시 / 수집; a bare "/" reads 시스템', () => {
     const aws = buildInfraView({ ...own, doc: { generated_at: iso(1), devices: [dev('han', '빗썸 한 서버 (감시)'), dev('obcollector', '오더북 수집 AWS')], tailnet: { as_of: iso(1), ok: true, error: null, devices: [] } } }, none, NOW);

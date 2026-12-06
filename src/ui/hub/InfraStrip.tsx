@@ -225,9 +225,9 @@ function Section({ id, title, devices, groups, now }: { id: 'own' | 'aws'; title
   const unread = devices.filter((d) => lamp(d) === 'none');
   const cards = id === 'own' ? [...attention, ...healthy] : attention;
   const rows = id === 'own' ? [] : healthy;
-  const worst: Tone = cards.some((d) => lamp(d) === 'bad') ? 'bad' : cards.length ? 'warn' : unread.length ? 'none' : 'ok';
+  const worst: Tone = attention.some((d) => lamp(d) === 'bad') ? 'bad' : attention.length ? 'warn' : unread.length ? 'none' : 'ok';
   const sub = groups.map((g) => ({ g, ds: rows.filter((d) => d.group === g) })).filter((x) => x.ds.length);
-  const say = [`${devices.length}대`, cards.length ? `확인할 곳 ${cards.length}곳` : unread.length ? '' : '모두 정상', unread.length ? `확인 불가 ${unread.length}곳` : ''].filter(Boolean).join(' · ');
+  const say = [`${devices.length}대`, attention.length ? `확인할 곳 ${attention.length}곳` : unread.length ? '' : '모두 정상', unread.length ? `확인 불가 ${unread.length}곳` : ''].filter(Boolean).join(' · ');
   return (
     <section className="ib-sec" data-testid={`ib-sec-${id}`} data-sev={worst} aria-label={title}>
       <header className="ib-sh"><h3 className="ib-sht">{title}</h3><p className="ib-ss num"><i className="ib-dot" aria-hidden="true" />{say}</p></header>
