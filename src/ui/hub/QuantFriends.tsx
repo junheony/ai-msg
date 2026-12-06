@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { quantText } from './quantText';
 import type { HubFriendCards } from '../../shared/hub-types';
 
 /**
@@ -7,7 +8,7 @@ import type { HubFriendCards } from '../../shared/hub-types';
  * 서버 검사(check)가 어긋남을 알리면 합계 옆에 그 사실을 적는다(조용히 숨기지 않는다). 없는 자료는 「자료 없음」 — 0 으로 보이지 않는다.
  */
 const BOT_COLORS = ['--hud-bot-quant', '--hud-bot-nexus', '--hud-bot-game', '--hud-bot-ops', '--hud-bot-yapping'].map((t) => `var(${t})`);
-const NONE = '자료 없음';
+const NONE = '확인 불가';
 
 /** 원 끝자리까지, 참 마이너스(U+2212): +2,696,729원 · −366,744원 · 0원. 표의 합계 줄과 같은 꼴. */
 export const wonExact = (n: number): string => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n).toLocaleString('ko-KR')}원`;
@@ -48,14 +49,14 @@ function useNarrow(): boolean {
 
 /** 제목: 「친구 봇 5개」 + 7일 합계. 합계는 카드에 보이는 7일 값을 더한 것과 같다. */
 export function friendsHead(b: HubFriendCards): { title: string; total: string | null } {
-  return { title: `친구 봇 ${b.rows.length}개`, total: b.total === null ? null : wonExact(b.total) };
+  return { title: `디떱봇 ${b.rows.length}개`, total: b.total === null ? null : wonExact(b.total) };
 }
 
 /** 7일 순익이 큰 봇부터 (값 없는 봇은 맨 뒤). 390 은 위 2개만 보이고 나머지는 「전체 n개 보기」로 펼친다. */
 export function byWeek(rows: HubFriendCards['rows']): HubFriendCards['rows'] {
   return [...rows].sort((a, b) => (b.n7 ?? -Infinity) - (a.n7 ?? -Infinity));
 }
-const SHOW_390 = 2;
+
 
 /**
  * 최근 7일 날짜별 순익: 하루 = 막대 하나. 가운데 0 기준선(1px) 위로 이익(초록), 아래로 손해(빨강).
@@ -88,7 +89,6 @@ function Days({ daily, still }: { daily: { d: string; net: number | null }[]; st
 
 export function FriendCards({ b, note }: { b: HubFriendCards; note?: string }) {
   const head = friendsHead(b);
-  const [all, setAll] = useState(false);
   const [openRows, setOpenRows] = useState<ReadonlySet<string>>(new Set());
   const [info, setInfo] = useState(false);
   const narrow = useNarrow();
@@ -97,10 +97,12 @@ export function FriendCards({ b, note }: { b: HubFriendCards; note?: string }) {
   const todayK = b.todayAt ? `오늘 ${b.todayAt}까지` : '오늘';
   const bad = [!b.check.ok ? b.check : null, b.checks && !b.checks.today.ok ? b.checks.today : null, b.checks && !b.checks.n30.ok ? b.checks.n30 : null].find(Boolean);
   const out = leftOut(note);
+  const freshness = note?.split(' · ').filter((part) => /^관측 |^이전 자료|^현재 상태/.test(part)).join(' · ');
   const toggle = (k: string) => setOpenRows((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   return (
-    <section className={`sec open-static qf${all ? ' all' : ''}`} aria-labelledby="qf-h" data-testid="quant-friends">
+    <section className="sec open-static qf" aria-labelledby="qf-h" data-testid="quant-friends">
       <h2 className="qf-h" id="qf-h">{head.title}</h2>
+      {freshness && <p className="qf-freshness" data-testid="qf-freshness">{quantText(freshness)}</p>}
       {/* 주인공은 7일(카드와 같은 기간). 오늘은 아직 끝나지 않은 부분 합계라 작게 */}
       <dl className="qf-sum" data-testid="qf-sum">
         <div className="main"><dt>7일{b.range && <span className="num"> {b.range}</span>}</dt><dd className={`num ${tone(t.n7)}`} data-testid="qf-total">{head.total ?? NONE}</dd></div>
@@ -152,11 +154,6 @@ export function FriendCards({ b, note }: { b: HubFriendCards; note?: string }) {
           );
         })}
       </ul>
-      {rows.length > SHOW_390 && (
-        <button type="button" className="qf-all" aria-expanded={all} onClick={() => setAll((v) => !v)} data-testid="qf-all">
-          {all ? `위 ${SHOW_390}개만 보기 ‹` : `전체 ${rows.length}개 보기 ›`}
-        </button>
-      )}
       {/* 기간은 제목 아래 요약에 이미 있다. 긴 설명은 ⓘ 안으로 — 본문은 한 줄 */}
       {note && (
         <div className="qf-note-box">
@@ -165,7 +162,7 @@ export function FriendCards({ b, note }: { b: HubFriendCards; note?: string }) {
           </p>
           {info && (
             <div className="qf-notetip" id="qf-notetip" role="note" data-testid="qf-notetip">
-              <p>굴리는 돈은 원화에 코인(산 값 기준)을 더한 돈이에요. OTC로 맡긴 코인은 빼고 셉니다.</p>
+              <p>굴리는 돈은 원화에 코인(산 값 기준)을 더한 돈이에요. 장외거래로 맡긴 코인은 빼고 셉니다.</p>
               <p>이 카드의 순익은 실계좌에서 관측한 값이고, 우리 모의 거래 순익과는 더하지 않아요.</p>
               {out && <p>자료가 없어 뺀 계정: {out}</p>}
             </div>

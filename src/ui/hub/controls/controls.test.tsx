@@ -560,15 +560,16 @@ describe('mode pages', () => {
     expect(document.body.textContent).toContain('읽기 전용 · 제어 없음');
   });
 
-  it('QUANT shows its requests read-only and offers nothing to run', async () => {
+  it('QUANT has no approval or execution controls', async () => {
     const s = state();
     s.approvals.pending.push(appr({ id: 'q1', mode: 'quant', title: 'Rebalance', locked: 'mode quant', lockedLabel: LOCK }));
     const { api } = fakeApi(s);
     view(api, 'quant');
-    const slip = await screen.findByTestId('approval-q1');
-    expect(within(slip).queryByRole('button')).toBeNull();
+    await screen.findByTestId('quant-accounts');
+    expect(screen.queryByTestId('approval-q1')).toBeNull();
     expect(screen.queryByRole('button', { name: '직접 입력' })).toBeNull();
-    expect(screen.getByTestId('ctl-locked-quant')).toBeTruthy();
+    expect(screen.queryByTestId('ctl-acts-quant')).toBeNull();
+    expect(screen.getByTestId('hub-mode-quant').textContent).toContain('읽기 전용 · 제어 없음');
   });
 
   it('a normal mode page has 직접 입력 in its head and its own requests', async () => {
@@ -851,13 +852,15 @@ describe('탭 맨 위 다음 할 일', () => {
     expect(document.body.textContent).not.toContain('method not allowed');
   });
 
-  it('QUANT: no 실행 button, only the chat line', async () => {
+  it('QUANT: next tasks are folded read-only text', async () => {
     const { api } = fakeApi();
     api.tab = vi.fn(async (m: string) => tabView(m, true));
     api.tabAct = vi.fn();
     view(api, 'quant');
     const box = await screen.findByTestId('tab-next');
-    await waitFor(() => expect(box.textContent).toContain('QUANT 채팅에서 승인'));
+    await waitFor(() => expect(box.textContent).toContain('원인 찾아 고치기'));
+    expect(screen.getByTestId('quant-next-fold').hasAttribute('open')).toBe(false);
+    expect(api.tabAct).not.toHaveBeenCalled();
     expect(within(box).queryByRole('button', { name: '실행' })).toBeNull();
   });
 
@@ -872,56 +875,24 @@ describe('탭 맨 위 다음 할 일', () => {
     timeline: ['2026-11-14T19:59:16Z', '2026-11-13T19:29:03Z', '2026-11-12T21:09:31Z', '2026-11-11T19:08:33Z', '2026-11-10T19:28:19Z'].map((at) => ({ at, kind: 'launched' as const, text: '목표 점검 시작', runId: null })),
   });
 
-  it('QUANT 개편: the owner decision is the one pinned card (strong 방향 정하기), the others fold, 승인함 sits right under it, the loop record groups repeats and folds', async () => {
-    const s = state();
-    s.modes.quant!.locked = false;
-    s.approvals.pending = [appr({ id: 'q-old', mode: 'quant', title: 'IOC fill clocks', createdAt: new Date(Date.now() - 4 * 86_400_000).toISOString() })];
+  it('QUANT stays read-only even when controls say unlocked; tasks translate internal codes and logs occur once', async () => {
+    const s = state(); s.modes.quant!.locked = false;
     const { api } = fakeApi(s);
-    api.tab = vi.fn(async () => quantView());
-    api.tabAct = vi.fn(async () => ({ say: 'ok' }));
-    await loadTab(api, 'quant'); // the tab view is cached per mode for 5 s; the test above left a locked one
-    view(api, 'quant');
-    const pin = await screen.findByTestId('owner-decision');
-    expect(pin.textContent).toContain('정하실 일');
-    expect(pin.textContent).toContain('G1 불통과 후 다음 방향 정해 주세요');
-    // 주 버튼 이름은 「방향 정하기」(오너 11-15) — 이름만, 누르면 예전처럼 확인 창을 거쳐 시작
-    expect(within(pin).getByRole('button', { name: '방향 정하기' }).className).toContain('primary');
-    expect(within(pin).queryByRole('button', { name: '실행' })).toBeNull();
-    expect(within(pin).getByRole('button', { name: '보류' }).className).toContain('ghost');
-    expect(screen.getByTestId('tab-next').textContent).not.toContain('지금 상태'); // the header pill already says it
-    const more = screen.getByTestId('next-more') as HTMLDetailsElement;
-    expect(more.open).toBe(false);
-    expect(more.querySelector('summary')!.textContent).toContain('그 다음 2건');
-    expect(more.querySelector('summary')!.textContent).not.toContain('다음 할 일');
-    expect(pin.className).not.toContain('hud-frame'); // 모서리 꺾쇠 없음 (재검수 P1-2)
-    expect(pin.querySelector('.qn-trow .qn-info')).not.toBeNull(); // ⓘ 는 제목 줄 안 (P1-1)
-    expect([...more.querySelectorAll('[data-rec]')].map((e) => e.getAttribute('data-rec'))).toEqual(['r1', 'r2']);
-    // 주 버튼은 고정 카드 하나뿐: 접힌 줄의 실행은 고스트, 다른 걸로 · 보류는 링크
-    expect(more.querySelectorAll('.cb-btn.primary, .cb-btn.solid')).toHaveLength(0);
-    expect([...more.querySelectorAll('[data-rec="r1"] .cb-btn')].map((b) => b.className)).toEqual(['cb-btn ghost', 'cb-btn link', 'cb-btn link']);
-    expect(document.querySelectorAll('.hub-page .cb-btn.primary, [data-testid="next-pinned"] .cb-btn.primary, [data-testid="owner-decision"] .cb-btn.primary')).toHaveLength(1);
-    expect(document.querySelectorAll('[data-rec="r3"]')).toHaveLength(1); // pinned once, never again in the fold
-    // 승인함 right under the decision, before 다음 할 일; an old-only inbox lists the request itself, not an empty fold
-    const inbox = screen.getByTestId('approval-inbox');
-    expect(pin.compareDocumentPosition(inbox) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(inbox.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(inbox).queryByTestId('approval-old-fold')).toBeNull();
-    expect(within(inbox).getByTestId('approval-old-list').textContent).toContain('24시간 넘게 기다린 요청 1건');
-    const oldList = within(inbox).getByTestId('approval-old-list');
-    expect(oldList.querySelector('.ctl-old-cap')!.closest('.ctl-slips')).toBeNull(); // 안내 줄이 카드 격자 칸을 차지하지 않음
-    expect([...oldList.querySelector('.ctl-slips')!.children].every((c) => c.classList.contains('ctl-slip'))).toBe(true);
+    api.tab = vi.fn(async () => quantView()); api.tabAct = vi.fn();
+    await loadTab(api, 'quant'); view(api, 'quant');
+    const box = await screen.findByTestId('tab-next');
+    await waitFor(() => expect(box.textContent).toContain('전략 검증'));
+    expect(box.textContent).not.toMatch(/G1|IOC/);
+    expect(within(box).queryByRole('button')).toBeNull();
+    expect(screen.queryByTestId('approval-inbox')).toBeNull();
+    expect(screen.queryByTestId('owner-decision')).toBeNull();
+    expect(screen.getByTestId('quant-next-fold').hasAttribute('open')).toBe(false);
     const log = screen.getByTestId('tab-timeline') as HTMLDetailsElement;
-    expect(log.tagName).toBe('DETAILS');
     expect(log.open).toBe(false);
-    expect(log.querySelector('summary')!.textContent).toContain('7일 5건 · 결과 0건');
     expect(log.querySelectorAll('.tn-tl-row')).toHaveLength(1);
-    expect(log.querySelector('.tn-tl-row')!.textContent).toContain('목표 점검 시작 · 5회 (11/11~11/15)');
-    // 1440 맨 아래 띠: 같은 실제 기록의 최신 줄(최대 4) — 묶인 한 줄이면 한 줄
-    const tick = screen.getByTestId('loop-ticker');
-    expect(tick.querySelectorAll('li')).toHaveLength(1);
-    expect(tick.textContent).toContain('루프 최근 1건');
-    expect(tick.textContent).toContain('목표 점검 시작 · 5회');
-    expect(log.compareDocumentPosition(tick) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(log.querySelector('.tn-tl-row')!.textContent).toContain('목표 점검 시작 · 5회');
+    expect(screen.queryByTestId('loop-ticker')).toBeNull();
+    expect(api.tabAct).not.toHaveBeenCalled();
   });
   it('QUANT 루프 띠: 기록이 0건이면 그리지 않는다 (지어낸 줄 없음)', async () => {
     const s = state();

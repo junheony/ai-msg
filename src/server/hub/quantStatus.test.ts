@@ -41,7 +41,7 @@ function feed(over: Record<string, unknown> = {}): Record<string, unknown> {
   };
 }
 
-const cardsOf = (secs: HubSection[]): HubCardItem[] => { const c = secs[0]!; if (c.kind !== 'cards') throw new Error(`not cards: ${c.kind}`); return c.items; };
+const cardsOf = (secs: HubSection[]): HubCardItem[] => { const c = secs.find(s => s.title === '계정 손익 상세') ?? secs[0]!; if (c.kind !== 'cards') throw new Error(`not cards: ${c.kind}`); return c.items; };
 const row = (c: HubCardItem, label: string): string | undefined => c.rows?.find((r) => r.label === label)?.value;
 
 function deps(files: Record<string, string>, reads: string[] = []): HubDeps {
@@ -59,11 +59,11 @@ describe('quantStatusSections (Quant 피드 → QUANT 탭 맨 위)', () => {
     expect(r.missing).toBeNull();
     expect(r.stale).toBe(false);
     expect(r.ageMin).toBe(3);
-    expect(r.sections.map((s) => s.title)).toEqual(['엔진 3개 — 지금 상태', '확인할 일 0건', '연구 · 작업 잡 2개 (IOC 1 · 진행 중 1)', '재고 — 코인 2개', '작업 기록 — 최신순 1건']);
+    expect(r.sections.map((s) => s.title)).toEqual(['우리 계정 3개', 'AWS 수집 상태', '계정 손익 상세', '확인할 일 0건', '연구 작업 2개 · 진행 중 1', '재고 — 코인 2개', '작업 기록 — 최신순 1건']);
     expect(r.sections.find((s) => s.title.startsWith('작업 기록'))!.open).toBe(false);
-    expect(cardsOf(r.sections).map((c) => c.title)).toEqual(['Han · 빗썸', '천억 · 빗썸', 'OKX · OKX']);
+    expect(cardsOf(r.sections).map((c) => c.title)).toEqual(['한 · 빗썸', '천억 · 빗썸', 'OKX · OKX']);
     const two = feed(); delete (two.engines as Record<string, unknown>).cheon;
-    expect(cardsOf(quantStatusSections(two, GEN).sections).map((c) => c.title)).toEqual(['Han · 빗썸', 'OKX · OKX']); // 없는 엔진을 지어내지 않는다
+    expect(cardsOf(quantStatusSections(two, GEN).sections).map((c) => c.title)).toEqual(['한 · 빗썸', '천억 · —', 'OKX · OKX']); // 빠진 엔진은 확인 불가로 유지
   });
 
   it('매매와 재고평가는 따로, 분리 전 금액이 있으면 그 줄도 (원 · 정수)', () => {
@@ -92,7 +92,7 @@ describe('quantStatusSections (Quant 피드 → QUANT 탭 맨 위)', () => {
     expect(row(han!, '누적 · 재고평가 제외')).toBe('+48,283원 (+)');
     expect(49200.8 - 32233 - 917.8 - 238).toBeCloseTo(15812, 6); // 항등
     // 오늘 수수료 없음 → 0 이 아니라 확인 불가, 매매는 '수수료 후'로 명시, 제외 부호 줄 없음
-    expect(row(han!, '오늘 · 수수료')).toBe('—'); // money() 의 값 없음 표기(기존 규칙)
+    expect(row(han!, '오늘 · 수수료')).toBe('확인 불가'); // money() 의 값 없음 표기(기존 규칙)
     expect(row(han!, '오늘 · 매매(수수료 후)')).toBe('−243원');
     expect(row(han!, '오늘 · 매매(수수료 전)')).toBeUndefined();
     expect(row(han!, '오늘 · 재고평가 제외')).toBeUndefined();
@@ -128,25 +128,25 @@ describe('quantStatusSections (Quant 피드 → QUANT 탭 맨 위)', () => {
     const r = quantStatusSections(feed(), GEN + 31 * 60_000);
     expect(r.stale).toBe(true);
     expect(r.missing).toBeNull();
-    expect(r.headline).toMatch(/^Quant 상태 31분 전 · 30분 넘게 갱신 안 됨 · /);
+    expect(r.headline).toMatch(/^계정 상태 31분 전 · 30분 넘게 갱신 안 됨 · /);
     expect(r.sections[0]!.note).toContain('31분 전 · 30분 넘게 갱신 안 됨');
     expect(row(cardsOf(r.sections)[0]!, '오늘 손익')).toBe('−2,877원');
   });
 
   it('헤드라인의 확인할 일 수 = 목록 줄 수 (stop → bad, warn → warn)', () => {
     const r = quantStatusSections(feed({ issues: [{ engine: 'Han', level: 'stop', text: '일 한도 80%' }, { engine: 'OKX', level: 'warn', text: '지표 늦음' }] }), GEN);
-    const list = r.sections[1]!;
+    const list = r.sections.find(s => s.kind === 'list')!;
     if (list.kind !== 'list') throw new Error(list.kind);
     expect(r.issues).toBe(2);
     expect(list.title).toBe(`확인할 일 ${list.items.length}건`);
     expect(r.headline).toMatch(new RegExp(`확인할 일 ${list.items.length}건$`));
     expect(list.items.map((i) => i.level)).toEqual(['bad', 'warn']);
-    const none = quantStatusSections(feed(), GEN).sections[1]!;
+    const none = quantStatusSections(feed(), GEN).sections.find(s => s.kind === 'list')!;
     expect(none).toMatchObject({ title: '확인할 일 0건', items: [{ text: '확인할 일 없음', level: 'ok' }] });
   });
 
   it('헤드라인: 나이 · 엔진별 상태와 오늘 손익(엔진 통화) · 확인할 일', () => {
-    expect(quantStatusSections(feed(), GEN + 2 * 60_000).headline).toBe('Quant 상태 2분 전 · Han 살아 있음 오늘 −2,877원 · 천억 살아 있음 오늘 −343원 · OKX 멈춤 오늘 −$10.47 · 확인할 일 0건');
+    expect(quantStatusSections(feed(), GEN + 2 * 60_000).headline).toBe('계정 상태 2분 전 · 한 살아 있음 오늘 −2,877원 · 천억 살아 있음 오늘 −343원 · OKX 멈춤 오늘 −$10.47 · 확인할 일 0건');
   });
 
   it('Han mode 가 실주문이면 real', () => {
@@ -157,28 +157,93 @@ describe('quantStatusSections (Quant 피드 → QUANT 탭 맨 위)', () => {
 
   it('잡 표: 진행 중이 먼저, 작업 기록은 무엇을 · 어디까지', () => {
     const secs = quantStatusSections(feed(), GEN).sections;
-    const jobs = secs.find((s) => s.title.startsWith('연구 · 작업 잡'))!;
+    const jobs = secs.find((s) => s.title.startsWith('연구 작업'))!;
     const log = secs.find((s) => s.title.startsWith('작업 기록'))!;
     if (jobs.kind !== 'table' || log.kind !== 'table') throw new Error('table');
-    expect(jobs.rows.map((r) => r[0])).toEqual(['IOC', '연구']);
+    expect(jobs.rows.map((r) => r[0])).toEqual(['즉시 체결 시험', '연구']);
     expect(log.columns).toEqual(['시각', '엔진', '무엇을', '어디까지', '출처']);
-    expect(log.rows[0]).toEqual(['11-20 01:49', 'Han', '스프레드 조정', '3틱 적용', 'loop']);
+    expect(log.rows[0]).toEqual(['11-20 01:49', '한', '스프레드 조정', '3틱 적용', '자동 점검']);
   });
 
   it('형식이 다르면 숫자 없이 「자료 없음」', () => {
     const r = quantStatusSections(feed({ schema_version: 2 }), GEN);
-    expect(r.missing).toContain('schema_version 2');
-    expect(r.sections).toEqual([expect.objectContaining({ kind: 'text', title: '엔진 상태', body: expect.stringContaining('자료 없음') })]);
-    expect(r.headline).toMatch(/^Quant 상태 자료 없음 — /);
+    expect(r.missing).toContain('지원하지 않는 자료 형식');
+    expect(r.sections[0]).toMatchObject({ kind: 'cards', title: '우리 계정 3개' });
+    expect(cardsOf(r.sections)).toHaveLength(3);
+    expect(cardsOf(r.sections).every(c => row(c, '오늘 손익') === '확인 불가')).toBe(true);
+    expect(r.headline).toMatch(/^계정 상태 확인 불가 · /);
+  });
+});
+
+describe('owner live summary', () => {
+  it('shows exactly three account tiles and preserves missing, zero and separate trial PnL', () => {
+    const f = feed();
+    const engines = f.engines as Record<string, Record<string, unknown>>;
+    engines.han!.ioc_test = { today_flow: 123.4 };
+    engines.cheon!.today = { pnl: 0 };
+    delete engines.okx;
+    const result = quantStatusSections(f, GEN);
+    const summary = result.sections[0]!;
+    if (summary.kind !== 'cards') throw new Error('cards');
+    expect(summary.title).toBe(`우리 계정 ${summary.items.length}개`);
+    expect(summary.items.map(c => c.title)).toEqual(['한', '천억', 'OKX']);
+    expect(summary.items.map(c => row(c, '오늘 손익'))).toEqual(['−2,877원', '0원', '확인 불가']);
+    expect(row(summary.items[0]!, '오늘 시험 손익')).toBe('+123원');
+    expect(row(summary.items[0]!, '누적 손익 · 시험 제외')).toBe('−151,234원');
+    expect(summary.items[0]!.sub).toContain('실계좌 · 읽기 전용');
+    expect(summary.items[2]!.sub).toContain('거래 방식 확인 불가 · PAPER ONLY');
+    expect(summary.items[2]!.badge).toBe('확인 불가');
+    expect(row(summary.items[2]!, '보유 재고')).toBe('확인 불가');
+    expect(row(cardsOf(result.sections)[2]!, '재고')).toBe('확인 불가');
+    expect(result.sections.slice(2).every(s => s.open === false)).toBe(true);
+  });
+
+  it('does not present old engine observations as current running state or dry-run as real money', () => {
+    const f = feed();
+    const engines = f.engines as Record<string, Record<string, unknown>>;
+    engines.han!.kpi_age_s = 1900;
+    engines.han!.dryrun = true;
+    engines.cheon!.updated_at = new Date(GEN - 31 * 60_000).toISOString();
+    const summary = quantStatusSections(f, GEN).sections[0]!;
+    if (summary.kind !== 'cards') throw new Error('cards');
+    expect(summary.items[0]!.badge).toBe('이전 상태 · 돌아가는 중');
+    expect(summary.items[1]!.badge).toBe('이전 상태 · 돌아가는 중');
+    expect(summary.items[0]!.badgeTone).toBe('warn');
+    expect(summary.items[0]!.sub).toContain('PAPER ONLY');
+    expect(quantStatusSections(f, GEN).real).toBe(false);
+  });
+
+  it('does not claim healthy operation when the current engine collection failed', () => {
+    const f = feed();
+    (f.engines as Record<string, Record<string, unknown>>).han!.ok = false;
+    const summary = quantStatusSections(f, GEN).sections[0]!;
+    if (summary.kind !== 'cards') throw new Error('cards');
+    expect(summary.items[0]!.badge).toBe('상태 확인 불가');
+    expect(summary.items[0]!.badgeTone).toBe('warn');
+    expect(summary.items[0]!.sub).toContain('수집 실패');
+  });
+
+  it('AWS tiles use the worst AWS stream and exclude healthy local mirrors and process-only records', () => {
+    const result = quantStatusSections(feed(), GEN, { generated_at: new Date(GEN).toISOString(), rows: [
+      { venue: 'bithumb', host: 'ob-collector-1', stream: 'book', status: 'ok', last_update: new Date(GEN).toISOString() },
+      { venue: 'bithumb', host: 'ob-collector-1', stream: 'trade', status: 'dead' },
+      { venue: 'bithumb', host: 'local', stream: 'book', status: 'ok' },
+      { venue: 'upbit', host: 'local', stream: 'book', status: 'ok' },
+      { venue: 'okx', host: 'ob-collector-1', stream: 'process', status: 'ok' },
+    ] });
+    const aws = result.sections[1]!;
+    if (aws.kind !== 'cards') throw new Error('cards');
+    expect(aws.items.map(c => c.badge)).toEqual(['멈춤', '확인 불가', '확인 불가', '확인 불가']);
+    expect(aws.items.every(c => row(c, '오늘 빠진 시간') === '확인 불가')).toBe(true);
   });
 });
 
 describe('readQuantStatus', () => {
   it('파일이 없으면 「자료 없음」, 깨진 JSON 도 「자료 없음」 (던지지 않음)', async () => {
-    expect((await readQuantStatus(deps({}), GEN)).headline).toBe('Quant 상태 자료 없음 — 피드 파일이 없거나 읽지 못했습니다');
+    expect((await readQuantStatus(deps({}), GEN)).headline).toBe('계정 상태 확인 불가 · 상태 자료를 읽지 못했습니다');
     const broken = await readQuantStatus(deps({ [QUANT_STATUS_FILE]: '{"schema_version": 1, "engines": ' }), GEN);
-    expect(broken.missing).toBe('피드 파일이 없거나 읽지 못했습니다');
-    expect(broken.sections[0]).toMatchObject({ kind: 'text', body: expect.stringContaining('자료 없음') });
+    expect(broken.missing).toBe('상태 자료를 읽지 못했습니다');
+    expect(broken.sections[0]).toMatchObject({ kind: 'cards', note: expect.stringContaining('확인 불가') });
   });
 
   it('요청마다 파일을 새로 읽는다 (캐시 없음): 바뀐 내용이 바로 보인다', async () => {
@@ -211,7 +276,7 @@ describe('readQuantStatus', () => {
       }),
     };
     const r = await readQuantStatus(deps(files), GEN);
-    expect(r.sections[0]!.title).toBe('엔진 3개 — 지금 상태');
+    expect(r.sections[0]!.title).toBe('우리 계정 3개');
     const collect = r.sections.find((s) => s.title.startsWith('수집 상태'));
     expect(collect).toBeTruthy();
     expect(collect!.kind).toBe('table');
@@ -223,12 +288,12 @@ describe('readQuantStatus', () => {
     expect(r.issues).toBe(1);
     const list = r.sections.find((s) => s.kind === 'list' && s.title.startsWith('확인할 일'));
     if (!list || list.kind !== 'list') throw new Error('no issue list');
-    expect(list.items[0]!.text).toContain('수집 · TEST/stale-sim');
+    expect(list.items[0]!.text).toContain('수집');
   });
 
   it('collectors.json 이 없으면 수집 상태 섹션을 만들지 않는다', async () => {
     const r = await readQuantStatus(deps({ [QUANT_STATUS_FILE]: JSON.stringify(feed()) }), GEN);
-    expect(r.sections.map((s) => s.title)[0]).toBe('엔진 3개 — 지금 상태');
+    expect(r.sections.map((s) => s.title)[0]).toBe('우리 계정 3개');
     expect(r.sections.some((s) => s.title.startsWith('수집 상태'))).toBe(false);
   });
 
@@ -263,15 +328,16 @@ describe('readQuantStatus', () => {
       },
     });
     const r = quantStatusSections(f, GEN);
-    expect(r.sections[0]!.title).toBe('디떱봇 퀀트 현황');
-    expect(r.sections[0]!.kind).toBe('table');
-    expect(r.sections[0]!.open).toBe(true);
-    if (r.sections[0]!.kind !== 'table') throw new Error('table');
-    expect(r.sections[0]!.rows[0]).toEqual(['최신 · 갭 5bp 이상일 때 주문', '61.4% (무작위 8.1%)', '갭이 5bp 이상일 때 주문이 나온 비율. 같은 상황에서 무작위로 쏘면 나오는 비율과 비교.']);
-    expect(r.sections[0]!.rows.some((row) => row[0] === '맞힌 비율 50% 목표' && row[1] === '아직 못 닫음')).toBe(true);
-    expect(r.sections[0]!.rows.some((row) => row[0] === '종이 신호 (주문 없음)' && String(row[1]).includes('실행 중'))).toBe(true);
+    const dwf = r.sections.find(s => s.title === '디떱봇 퀀트 현황');
+    expect(dwf!.title).toBe('디떱봇 퀀트 현황');
+    expect(dwf!.kind).toBe('table');
+    expect(dwf!.open).toBe(false);
+    if (dwf!.kind !== 'table') throw new Error('table');
+    expect(dwf!.rows[0]).toEqual(['최신 · 갭 5bp 이상일 때 주문', '61.4% (무작위 8.1%)', '갭이 5bp 이상일 때 주문이 나온 비율. 같은 상황에서 무작위로 쏘면 나오는 비율과 비교.']);
+    expect(dwf!.rows.some((row) => row[0] === '맞힌 비율 50% 목표' && row[1] === '아직 못 닫음')).toBe(true);
+    expect(dwf!.rows.some((row) => row[0] === '종이 신호 (주문 없음)' && String(row[1]).includes('실행 중'))).toBe(true);
     expect(r.sections.map((s) => s.title).at(-1)).toBe('작업 기록 — 최신순 1건');
-    const cards = r.sections.find((s) => s.kind === 'cards');
+    const cards = r.sections.find((s) => s.title === '계정 손익 상세');
     if (!cards || cards.kind !== 'cards') throw new Error('no cards');
     const han = cards.items[0]!;
     expect(row(han, '누적 손익 (메이커만, 11-14 17:52부터)')).toBe('+28,456원');
@@ -279,7 +345,7 @@ describe('readQuantStatus', () => {
     expect(row(han, '오늘 시험 손익')).toBe('−196원 · 12/4 01:12–11:53 · 32건');
     expect(row(han, '지금 튜닝')).toContain('오늘 11:03 시작');
     expect(han.note ?? '').not.toMatch(/IOC|out_live|split_v2|coid/i);
-    const dwfRows = r.sections[0]!.kind === 'table' ? r.sections[0]!.rows : [];
+    const dwfRows = dwf!.kind === 'table' ? dwf!.rows : [];
     expect(dwfRows.some((row) => row[0] === '한 메이커만 손익' && row[1] === '+28,456원')).toBe(true);
     expect(dwfRows.some((row) => row[0] === '지난 시험 손익' && row[1] === '+11,195원' && String(row[2]).includes('시험 중 왕복 −1,968원') && String(row[2]).includes('나중에 판 재고 +13,164원'))).toBe(true);
     expect(dwfRows.some((row) => row[0] === '오늘 시험 손익' && row[1] === '−196원' && String(row[2]).includes('12/4 01:12–11:53') && String(row[2]).includes('32건'))).toBe(true);

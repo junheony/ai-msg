@@ -361,6 +361,7 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   const links = [{ label: '열기', href: '/hub/p/quant/', embed: true }];
   const now = deps.now();
   const t0 = now;
+  const feedP = readQuantStatus(deps, now);
   const researchP = Promise.all([readG1(deps, now), Promise.all(IOC_JOBS.map((j) => readIocJob(deps, j))), readHs(deps), readStopEvidence(deps)]);
   const [{ data, source, stale: snapshotStale, at: snapshotAt }, fr, accountMetadata] = await Promise.all([snapshotOf(deps), friendsOf(deps).catch(() => ({ value: null, at: null, stale: true, error: '오류' })), accountMetadataOf(deps).catch(() => [])]);
   const [g1, iocJobs, hs, stopEv] = await researchP;
@@ -368,7 +369,8 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   const agentSrc = agentSource(agentCards, now, Math.max(0, deps.now() - t0));
   const friendsSrc: HubSource = { name: 'friends_snapshot.json', ok: fr.value !== null && !fr.stale, ms: Math.max(0, deps.now() - t0), ...(fr.error ? { error: fr.error } : fr.value === null ? { error: '파일 없음' } : {}) };
   const snap = isObj(data) ? data : null;
-  if (!snap && !fr.value && !g1.latestDay && !g1.heartbeatAt) return { ...downMode('quant', 'QUANT', source, links), sources: [source, friendsSrc] };
+  const feed = await feedP;
+  if (!snap && !fr.value && !g1.latestDay && !g1.heartbeatAt && feed.missing) return { ...downMode('quant', 'QUANT', source, links), sources: [source, friendsSrc] };
   const tabs = snap ? parseSnapshot(snap) : [];
   const friends = fr.value;
   const today = fmtDate(new Date(now).toISOString());
@@ -648,13 +650,35 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   // One fact: where G1 stands against its 7-day clock. mid, IOC and friends each have their own tile right below.
   // 정하실 일은 빗썸 실거래 시작 하나뿐. 지난 실험(G1·HS_N4)의 확인 항목은 보관으로 내려갔다.
   const board = boardSection({ cards: agentCards, g1: outcome ? { ...outcome, at: g1.verdict?.at ?? null } : null, now });
-  const [volmax, feed] = await Promise.all([readVolmax(deps, now), readQuantStatus(deps, now)]);
+  const volmax = await readVolmax(deps, now);
   const decision = volmax.decision;
   const kpis: HubKpi[] = [];
   // Quant 피드(엔진 3개 · 확인할 일 · 작업 기록 · 잡 · 재고) → 친구 봇 → 모의·이벤트(접힘) → 기록(접힘). 오너 결정 · 다음 할 일은 화면 쪽(TabNext)이 둔다.
   // 옛 Han 카드(dashboard_v2 의 han 블록, 11/18 이후 멈춤)와 IOC 고정 문구는 피드의 엔진 카드 · 잡 표가 대신한다.
   // 판정 · 아카이브 · 에이전트 진행 기록은 맨 아래 「지난 자료」 하나로 접는다 (화면에서는 루프 기록 다음).
-  const sections: HubSection[] = [...feed.sections, friendsTable, ...volmax.top];
+  // The owner snapshot is already read via the allowlisted GET; no additional upstream is needed.
+  const ownerSections = tabs.find(t => t.tab === 'now')?.sections ?? [];
+  const ownerFriends = ownerSections.find(s => s.id === 'friends' && s.kind === 'friends');
+  const snapshotFriends = ownerFriends?.rows.length ? friendTable(ownerFriends.rows.slice(0, 60).map((r): FriendRow => ({
+    label: scrub(r.label, 80) || '이름 확인 불가', exchange: scrub(r.exchange, 30) || '확인 불가',
+    y: num(r.y), n7: num(r.n7), today: ownerFriends.asof && fmtDate(ownerFriends.asof) === today ? num(r.today) : null, n30: num(r.n30), n30Days: num(r.n30Days) ?? 0,
+    capital: num(r.capital), syms: '', seen: ownerFriends.asof ? fmtKst(ownerFriends.asof) : '확인 불가',
+    days: Array.isArray(r.days) ? r.days.map(num) : [],
+    dates: Array.isArray(r.dates) ? r.dates.map(d => /^\d{2}-\d{2}$/.test(String(d)) ? `0000-${d}` : scrub(d, 10)) : [],
+    symbols: Array.isArray(r.symbols) ? r.symbols.map(x => scrub(x, 20)) : [],
+  })), `실계좌 관측 · 우리 계정과 합산하지 않음 · ${ownerFriends.asof ? `관측 ${fmtKst(ownerFriends.asof)}${now - Date.parse(ownerFriends.asof) > 2 * HOUR_MS ? ' · 이전 자료' : ''}` : '관측 시각 확인 불가'}`, '', ownerFriends.asof && fmtDate(ownerFriends.asof) === today ? fmtClock(ownerFriends.asof) : '') : null;
+  const ownerAws = ownerSections.find(s => s.id === 'aws');
+  const feedSections = feed.sections.map(s => {
+    if (s.title !== 'AWS 수집 상태' || s.note !== '수집 자료 확인 불가' || !ownerAws?.rows.length) return s;
+    const old = !ownerAws.asof || now - Date.parse(ownerAws.asof) > 30 * 60_000;
+    return sec.cards('AWS 수집 상태', ownerAws.rows.slice(0, 4).map((r): HubCardItem => ({
+      title: scrub(r.exchange, 30) || '확인 불가',
+      badge: old ? '이전 자료' : ['정상', '멈춤', '지연', '점검 중'].includes(String(r.state)) ? String(r.state) : '확인 불가',
+      badgeTone: old ? 'warn' : r.status === 'ok' ? 'ok' : r.status === 'bad' ? 'bad' : 'warn',
+      rows: [{ label: '마지막 수신', value: scrub(r.last, 40) || '확인 불가' }, { label: '오늘 빠진 시간', value: scrub(r.gap, 40) || '확인 불가' }],
+    })), { cols: 3, open: true, note: ownerAws.asof ? `점검 ${fmtKst(ownerAws.asof)}${old ? ' · 갱신 확인 필요' : ''}` : '점검 시각 확인 불가' });
+  });
+  const sections: HubSection[] = [...feedSections, !fr.value?.accts.length && snapshotFriends ? snapshotFriends : friendsTable, ...volmax.top];
   const older: HubSection[] = [...volmax.rest.map((x) => ({ ...x, open: false })), ...logSections(agentCards, now).map((x) => ({ ...x, open: false }))];
   const past: HubSection[] = [{ ...board, open: false }];
   // The final result sits first, right under the headline: chip + why + what next. Trading stays in the QUANT chat.

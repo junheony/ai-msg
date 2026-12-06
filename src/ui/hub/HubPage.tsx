@@ -1,9 +1,10 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import './hud.css';
-import { FOCUS_MODES, QuantLoopLog, QuantLoopTicker, QuantNext, TabTop } from './controls/TabNext';
+import { FOCUS_MODES, QuantLoopLog, QuantNext, TabTop } from './controls/TabNext';
 import { FriendCards } from './QuantFriends';
 import type { TabFocusFacts } from './controls/TabFocus';
-import { QuantHero } from './QuantHero';
+import { QuantStatusCards } from './QuantHero';
+import { quantSection, quantText } from './quantText';
 import type { HubAlert, HubKpi, HubMode, HubModeId, HubSection, HubState, NexusHome as NexusHomeT, NexusPanel } from '../../shared/hub-types';
 import type { LabState } from '../../shared/lab-types';
 import { ExternalIcon, HubIcon, ReloadIcon } from './HubIcons';
@@ -332,7 +333,8 @@ export function ownFacts(mode: HubMode): TabFocusFacts {
   };
 }
 
-export function SectionView({ s, name, static: isStatic = false, lead = false, extra }: { s: HubSection; name: string; static?: boolean; /** live card under the QUANT lead: no second conclusion / 현재 전략. */ lead?: boolean; /** 펼친 본문 맨 위에 더 넣을 것 (QUANT 「지난 자료」 안의 리포트 카드). */ extra?: ReactNode }) {
+export function SectionView({ s: source, name, static: isStatic = false, lead = false, extra }: { s: HubSection; name: string; static?: boolean; /** live card under the QUANT lead: no second conclusion / 현재 전략. */ lead?: boolean; /** 펼친 본문 맨 위에 더 넣을 것 (QUANT 「지난 자료」 안의 리포트 카드). */ extra?: ReactNode }) {
+  const s = name === 'QUANT' ? quantSection(source) : source;
   const [toggled, setToggled] = useState(!!s.open);
   const open = isStatic || toggled;
   const count = sectionCount(s);
@@ -436,7 +438,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
   const trading = modeKey === 'trading';
   // Hub controls: none at all in the Trading room; QUANT shows its requests read-only and nothing else.
   const ctl = useCtl()?.feed.state ?? null;
-  const acts = !trading && ctl;
+  const acts = !trading && modeKey !== 'quant' && ctl;
   // The Trading room's inner view: 요약 (its own boards) or one 연구소 page, named in the hash (`#lab=chart`).
   const hash = useHash();
   // 390: the room's tab row scrolls sideways — keep the open tab in view (sideways only; the page itself does not move).
@@ -527,18 +529,11 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
     </details>
   );
   const quantAlertsLate = mode?.id === 'quant';
-  // QUANT (owner 2026-11-14): headline + the real-account Han card lead the page, above 지금 상태 · 승인함, so the numbers fit the first 1440×900 screen.
-  const isLiveSec = (x: { kind: string }) => quantAlertsLate && x.kind === 'live';
-  // The headline is the Han card's conclusion and the second line its 현재 전략, so the card under it does not repeat either.
-  const liveSec = sections.find((x): x is Extract<HubSection, { kind: 'live' }> => x.kind === 'live');
-  // 개편 (owner 2026-11-15): 실계좌 머리(결론 · 오늘/누적 손익 큰 숫자) → 정하실 일 한 장 → 승인함 → 다음 할 일(접힘) → 친구 봇 → 모의·이벤트 → 루프 기록.
-  const quantLead = quantAlertsLate && mode && (liveSec
-    ? <QuantHero s={liveSec} at={generatedAt} onRefresh={onRefresh} loading={loading} />
-    : <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} compact />);
-  // QUANT 머리에 갱신 시각 · 새로고침 버튼이 있으면 헤더의 같은 것(마지막 활동 · 새로고침)은 그리지 않는다 (같은 것을 두 번 보이지 않게).
-  const heroStamp = !!quantLead && !!liveSec && reportId === null;
-  // 루프 기록은 「지난 자료」(또는 에이전트 「진행 기록」) 바로 위, 없으면 맨 끝: 모의·이벤트 다음.
-  const quantLogAt = quantAlertsLate ? ((i) => (i < 0 ? sections.length : i))(sections.findIndex((x) => /^(진행 기록|지난 자료)/.test(x.title))) : -1;
+  // Owner order is independent of the source's friends → AWS → engines order.
+  const accountSection = sections.find((s): s is Extract<HubSection, { kind: 'cards' }> => s.kind === 'cards' && /^우리 계정/.test(s.title));
+  const friendSection = sections.find((s): s is Extract<HubSection, { kind: 'table' }> => s.kind === 'table' && !!s.bots);
+  const awsSection = sections.find((s): s is Extract<HubSection, { kind: 'cards' }> => s.kind === 'cards' && s.title === 'AWS 수집 상태');
+  const quantDetails = sections.filter((s) => s !== accountSection && s !== friendSection && s !== awsSection);
   const attention = (m: NonNullable<typeof mode>) => (
     <section className="sec open-static" aria-label="주의">
       <div className="sh"><span className="sec-title">주의</span><span className="cnt">{m.alerts.length}</span></div>
@@ -577,16 +572,26 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
       )}
       {tradingDetail}
     </>
+  ) : quantAlertsLate ? (
+    <>
+      <QuantStatusCards s={accountSection ?? { kind: 'cards', title: '우리 계정 3개', items: ['한', '천억', 'OKX'].map((title) => ({ title, badge: '확인 불가', sub: 'PAPER ONLY · 읽기 전용', rows: [{ label: '오늘 손익', value: '확인 불가' }] })) }} />
+      {friendSection?.bots ? <FriendCards b={friendSection.bots} note={friendSection.note} /> : <section className="qo-status" data-testid="quant-friends"><div className="qo-heading"><h2>디떱봇</h2><span>실계좌 관측 · 읽기 전용</span></div><p className="qo-caption">확인 불가</p></section>}
+      <QuantStatusCards s={awsSection ?? { kind: 'cards', title: 'AWS 수집 상태', items: ['빗썸', '업비트', '바이낸스', 'OKX'].map((title) => ({ title, badge: '확인 불가', rows: [{ label: '마지막 수신', value: '확인 불가' }] })) }} collection />
+      <details className="qo-details" data-testid="quant-next-fold"><summary>다음 할 일</summary><QuantNext mode={modeKey} readOnly /></details>
+      <details className="qo-details" data-testid="quant-detail-fold">
+        <summary>상세 기록{mode && mode.alerts.length > 0 && <span>확인할 일 {mode.alerts.length}건</span>}</summary>
+        {mode && mode.alerts.length > 0 && attention({ ...mode, alerts: mode.alerts.map((a) => ({ ...a, text: quantText(a.text), ...(a.hint ? { hint: quantText(a.hint) } : {}) })) })}
+        {mode && quantDetails.map((s, i) => <SectionView key={`${s.title}#${i}`} s={{ ...s, open: false }} name="QUANT" extra={/^지난 자료/.test(s.title) ? <QuantReportCards /> : undefined} />)}
+        {!quantDetails.some((s) => /^지난 자료/.test(s.title)) && <QuantReportCards />}
+        <QuantLoopLog mode={modeKey} />
+      </details>
+    </>
   ) : (
     <>
-      {mode && !quantAlertsLate && !focusTab && <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} />}
+      {mode && !focusTab && <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} />}
       {kpis.length > 0 && !focusTab && <div className="kpis" data-testid="hub-kpis">{kpis.map((k, i) => <Kpi key={i} k={k} />)}</div>}
-      {/* QUANT: the fee event and the friend bots lead; 주의 comes after them and only when there is something to flag */}
-      {mode && !quantAlertsLate && attention(mode)}
-      {mode && sections.map((s, i) => isLiveSec(s) ? null : <Fragment key={sectionKeys[i]}>{i === quantLogAt && <QuantLoopLog mode={modeKey} />}{quantAlertsLate && s.kind === 'table' && s.bots ? <FriendCards b={s.bots} note={s.note} /> : <SectionView s={focusTab ? { ...s, open: false } : s} name={mode.name} static={false} extra={quantAlertsLate && /^지난 자료/.test(s.title) ? <QuantReportCards /> : undefined} />}{quantAlertsLate && i === 1 && mode.alerts.length > 0 && attention(mode)}</Fragment>)}
-      {mode && quantLogAt === sections.length && <QuantLoopLog mode={modeKey} />}
-      {quantAlertsLate && !sections.some((x) => /^지난 자료/.test(x.title)) && <QuantReportCards />}
-      {quantAlertsLate && <QuantLoopTicker mode={modeKey} />}
+      {mode && attention(mode)}
+      {mode && sections.map((s, i) => <SectionView key={sectionKeys[i]} s={focusTab ? { ...s, open: false } : s} name={mode.name} static={false} />)}
       {mode && !mode.page && Object.keys(mode.metrics).length > 0 && <SectionView s={{ kind: 'kv', title: '지표', open: true, rows: Object.entries(mode.metrics).map(([k, v]) => [k, metricText(v)]) }} name={mode.name} static={false} />}
       {mode && !mode.page && mode.links.filter((l) => !l.embed).map((l) => <SectionView key={l.href} s={{ kind: 'raw', title: l.label, href: l.href }} name={mode.name} static={false} />)}
     </>
@@ -597,10 +602,10 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
         <span className="mode-ico"><HubIcon name={def.icon} size={18} /></span>
         <h1>{view === 'x' ? 'X' : view === 'telegram' ? 'Telegram' : mode?.name ?? def.label}</h1>
         {mode && <StatePill state={head ? head.state : mode.state} label={head ? undefined : mode.stateLabel} />}
-        {head ? <span className="hub-tag">Shorts 공장</span> : mode?.tag && !studio && !(trading && !/LIVE/.test(mode.tag)) && <span className={`hub-tag${mode.id === 'quant' && /LIVE/.test(mode.tag) ? ' live' : ''}`} title={ownerText(plain(mode.tag))}>{ownerText(plain(mode.tag))}</span>}
-        {!heroStamp && <span className={`meta${trading ? ' tr-when' : ''}`}>{head ? '갱신' : '마지막 활동'} {relTime(head ? head.lastActivity : mode?.lastActivity, now)}</span>}
+        {head ? <span className="hub-tag">Shorts 공장</span> : mode?.tag && !quantAlertsLate && !studio && !(trading && !/LIVE/.test(mode.tag)) && <span className={`hub-tag${mode.id === 'quant' && /LIVE/.test(mode.tag) ? ' live' : ''}`} title={ownerText(plain(mode.tag))}>{ownerText(plain(mode.tag))}</span>}
+        {<span className={`meta${trading ? ' tr-when' : ''}`}>{head ? '갱신' : '마지막 활동'} {relTime(head ? head.lastActivity : mode?.lastActivity, now)}</span>}
         {head && <SourceStatus sources={head.sources.map((x) => ({ name: x.name, ok: x.ok, detail: x.label }))} />}
-        {!head && !studio && !yapping && mode && mode.sources.length > 0 && <SourceStatus sources={mode.sources.map((x) => ({ name: trading ? tradingSourceName(x.name) : x.name, ok: x.ok, off: x.off, detail: x.off ? (x.error ?? '꺼짐') : x.ok ? (x.ms ? `${x.ms}ms` : '') : trading ? saidError(x.error) : (x.error ?? '오류') }))} note={mode.sourceNote} lead={trading ? `${mode.stateLabel ?? STATE_LABEL[mode.state]} · ${relTime(mode.lastActivity, now)}` : undefined} />}
+        {!head && !studio && !yapping && mode && mode.sources.length > 0 && <SourceStatus sources={mode.sources.map((x) => ({ name: trading ? tradingSourceName(x.name) : quantAlertsLate ? (/friends|8810|snapshot/.test(x.name) ? '디떱봇 관측 자료' : /status/.test(x.name) ? '계정 상태 자료' : quantText(x.name) || '관측 자료') : x.name, ok: x.ok, off: x.off, detail: quantAlertsLate ? (x.off ? '사용 안 함' : x.ok ? '읽음' : '확인 불가') : x.off ? (x.error ?? '꺼짐') : x.ok ? (x.ms ? `${x.ms}ms` : '') : trading ? saidError(x.error) : (x.error ?? '오류') }))} note={quantAlertsLate && mode.sourceNote ? quantText(mode.sourceNote) : mode.sourceNote} lead={trading ? `${mode.stateLabel ?? STATE_LABEL[mode.state]} · ${relTime(mode.lastActivity, now)}` : undefined} />}
         {nexus && mode?.nexus && <NexusHeadPills head={mode.nexus.head} ts={mode.nexus.ts} now={now} />}
         <span className="ph-end">
           {acts ? <ModeActions mode={modeKey} place="head" /> : <span className="pill">읽기 전용</span>}
@@ -613,7 +618,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
               {generatedAt && <time className="tr-stamp num" dateTime={generatedAt} data-testid="tr-stamp">{kstHm(generatedAt)}</time>}
               <button type="button" className="tr-refresh" onClick={onRefresh} disabled={loading} aria-label="지금 새로고침" title="지금 새로고침" data-testid="tr-refresh"><ReloadIcon /></button>
             </>
-            : !heroStamp && <button type="button" className="pill btn" onClick={onRefresh} disabled={loading} aria-label="지금 새로고침"><ReloadIcon /> <span className="pill-label">{loading ? '불러오는 중…' : '새로고침'}</span></button>}
+            : <button type="button" className="pill btn" onClick={onRefresh} disabled={loading} aria-label="지금 새로고침"><ReloadIcon /> <span className="pill-label">{loading ? '불러오는 중…' : '새로고침'}</span></button>}
         </span>
       </header>
       {trading && (
@@ -636,8 +641,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
       )}
       {reportId !== null && <QuantReportView id={reportId} />}
       {/* 리포트 카드는 「지난 자료」 접힘 안으로 (2026-11-16 라이브 판정: 390 첫 화면 주인공이 설명 카드가 되지 않게) — 결론 → 고리·손익 → 칩 → 퀘스트 */}
-      {reportId === null && quantLead}
-      {quantAlertsLate && reportId !== null ? null : quantAlertsLate ? <QuantNext mode={modeKey} between={acts && <ApprovalInbox mode={modeKey} now={now} />} /> : yapping && view ? null /* X·Telegram 은 결론 줄 아래에 그린다 (XtgTabs) */ : <TabTop focus={focus} />}
+      {!quantAlertsLate && (yapping && view ? null /* X·Telegram 은 결론 줄 아래에 그린다 (XtgTabs) */ : <TabTop focus={focus} />)}
       {labSeg !== null && <div className="tr-lab-view" data-testid="trading-lab-view" data-seg={labSeg}><LabEmbed chrome="inset" path={labPathOf(labSeg)} onPath={onLabPath} /></div>}
       {flowView && <FlowWatch api={flowApi} />}
       {pumpView && <CrimeDriver api={crimeApi} hash={hash} />}
@@ -653,7 +657,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
           <summary>상세 기록</summary>
           <div className="gs-detail-in">{ops}</div>
         </details>
-      ) : nexus ? <NexusApp mode={mode} now={now} /> : own && labSeg === null && !sub && ops}
+      ) : nexus ? <NexusApp mode={mode} now={now} /> : own && labSeg === null && !sub && reportId === null && ops}
       {mode && (
         <footer className="foot">
           {yapping && <span>소스 {mode.sources.filter((s) => s.ok).length}/{mode.sources.length}</span>}

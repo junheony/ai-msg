@@ -5,7 +5,7 @@ import { hanSection } from '../../server/hub/quantHan';
 import type { HubSection } from '../../shared/hub-types';
 import { groupTimeline, isOwnerDecision, isResult, splitRecs } from './controls/TabNext';
 import { sectionCount } from './HubPage';
-import { chipWon, floorSentence, heroVerdict, leftText, pnlTone, QuantHero, ringSentence, stampOf, strategyHead, wonText } from './QuantHero';
+import { chipWon, floorSentence, heroVerdict, leftText, pnlTone, QuantHero, QuantStatusCards, ringSentence, stampOf, strategyHead, wonText } from './QuantHero';
 import { FriendCards, dayTip, exchangeMark, friendsHead, initialOf, leftOut, monthLabel, wonExact, wonShort, wonTip } from './QuantFriends';
 import type { HubFriendCards } from '../../shared/hub-types';
 
@@ -134,7 +134,7 @@ describe('QUANT 다음 할 일 · 루프 기록 (순수 함수)', () => {
 
 describe('섹션 머리 숫자', () => {
   it('표의 합계 줄은 세지 않는다 (「친구 봇 5개」인데 6 으로 보이던 것)', () => {
-    const t: HubSection = { kind: 'table', title: '친구 봇 5개', columns: ['봇'], rows: [['a'], ['b'], ['c'], ['d'], ['e'], ['합계']], sum: [5] };
+    const t: HubSection = { kind: 'table', title: '디떱봇 5개', columns: ['봇'], rows: [['a'], ['b'], ['c'], ['d'], ['e'], ['합계']], sum: [5] };
     expect(sectionCount(t)).toBe('5');
     expect(sectionCount({ ...t, sum: undefined })).toBe('6');
   });
@@ -158,7 +158,7 @@ describe('QUANT 친구 봇 카드 (P1-Q1: 제목과 카드가 같은 기간)', (
   it('제목 합계 = 카드에 보이는 7일 값의 합, 제목에 「어제」 없음', () => {
     render(<FriendCards b={bots()} />);
     const title = document.querySelector('.qf-h')!.textContent!;
-    expect(title).toBe('친구 봇 5개');
+    expect(title).toBe('디떱봇 5개');
     expect(screen.getByTestId('qf-sum').textContent).toBe('7일 11-09~11-15+12,928,248원오늘 13:39까지+1,500원30일+25,856,496원');
     expect(screen.getByTestId('qf-sum').textContent).not.toContain('어제');
     const sumOf = (id: string) => screen.getAllByTestId(id).map((b) => Number(b.textContent!.replace(/[^\d]/g, ''))).reduce((a, v) => a + v, 0);
@@ -169,15 +169,11 @@ describe('QUANT 친구 봇 카드 (P1-Q1: 제목과 카드가 같은 기간)', (
     expect(screen.getAllByTestId('qf-bot')).toHaveLength(5);
     expect(screen.queryByTestId('qf-check')).toBeNull();
   });
-  it('7일 순익이 큰 봇부터, 「전체 5개 보기」로 접고 펼친다 (390 은 위 2개만 보임 — CSS)', () => {
+  it('7일 순익 순서로 다섯 봇 모두 표시하고 전체 보기 버튼은 두지 않는다', () => {
     render(<FriendCards b={bots()} />);
     expect(screen.getAllByTestId('qf-bot').map((li) => li.querySelector('.name')!.textContent)).toEqual(['빗썸 봇', '코인원 봇', '업비트 봇', '바이낸스 봇', '고팍스 봇']);
-    const btn = screen.getByTestId('qf-all');
-    expect(btn.textContent).toBe('전체 5개 보기 ›');
-    expect(btn.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(btn);
-    expect(btn.textContent).toBe('위 2개만 보기 ‹');
-    expect(screen.getByTestId('quant-friends').className).toContain(' all');
+    expect(screen.queryByTestId('qf-all')).toBeNull();
+    expect(screen.getByTestId('quant-friends').querySelectorAll('.qf-bot')).toHaveLength(5);
   });
   it('서버 검사가 어긋나면 숨기지 않고 한 줄로 알린다', () => {
     render(<FriendCards b={bots({ check: { ok: false, total: 12_928_248, rowSum: 12_928_247, diff: 1 } })} />);
@@ -185,11 +181,11 @@ describe('QUANT 친구 봇 카드 (P1-Q1: 제목과 카드가 같은 기간)', (
   });
   it('금액 꼴 · 제목 꼴', () => {
     expect([2_696_729, -366_744, 0].map(wonExact)).toEqual(['+2,696,729원', '\u2212366,744원', '0원']);
-    expect(friendsHead(bots({ total: null }))).toEqual({ title: '친구 봇 5개', total: null });
+    expect(friendsHead(bots({ total: null }))).toEqual({ title: '디떱봇 5개', total: null });
     expect([2_221_375, -46_850, 9_788, 125_000_000].map(wonShort)).toEqual(['+222만', '\u22125만', '+9,788원', '+1.25억']);
     expect([30, 12, 0, undefined].map(monthLabel)).toEqual(['30일', '30일 (12일치)', '30일', '30일']);
   });
-  it('주인 칩 · 많이 번 종목 · 굴리는 돈 · 날짜별 칸; 없는 자료는 「자료 없음」(0 으로 안 보임)', () => {
+  it('주인 칩 · 많이 번 종목 · 굴리는 돈 · 날짜별 칸; 없는 자료는 「확인 불가」(0 으로 안 보임)', () => {
     render(<FriendCards b={bots()} />);
     expect(screen.getAllByTestId('qf-tag').map((t) => t.textContent)).toEqual(['보섭이', 'bomb']); // 7일 큰 순
     const [first] = screen.getAllByTestId('qf-bot');
@@ -200,7 +196,7 @@ describe('QUANT 친구 봇 카드 (P1-Q1: 제목과 카드가 같은 기간)', (
     const days = first!.querySelectorAll('[data-testid="qf-days"] li');
     expect(days).toHaveLength(7);
     expect([...days].map((li) => li.className)).toEqual(['up', 'up', '', 'down', 'up', 'up', 'up']);
-    expect(days[2]!.querySelector('.sr')!.textContent).toBe('11-11 자료 없음');
+    expect(days[2]!.querySelector('.sr')!.textContent).toBe('11-11 확인 불가');
     expect(days[2]!.querySelector('.bar i')).toBeNull();
     expect(days[3]!.querySelector('.sr')!.textContent).toBe('11-12 \u2212\u20a95,000');
     // 이익 +10,000 · 손해 −5,000 → 기준선은 아래에서 1/3, 이익 막대는 위로 2/3, 손해 막대는 아래로 1/3 (퍼센트라 16px · 24px 어느 칸에서도 같은 그림)
@@ -209,10 +205,10 @@ describe('QUANT 친구 봇 카드 (P1-Q1: 제목과 카드가 같은 기간)', (
     expect((days[3]!.querySelector('.bar i') as HTMLElement).style.height).toMatch(/^33\.3/);
     expect(first!.querySelector('.qf-days-cap')!.textContent).toBe('11-0911-15');
     const last = screen.getAllByTestId('qf-bot').at(-1)!;
-    expect(last.querySelector('[data-testid="qf-cap"]')!.textContent).toBe('굴리는 돈 자료 없음');
-    expect(last.querySelector('.qf-syms')!.textContent).toContain('자료 없음');
+    expect(last.querySelector('[data-testid="qf-cap"]')!.textContent).toBe('굴리는 돈 확인 불가');
+    expect(last.querySelector('.qf-syms')!.textContent).toContain('확인 불가');
   });
-  it('막대 말풍선: 마우스를 올리거나 누르면 「11-12 −₩5,000」, 자료 없는 날은 「자료 없음」', () => {
+  it('막대 말풍선: 마우스를 올리거나 누르면 「11-12 −₩5,000」, 자료 없는 날은 「확인 불가」', () => {
     render(<FriendCards b={bots()} />);
     const days = screen.getAllByTestId('qf-bot')[0]!.querySelectorAll('[data-testid="qf-days"] li');
     expect(screen.queryByTestId('qf-tip')).toBeNull();
@@ -221,7 +217,7 @@ describe('QUANT 친구 봇 카드 (P1-Q1: 제목과 카드가 같은 기간)', (
     fireEvent.mouseLeave(days[3]!);
     expect(screen.queryByTestId('qf-tip')).toBeNull();
     fireEvent.click(days[2]!);
-    expect(screen.getByTestId('qf-tip').textContent).toBe('11-11 자료 없음');
+    expect(screen.getByTestId('qf-tip').textContent).toBe('11-11 확인 불가');
     fireEvent.click(days[0]!);
     expect(screen.getByTestId('qf-tip').textContent).toBe('11-09 +\u20a910,000');
     expect([312_000, -312_000, 0].map(wonTip)).toEqual(['+\u20a9312,000', '\u2212\u20a9312,000', '\u20a90']);
@@ -274,8 +270,26 @@ describe('QUANT 친구 봇 카드 (P1-Q1: 제목과 카드가 같은 기간)', (
       expect(first.className).not.toContain('open');
     });
   });
+  it('이전 관측 시각은 접지 않고 카드 위에 보인다', () => {
+    render(<FriendCards b={bots()} note="실계좌 관측 · 우리 계정과 합산하지 않음 · 관측 12-04 13:00 · 이전 자료" />);
+    expect(screen.getByTestId('qf-freshness').textContent).toBe('관측 12-04 13:00 · 이전 자료');
+    expect(screen.getByTestId('qf-freshness').closest('details')).toBeNull();
+  });
   it('30일 자료가 모자라면 「n일치」를 붙인다', () => {
     render(<FriendCards b={bots({ n30Days: 12 })} />);
     expect(screen.getByTestId('qf-sum').textContent).toContain('30일 (12일치)');
+  });
+});
+
+
+describe('owner account tiles', () => {
+  it('handles dollar signs and large loss values without removing their currency', () => {
+    expect(pnlTone('−$40.51')).toBe('down');
+    expect(pnlTone('+$100.00')).toBe('up');
+    expect(pnlTone('+$0.00')).toBe('');
+    render(<QuantStatusCards s={{ kind: 'cards', title: '우리 계정 3개', items: [{ title: 'OKX', badge: '마지막 관측 이후 상태를 확인하지 못했어요', sub: 'PAPER ONLY', rows: [{ label: '오늘 손익', value: '−$1,234,567,890.12' }, { label: '누적 손익', value: '확인 불가' }] }] }} />);
+    expect(document.querySelector('.qo-main dd')?.className).toContain('down');
+    expect(document.querySelector('.qo-main dd')?.textContent).toBe('−$1,234,567,890.12');
+    expect(screen.getByTestId('quant-accounts').textContent).toContain('PAPER ONLY');
   });
 });

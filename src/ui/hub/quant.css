@@ -289,7 +289,6 @@
   .hub-page[data-mode="quant"] > .ph > .mode-ico, .hub-page[data-mode="quant"] > .ph > h1 { display: none; }
   .qh { padding-top: 0; }
   .qh-goal { gap: 8px; }
-  .qf:not(.all) .qf-bot:nth-child(n + 3) { display: none; }
   /* 접힌 행 76px: 아바타 32 · 이름 14/600 · 태그 / 오른쪽에 7일 18/700 + 그 아래 막대 16px. 누르면 240ms 로 펼침. 문서(앱 본문) 스크롤 하나뿐 — 행 안에 스크롤 칸 없음 */
   .qf-bot { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto auto; column-gap: 12px; row-gap: 0; box-sizing: border-box; padding: 15px 12px; }
   .qf-bot .who { grid-column: 1; grid-row: 1 / 3; align-self: center; }
@@ -343,3 +342,68 @@
 .qh-top .qh-reload { margin-block: -10px; }
 
 @media (prefers-reduced-motion: reduce) { .qf-more, .qf-more-in { transition: none; } }
+
+/* Owner reading order: broad account columns, five small observed bots, compact collection strip. */
+.qo-status { min-width: 0; padding: 16px 18px; border: 1px solid var(--q-line-2); border-radius: 12px; background: var(--panel); }
+.qo-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
+.qo-heading h2 { margin: 0; font-size: 18px; font-weight: 700; color: var(--fg-strong); }
+.qo-heading > span, .qo-caption, .qo-account-mode { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.5; overflow-wrap: anywhere; }
+.qo-caption { margin-top: 5px; }
+.qo-status-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 16px; }
+.qo-account { min-width: 0; padding: 0 22px; border-left: 1px solid var(--q-line-2); }
+.qo-account:first-child { padding-left: 0; border-left: 0; }
+.qo-account:last-child { padding-right: 0; }
+.qo-account-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; }
+.qo-account h3 { margin: 0; font-size: 16px; color: var(--fg-strong); }
+.qo-state { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--fg); }
+.qo-state i { width: 6px; height: 6px; flex: none; background: var(--muted); border-radius: 50%; }
+.qo-state.ok i { background: var(--q-up); }
+.qo-state.warn i { background: var(--q-warn); }
+.qo-state.bad i { background: var(--q-down); }
+.qo-account-mode { margin-top: 4px; }
+.qo-main { margin: 16px 0 12px; }
+.qo-main dt { font-size: 13px; color: var(--muted); }
+.qo-main dd { margin: 3px 0 0; font-size: 30px; font-weight: 700; line-height: 1.25; letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; color: var(--fg-strong); }
+.qo-main dd.up { color: var(--q-up); }
+.qo-main dd.down { color: var(--q-down); }
+.qo-main dd.missing { font-size: 22px; }
+.qo-secondary { display: grid; gap: 6px; margin: 0; }
+.qo-secondary > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 8px; min-width: 0; }
+.qo-secondary dt { font-size: 12px; color: var(--muted); }
+.qo-secondary dd { margin: 0; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--fg); overflow-wrap: anywhere; }
+.qo-account-details { margin-top: 8px; font-size: 13px; color: var(--fg); }
+.qo-account-details > summary { cursor: pointer; min-height: 32px; padding: 6px 0; }
+.qo-account-details p { font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.qo-collection { background: transparent; }
+.qo-collection .qo-status-list { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.qo-collection .qo-main { margin: 10px 0 8px; }
+.qo-collection .qo-main dd { font-size: 18px; }
+.qo-details { min-width: 0; border-top: 1px solid var(--q-line-2); }
+.qo-details > summary { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 0; font-size: 14px; font-weight: 600; color: var(--fg); cursor: pointer; }
+.qo-details > summary::before { content: '›'; }
+.qo-details[open] > summary::before { transform: rotate(90deg); }
+.qo-details > summary span { font-size: 12px; font-weight: 400; color: var(--muted); }
+.qo-details > :not(summary) { margin-top: 12px; }
+.qo-readonly-list { margin: 0; padding-left: 22px; display: grid; gap: 12px; font-size: 14px; line-height: 1.5; color: var(--fg); }
+.qo-readonly-list p { margin: 4px 0 0; }
+.qo-status summary:focus-visible, .qo-details > summary:focus-visible { outline: 2px solid var(--q-accent); outline-offset: 2px; }
+@media (max-width: 900px) and (min-width: 641px) { .qo-account { padding-inline: 12px; } .qo-main dd { font-size: 24px; } .qf-list { gap: 6px; } .qf-bot { padding: 8px; } }
+@media (max-width: 640px) {
+  .qo-status { padding: 14px; }
+  .qo-status-list { grid-template-columns: minmax(0, 1fr); margin-top: 12px; }
+  .qo-account, .qo-account:first-child, .qo-account:last-child { padding: 12px 0; border-left: 0; border-top: 1px solid var(--q-line-2); }
+  .qo-account:first-child { padding-top: 0; border-top: 0; }
+  .qo-account:last-child { padding-bottom: 0; }
+  .qo-main { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 8px 0; }
+  .qo-main dd { min-width: 0; font-size: 24px; text-align: right; }
+  .qo-collection .qo-status-list { grid-template-columns: minmax(0, 1fr); }
+  .qo-collection .qo-main dd { font-size: 18px; }
+  .qf-bot { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
+  .qf-fold { max-width: 100%; height: auto; white-space: normal; overflow-wrap: anywhere; }
+  .qf-bot .nm1 { flex-wrap: wrap; }
+  .qf-tag { max-width: 100%; }
+}
+
+.qf-freshness { margin: 6px 0 0; font-size: 13px; color: var(--fg); line-height: 1.5; overflow-wrap: anywhere; }
+
+.qf-n dd, .qf-sum dd { max-width: 100%; overflow-wrap: anywhere; }

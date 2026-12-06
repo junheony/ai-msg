@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { quantSection } from './quantText';
 import { HubPage, NexusHeadPills, headlineOf, kpisOf, ownFacts } from './HubPage';
 import { TabTopProvider } from './controls/TabNext';
 import { HubOverview } from './HubOverview';
@@ -23,41 +24,36 @@ const page = (id: string, extra: Partial<Parameters<typeof HubPage>[0]> = {}) =>
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
 
 describe('HubPage template', () => {
-  it('QUANT: 결론은 compact, 정할 일이 있으면 deciding(주황), 없으면 아님; 주의는 앞 두 블록 뒤에 있고 없으면 숨김', () => {
+  it('QUANT: source order cannot move our three accounts below bots or AWS; secondary content starts folded', () => {
     const base = mode('ops');
-    const sections = [0, 1, 2].map((i) => ({ kind: 'text' as const, title: `블록${i}`, body: 'x', open: true }));
-    const q = (decision: string, alerts: typeof base.alerts) => ({ ...base, id: 'quant' as const, alerts, page: { headline: '결론 한 문장', decision, kpis: [], sections } });
-    const { unmount } = render(<HubPage modeKey={'quant' as never} mode={q('실거래 시작', [{ level: 'warn', text: '확인할 것' }])} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={STATUS.generated_at} {...quiet} />);
-    const lead = screen.getByTestId('hub-lead');
-    expect(lead.className).toContain('compact');
-    expect(lead.className).toContain('deciding');
-    const text = document.body.textContent ?? '';
-    expect(text.indexOf('블록1')).toBeLessThan(text.indexOf('확인할 것'));
-    expect(text.indexOf('확인할 것')).toBeLessThan(text.indexOf('블록2')); // after block 0 and 1, before the rest
-    unmount();
-    render(<HubPage modeKey={'quant' as never} mode={q('정하실 일 없음', [])} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={STATUS.generated_at} {...quiet} />);
-    expect(screen.getByTestId('hub-lead').className).not.toContain('deciding');
-    expect(document.querySelector('section[aria-label="주의"]')).toBeNull();
-  });
-  it('QUANT: Han 카드가 있으면 둘째 줄은 「현재 전략」(다음 결정 아님); 모의 묶음은 배지·접힘, 표 머리 아래 기준 한 줄', () => {
-    const base = mode('ops');
-    const live = { kind: 'live' as const, title: '실계좌 LIVE · Han', open: true, badge: '실계좌', real: true, engine: { tone: 'ok' as const, state: '정상', reason: '', uptime: '1시간' }, warning: null, conclusion: '실계좌 Han 오늘 +119원', nums: [], strategy: { text: '중간가 양쪽 지정가', basis: '' }, inventory: null };
-    const sim = { kind: 'group' as const, title: '빗썸 수수료 이벤트', badge: '모의 · 실돈 아님', sim: true, open: false, lead: '오늘 모의 +1원', sections: [{ kind: 'text' as const, title: '갈래별 요약', body: 'x', open: true }] };
-    const bots = { kind: 'table' as const, title: '친구 봇 현황', open: true, columns: ['봇', '거래소', '어제 순익'], rows: [['a', 'b', '+1']], subs: { 2: 'OTC·입금 제외, 계좌 전체' } };
-    render(<HubPage modeKey={'quant' as never} mode={{ ...base, id: 'quant' as const, alerts: [], page: { headline: '실계좌 Han 오늘 +119원', decision: '정하실 일 없음', kpis: [], sections: [live, sim, bots] as never } }} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={STATUS.generated_at} {...quiet} />);
-    const lead = screen.getByTestId('hub-lead');
-    expect(screen.getByTestId('live-strategy').textContent).toContain('전략중간가 양쪽 지정가');
-    // 갱신 시각 · 새로고침은 머리 첫 줄 오른쪽 끝에 한 번만 — 헤더의 「마지막 활동」 · 새로고침 알약은 그리지 않는다
+    const accounts = { kind: 'cards' as const, title: '우리 계정 3개', items: ['한', '천억', 'OKX'].map((title) => ({ title, sub: 'PAPER ONLY', rows: [{ label: '오늘 손익', value: title === '한' ? '+16,777원' : '확인 불가' }] })) };
+    const aws = { kind: 'cards' as const, title: 'AWS 수집 상태', items: [{ title: '빗썸', rows: [{ label: '수집 종목', value: '100개' }] }] };
+    const row = { label: '아주 긴 디떱봇 실계좌 관측 이름', exchange: '빗썸', n7: -1234567890, y: null, syms: '', seen: '', days: [] };
+    const bots = { kind: 'table' as const, title: '원본 친구봇', columns: [], rows: [], bots: { period: '7일', range: '', total: -1234567890, rows: [row], check: { ok: true, total: -1234567890, rowSum: -1234567890, diff: 0 } } };
+    const old = { kind: 'text' as const, title: 'G1-G2 판정 근거', body: 'C3 E2 R/P IOC', open: true };
+    render(<HubPage modeKey={'quant' as never} mode={{ ...base, id: 'quant', name: 'QUANT', alerts: [], page: { headline: 'G1-G2', decision: '실거래 시작', kpis: [{ label: '중복', value: '10' }], sections: [bots, old, aws, accounts] } }} now={T} error={null} loading={false} onRefresh={() => {}} generatedAt={STATUS.generated_at} {...quiet} />);
+    const a = screen.getByTestId('quant-accounts'), f = screen.getByTestId('quant-friends'), c = screen.getByTestId('quant-collection');
+    expect(a.compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(f.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(a.querySelectorAll('article')).toHaveLength(3);
+    expect(a.textContent).toContain('+16,777원');
+    expect(screen.getByTestId('quant-next-fold').hasAttribute('open')).toBe(false);
+    const detail = screen.getByTestId('quant-detail-fold');
+    expect(detail.hasAttribute('open')).toBe(false);
+    expect(document.body.textContent).not.toMatch(/G1|G2|C3|E2|R\/P|IOC/);
+    expect(screen.queryByTestId('hub-kpis')).toBeNull();
+    expect(screen.queryByTestId('hub-lead')).toBeNull();
     expect(screen.getAllByRole('button', { name: '지금 새로고침' })).toHaveLength(1);
-    expect(lead.contains(screen.getByRole('button', { name: '지금 새로고침' }))).toBe(true);
-    expect(document.querySelector('.ph')!.textContent).not.toContain('마지막 활동');
-    expect(lead.textContent).not.toContain('다음 결정');
-    expect(screen.getAllByTestId('live-strategy')).toHaveLength(1); // not repeated inside the card
-    expect(document.querySelectorAll('.lv-concl')).toHaveLength(0);
-    expect(screen.getByTestId('group-badge').textContent).toBe('모의 · 실돈 아님');
-    const g = document.querySelector('.sec-group.sim') as HTMLDetailsElement;
-    expect(g.hasAttribute('open')).toBe(false);
-    expect(document.querySelector('.th-sub')!.textContent).toBe('OTC·입금 제외, 계좌 전체');
+  });
+  it('QUANT: absent readings keep all three accounts with 확인 불가 and PAPER ONLY', () => {
+    page('quant', { mode: { ...mode('quant'), page: { headline: 'x', decision: 'x', kpis: [], sections: [] } } });
+    const accounts = screen.getByTestId('quant-accounts');
+    expect(accounts.querySelectorAll('article')).toHaveLength(3);
+    expect(accounts.textContent).toContain('한');
+    expect(accounts.textContent).toContain('천억');
+    expect(accounts.textContent).toContain('OKX');
+    expect(accounts.textContent).toContain('확인 불가');
+    expect(accounts.textContent).toContain('PAPER ONLY');
   });
   it('QUANT: 리포트 카드는 첫 화면이 아니라 「지난 자료」 접힘 안에 — 결론이 맨 위 (2026-11-16 디자이너 NO 7.2)', () => {
     const base = mode('ops');
@@ -69,7 +65,7 @@ describe('HubPage template', () => {
     const fold = card.closest('details')!;
     expect(fold.textContent).toContain('지난 자료');
     expect(fold.hasAttribute('open')).toBe(false);
-    expect(screen.getByTestId('hub-lead').compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId('quant-accounts').compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
   it('QUANT: 친구 봇 표에 카드 자료(bots)가 있으면 카드만 그린다 — 같은 봇을 표와 카드로 두 번 보이지 않게', () => {
     const base = mode('ops');
@@ -333,12 +329,12 @@ it('QUANT counts every account and renders null readings with a quiet reason alo
   const section = screen.getByTestId('hub-sec-cards');
   expect(section.querySelector('.cnt')?.textContent).toBe('2');
   expect(section.querySelectorAll('article')).toHaveLength(2);
-  const missing = screen.getByRole('article', { name: '업비트2' });
-  expect(missing.querySelector('dd.info')?.textContent).toBe('—');
+  const missing = section.querySelectorAll('article')[1]!;
+  expect(missing.querySelector('dd.info')?.textContent).toBe('확인 불가');
   expect(missing.querySelector('.hs-card-note')?.textContent).toContain('401 IP not registered');
   expect(missing.querySelector('.hs-badge')?.textContent).toBe('업비트');
-  expect(missing.querySelector('.hs-card-sub')?.textContent).toBe('데이터 없음');
-  expect(screen.getByTestId('hub-lead').textContent).toContain('계정 2');
+  expect(missing.querySelector('.hs-card-sub')?.textContent).toBe('확인 불가');
+  expect(screen.getByTestId('quant-accounts').textContent).toContain('우리 계정 3개');
   cleanup();
   render(<HubOverview status={{ ...STATUS, modes: STATUS.modes.map((m) => m.id === 'quant' ? value : m) }} error={null} loading={false} fetchedAt={T} now={T} pushOn onOpenMode={() => {}} onRefresh={() => {}} />);
   expect(screen.getByRole('button', { name: /^QUANT .*열기$/ }).textContent).toContain('QUANT');
@@ -374,4 +370,17 @@ it('names yapping sources in plain words and drops transport codes', () => {
   const shown = container.querySelector('.yp-sources')!.cloneNode(true) as Element;
   shown.querySelectorAll('.yp-raw').forEach((n) => n.remove());
   expect(shown.textContent).not.toMatch(/\/api\/|systemd|HTTP \d/);
+});
+
+
+it('QUANT wording changes display cells while keeping enum values and routes and removing run actions', () => {
+  const source = { kind: 'cards' as const, title: 'G0b V4 · HS_N4', items: [{ title: 'G1', badge: 'PAPER ONLY', state: 'warn' as const, rows: [{ label: 'R/P', value: 'C3 E2', status: 'ok' as const }], links: [{ label: 'G2', href: '/hub/p/quant/' }], run: { mode: 'quant', key: 'G1', title: 'run', brief: 'run' } }] };
+  const clean = quantSection(source) as typeof source;
+  expect(clean.items[0]!.state).toBe('warn');
+  expect(clean.items[0]!.rows[0]!.status).toBe('ok');
+  expect(clean.items[0]!.links![0]!.href).toBe('/hub/p/quant/');
+  expect(clean.items[0]!.badge).toBe('PAPER ONLY');
+  expect(clean.items[0]!.run).toBeUndefined();
+  expect(JSON.stringify(clean)).not.toMatch(/G0b|V4|HS_N4|G1|G2|C3|E2|R\/P/);
+  expect(source.items[0]!.run).toBeDefined();
 });

@@ -2,7 +2,7 @@
  * QUANT 탭 「지금 상태」 (owner 2026-11-20 01:39): the Quant bot's own feed `~/quant-status/status.json` (schema_version 1,
  * rewritten every 5 min by its collector) read fresh on every request — no cache, no restart. Han · 천억 · OKX each say
  * whether they are alive, today's / total PnL with 매매 and 재고평가 apart, fills, inventory, loss against the day limit;
- * then 「디떱봇 퀀트 현황」 from the feed `dwf` (top), engine cards, 확인할 일, jobs, inventory, 「수집 상태」 from `~/quant-status/collectors.json` (collapsed, near the bottom; absent file hides it), and the work log last and collapsed. Read-only.
+ * Compact owner account cards and AWS collection cards lead. Detailed accounting, research, inventory, quality and work logs are collapsed below. UI inserts friends between accounts and AWS. Read-only.
  * A missing or broken file reads 「자료 없음」; an old one keeps its numbers but says how old (the age is always on screen).
  * A value the feed does not have is 「확인 불가」 or '—', never 0.
  */
@@ -10,6 +10,7 @@ import path from 'node:path';
 import type { HubCardItem, HubSection } from '../../shared/hub-types';
 import { fmtInt, fmtKst, isObj, num, objs, scrub, sec, toIso, type HubDeps } from './shared';
 import { isRealMode } from './quantHan';
+import { ownerText } from '../../shared/devtext';
 
 export const QUANT_STATUS_FILE = 'quant-status/status.json';
 export const QUANT_COLLECTORS_FILE = 'quant-status/collectors.json';
@@ -60,7 +61,7 @@ function pnlColumns(win: string, w: Record<string, unknown>, cur: string): HubCa
 
 function money(v: unknown, cur: string, signed = true): string {
   const n = num(v);
-  if (n === null) return '—';
+  if (n === null) return NA;
   if (cur === 'USD') { const r = Math.round(n * 100) / 100; return `${signed ? sign(r) : r < 0 ? '−' : ''}$${Math.abs(r).toFixed(2)}`; }
   const r = Math.round(n);
   return `${signed ? sign(r) : r < 0 ? '−' : ''}${fmtInt(Math.abs(r))}원`;
@@ -142,7 +143,7 @@ function engineCard(x: Engine): HubCardItem {
   const invSum = inv.length && inv.every((i) => num(i.value) !== null) ? inv.reduce((a, i) => a + num(i.value)!, 0) : null;
   const invLim = num(e.inventory_total_limit);
   const invNote = text(e.inventory_note, 160) || (e.inventory_stale === true ? '마지막 스냅샷 · 이후 미확인' : '');
-  rows.push({ label: '재고', value: (inv.length ? `${inv.length}종 · ${invSum === null ? '평가액 일부 없음' : money(invSum, cur, false)}${invLim === null ? '' : ` / 한도 ${money(invLim, cur, false)}`}` : '없음') + (invNote ? ` · ${invNote}` : '') });
+  rows.push({ label: '재고', value: (inv.length ? `${inv.length}종 · ${invSum === null ? '평가액 일부 없음' : money(invSum, cur, false)}${invLim === null ? '' : ` / 한도 ${money(invLim, cur, false)}`}` : Array.isArray(e.inventory) ? '없음' : NA) + (invNote ? ` · ${invNote}` : '') });
   if (num(e.exposure) !== null) rows.push({ label: '노출', value: money(e.exposure, cur, false) });
   const cal = isObj(e.calibration) ? e.calibration : null;
   if (cal && text(cal.status, 20)) rows.push({ label: '체결 모델 교정', value: `${text(cal.status, 20)}${text(cal.text, 200) ? ` — ${text(cal.text, 200)}` : ''}`, status: 'warn' });
@@ -157,6 +158,65 @@ function engineCard(x: Engine): HubCardItem {
     sub: [err || detail, text(e.mode, 40), `지표 ${kpiAge === null ? '시각 모름' : `${fmtInt(Math.floor(kpiAge / 60))}분 전`}`].filter(Boolean).join(' · '),
     rows, ...(notes.length ? { note: notes.join(' · ') } : {}),
   };
+}
+
+/** Only owner-facing words; raw feed identifiers never become screen copy. */
+const ownerLine = (v: unknown): string => ownerText(text(v))
+  .replace(/\bHan\b/gi, '한').replace(/\bIOC\b/g, '즉시 체결 시험')
+  .replace(/\b(?:G\d+[a-z]?|C\d+|E\d+|F\d+|V\d+)\b/g, '검증 규칙')
+  .replace(/\bR\s*\/\s*P\b/g, '잡은 비율 / 맞힌 비율')
+  .replace(/\b(?:holdout|loop)\b/gi, (word) => word.toLowerCase() === 'loop' ? '자동 점검' : '추가 검증')
+  .replace(/\bPID\b/g, '실행 번호');
+const ENGINE_NAMES: Record<string, string> = { han: '한', cheon: '천억', okx: 'OKX' };
+
+function ownerEngineCard(x: Engine, stale: boolean, now?: number): HubCardItem {
+  const { e, cur } = x;
+  const updated = toIso(e.updated_at);
+  stale ||= (num(e.kpi_age_s) ?? 0) * 1000 > FEED_STALE_MS || !!(updated && now !== undefined && now - Date.parse(updated) > FEED_STALE_MS);
+  const today = isObj(e.today) ? e.today : {};
+  const total = isObj(e.total) ? e.total : {};
+  const ioc = isObj(e.ioc_test) ? e.ioc_test : {};
+  const inv = Array.isArray(e.inventory) ? objs(e.inventory) : null;
+  const invSum = inv?.length && inv.every(i => num(i.value) !== null) ? inv.reduce((n, i) => n + num(i.value)!, 0) : null;
+  const errors = num(e.errors_10m);
+  const state = e.ok === false ? '상태 확인 불가' : e.alive === true ? '돌아가는 중' : e.alive === false ? '멈춤' : NA;
+  const rows: HubCardItem['rows'] = [
+    { label: '오늘 손익', value: money(today.pnl, cur) },
+    { label: x.key === 'han' ? '누적 손익 · 시험 제외' : '누적 손익', value: money(total.pnl, cur) },
+    ...(x.key === 'han' && num(ioc.today_flow) !== null ? [{ label: '오늘 시험 손익', value: money(ioc.today_flow, cur) }] : []),
+    { label: '오늘 체결', value: num(today.fills) === null ? NA : `${fmtInt(num(today.fills)!)}건` },
+    { label: '보유 재고', value: e.inventory_stale === true ? '마지막 확인 이후 미확인' : inv === null ? NA : inv.length === 0 ? '없음' : invSum === null ? `${inv.length}종 · ${NA}` : money(invSum, cur, false) },
+    { label: '최근 10분 오류', value: errors === null ? NA : `${fmtInt(errors)}건` },
+  ];
+  const real = isRealMode(e.mode, e);
+  const modeLabel = real ? '실계좌 · 읽기 전용' : `${text(e.mode) ? '' : '거래 방식 확인 불가 · '}PAPER ONLY · 읽기 전용`;
+  return {
+    title: ENGINE_NAMES[x.key]!, badge: stale && e.alive != null ? `이전 상태 · ${state}` : state,
+    badgeTone: stale || e.ok === false ? 'warn' : stateTone(e.alive),
+    sub: `${modeLabel}${e.ok === false ? ' · 수집 실패' : stale ? ' · 자료 갱신 확인 필요' : ''}`,
+    rows: rows.map(r => ({ ...r, ...(/^[−-]/.test(r.value) ? { status: 'bad' as const } : /^\+/.test(r.value) ? { status: 'ok' as const } : {}) })),
+  };
+}
+
+/** Four exchanges, choosing AWS collectors only. Mirrors cannot certify AWS health. */
+export function awsCollectorCards(data: unknown, now: number): HubSection {
+  const source = isObj(data) ? data : {};
+  const gen = toIso(source.generated_at);
+  const stale = gen === null || now - Date.parse(gen) > FEED_STALE_MS;
+  const groups: [string, string[]][] = [['빗썸', ['bithumb']], ['업비트', ['upbit']], ['바이낸스', ['binance_usdm', 'binance_spot']], ['OKX', ['okx_spot', 'okx_swap', 'okx']]];
+  const rows = objs(source.rows);
+  const rank: Record<string, number> = { ok: 0, quiet: 1, unknown: 1, stale: 2, loop: 2, dead: 3 };
+  const items = groups.map(([title, venues]): HubCardItem => {
+    const candidates = rows.filter(r => venues.includes(String(r.venue)) && String(r.host ?? '').startsWith('ob-collector') && r.stream !== 'process');
+    const worst = candidates.length ? Math.max(...candidates.map(r => rank[String(r.status)] ?? 1)) : null;
+    const last = candidates.map(r => toIso(r.last_update)).filter((t): t is string => t !== null).sort().at(-1);
+    const state = worst === null ? NA : stale ? '이전 자료' : worst === 0 ? '정상' : worst === 1 ? '점검 중' : worst === 2 ? '지연' : '멈춤';
+    return { title, badge: state, badgeTone: worst === null || stale ? 'warn' : worst === 0 ? 'ok' : worst === 3 ? 'bad' : 'warn', rows: [
+      { label: '마지막 수신', value: last ? fmtKst(last) : NA },
+      { label: '오늘 빠진 시간', value: NA },
+    ] };
+  });
+  return sec.cards('AWS 수집 상태', items, { cols: 3, open: true, note: gen ? `점검 ${fmtKst(gen)} · ${ageText(minutesAgo(gen, now))}${stale ? ' · 갱신 확인 필요' : ''}` : '수집 자료 확인 불가' });
 }
 
 const LEVEL: Record<string, 'bad' | 'warn'> = { stop: 'bad', warn: 'warn' };
@@ -443,32 +503,31 @@ function dwfSection(data: Record<string, unknown>, asOf: string): HubSection | n
     if (at >= 0) rows.splice(at + 1, 0, todayRow);
     else rows.push(todayRow);
   }
-  const note = [text(dwf.one_liner, 400), asOf].filter(Boolean).join(' · ');
-  return sec.table('디떱봇 퀀트 현황', ['항목', '숫자', '설명'], rows, { open: true, wrap: [1, 2], fold: [0], note });
+  const note = [ownerLine(dwf.one_liner), asOf].filter(Boolean).join(' · ');
+  return sec.table('디떱봇 퀀트 현황', ['항목', '숫자', '설명'], rows.map(row => row.map(ownerLine)), { open: false, wrap: [1, 2], fold: [0], note });
 }
 
 /** Pure: the parsed feed → the sections. `now` decides the age only. */
 /** `dataQuality`: undefined = this caller does not ask for the 수집 품질 card; null = the file is not there (empty state); else its JSON. */
 export function quantStatusSections(data: unknown, now: number, collectors?: unknown, dataQuality?: unknown): QuantStatusRead {
   if (!isObj(data) || data.schema_version !== 1) {
-    const why = !isObj(data) ? '피드 파일이 없거나 읽지 못했습니다' : `모르는 형식(schema_version ${scrub(String(data.schema_version), 8)})`;
-    return { sections: [sec.text('엔진 상태', `자료 없음 — ${why}. 숫자를 보여 주지 않습니다.`, { open: true, note: 'Quant 수집기 5분 주기' })], headline: `Quant 상태 자료 없음 — ${why}`, ageMin: null, stale: true, missing: why, real: false, issues: 0 };
+    const why = !isObj(data) ? '상태 자료를 읽지 못했습니다' : '지원하지 않는 자료 형식입니다';
+    return { sections: [sec.cards('우리 계정 3개', ENGINES.map(key => ownerEngineCard({ key, name: ENGINE_NAMES[key]!, cur: key === 'okx' ? 'USD' : 'KRW', e: {} }, true)), { cols: 3, open: true, note: `확인 불가 · ${why}` }), awsCollectorCards(collectors, now)], headline: `계정 상태 확인 불가 · ${why}`, ageMin: null, stale: true, missing: why, real: false, issues: 0 };
   }
   const gen = toIso(data.generated_at);
   const ageMin = minutesAgo(gen, now);
   const stale = gen === null || now - Date.parse(gen) > FEED_STALE_MS;
   const age = `${ageText(ageMin)}${stale ? ' · 30분 넘게 갱신 안 됨' : ''}`;
   const eng = isObj(data.engines) ? data.engines : {};
-  const engines: Engine[] = ENGINES.flatMap((k) => { const e = eng[k]; return isObj(e) ? [{ key: k, name: text(e.name, 20) || k, cur: e.currency === 'USD' ? 'USD' : 'KRW', e }] : []; });
+  const engines: Engine[] = ENGINES.map((k) => { const e = isObj(eng[k]) ? eng[k] : {}; return { key: k, name: ENGINE_NAMES[k]!, cur: e.currency === 'USD' || k === 'okx' ? 'USD' : 'KRW', e }; });
   const asOf = `피드 ${gen ? fmtKst(gen) : '시각 모름'} · ${age}`;
-  const cards = engines.length
-    ? sec.cards(`엔진 ${engines.length}개 — 지금 상태`, engines.map(engineCard), { cols: 3, open: true, note: `${asOf} · 매매와 재고평가는 따로 · 입출금 제외` })
-    : sec.text('엔진 상태', `피드에 엔진 자료가 없습니다 · ${asOf}`, { open: true });
+  const cards = sec.cards('우리 계정 3개', engines.map(x => ownerEngineCard(x, stale, now)), { cols: 3, open: true, note: asOf });
+  const detailCards = sec.cards('계정 손익 상세', engines.map(engineCard), { cols: 3, open: false, note: '시험 주문 손익은 기본 거래 손익과 별도 · 입출금 제외' });
 
   const collectorObj = isObj(collectors) ? collectors : null;
   const issues = [...objs(data.issues), ...objs(collectorObj?.issues)];
   const issueSec = sec.list(`확인할 일 ${issues.length}건`, issues.length
-    ? issues.map((i) => ({ text: `${text(i.engine, 20) || '—'} · ${text(i.text, 300) || '내용 없음'}`, level: LEVEL[String(i.level)] ?? 'warn' }))
+    ? issues.map((i) => ({ text: `${ownerLine(i.engine) || '수집'} · ${ownerLine(i.text) || '내용 확인 불가'}`, level: LEVEL[String(i.level)] ?? 'warn' }))
     : [{ text: '확인할 일 없음', level: 'ok' as const }], { open: true, note: asOf });
 
   const invRows = engines.flatMap((x) => objs(x.e.inventory).map((i) => {
@@ -479,23 +538,24 @@ export function quantStatusSections(data: unknown, now: number, collectors?: unk
 
   const RANK: Record<string, number> = { '진행 중': 0, '멈춤(보고서 없음)': 1 };
   const jobs = objs(data.jobs).map((j) => ({ j, at: toIso(j.updated_at ?? j.report_at) })).sort((a, b) => (RANK[text(a.j.state)] ?? 2) - (RANK[text(b.j.state)] ?? 2) || (b.at ? Date.parse(b.at) : 0) - (a.at ? Date.parse(a.at) : 0)).slice(0, MAX_JOBS);
-  const iocN = jobs.filter(({ j }) => j.kind === 'IOC').length;
   const runN = jobs.filter(({ j }) => j.alive === true).length;
-  const jobRows = jobs.map(({ j, at }) => [text(j.kind, 10) || '—', text(j.title, 120) || text(j.id, 60) || '—', [text(j.state, 20), text(j.status, 20)].filter(Boolean).join(' · ') || '—', text(j.progress, 200) || text(j.summary, 200) || '—', at ? fmtKst(at) : '—']);
-  const jobSec = sec.table(`연구 · 작업 잡 ${jobs.length}개 (IOC ${iocN} · 진행 중 ${runN})`, ['종류', '작업', '상태', '어디까지', '갱신'], jobRows, { open: true, wrap: [1, 3], fold: [1, 2], note: asOf });
+  const jobRows = jobs.map(({ j, at }) => [ownerLine(j.kind) || NA, ownerLine(j.title) || '작업 이름 확인 불가', [text(j.state, 20), text(j.status, 20)].filter(Boolean).join(' · ') || '—', ownerLine(j.progress) || ownerLine(j.summary) || NA, at ? fmtKst(at) : '—']);
+  const jobSec = sec.table(`연구 작업 ${jobs.length}개 · 진행 중 ${runN}`, ['종류', '작업', '상태', '어디까지', '갱신'], jobRows, { open: true, wrap: [1, 3], fold: [1, 2], note: asOf });
 
   const wl = isObj(data.work_log) ? data.work_log : {};
-  const log = objs(wl.recent).slice(0, MAX_LOG).map((w) => { const at = toIso(w.ts); return [at ? fmtKst(at) : '—', text(w.engine, 20) || '—', text(w.what, 200) || '—', text(w.progress, 200) || '—', text(w.source, 20) || '—']; });
+  const log = objs(wl.recent).slice(0, MAX_LOG).map((w) => { const at = toIso(w.ts); return [at ? fmtKst(at) : '—', ownerLine(w.engine) || NA, ownerLine(w.what) || NA, ownerLine(w.progress) || NA, ownerLine(w.source) || NA]; });
   const logSec = sec.table(`작업 기록 — 최신순 ${log.length}건`, ['시각', '엔진', '무엇을', '어디까지', '출처'], log, { open: false, wrap: [2, 3], fold: [0, 2], note: `${asOf} · 아래쪽에 접어 둠 (반복 점검 로그는 수집기가 한 줄로 합침)` });
 
   const han = engines.find((x) => x.key === 'han');
-  const real = !!han && isRealMode(han.e.mode);
+  const real = !!han && isRealMode(han.e.mode, han.e);
   const say = (x: Engine): string => { const t = isObj(x.e.today) ? x.e.today : {}; return `${x.name} ${text(x.e.state, 20) || NA} 오늘 ${money(t.pnl, x.cur)}`; };
-  const headline = `Quant 상태 ${age} · ${engines.map(say).join(' · ') || '엔진 자료 없음'} · 확인할 일 ${issues.length}건`;
+  const headline = `계정 상태 ${age} · ${engines.map(say).join(' · ') || '엔진 자료 없음'} · 확인할 일 ${issues.length}건`;
   const collectSec = collectorStatusSection(collectors, now);
-  // 오너 t332u: 디떱 현황을 맨 위, 엔진 카드 다음, 작업 기록은 맨 아래 접기. 수집 상태 표도 아래로.
+  // Owner layout: compact facts first; full accounting and research remain available in folded details.
   const dwfSec = dwfSection(data, asOf);
-  return { sections: [...(dwfSec ? [dwfSec] : []), cards, issueSec, jobSec, invSec, ...(dataQuality === undefined ? [] : dataQualitySections(dataQuality, now)), ...(collectSec ? [{ ...collectSec, open: false }] : []), logSec], headline, ageMin, stale, missing: null, real, issues: issues.length };
+  const folded = [detailCards, ...(dwfSec ? [dwfSec] : []), issueSec, jobSec, invSec, ...(dataQuality === undefined ? [] : dataQualitySections(dataQuality, now)), ...(collectSec ? [collectSec] : []), logSec]
+    .map(s => ({ ...s, open: false }));
+  return { sections: [cards, awsCollectorCards(collectors, now), ...folded], headline, ageMin, stale, missing: null, real, issues: issues.length };
 }
 
 /** Reads the feed fresh each call (no cache: the collector rewrites it every 5 min). Never throws. */

@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { quantText } from '../quantText';
 import { Ic } from '../HudParts';
 import { XP_PER_DONE } from '../hud';
 import '../hud.css';
@@ -269,14 +270,20 @@ const day = (iso: string) => kst(iso).split(' ')[0]!;
  */
 export const QN_SLOW_MS = 15_000;
 
-export function QuantNext({ mode, between }: { mode: string; between?: ReactNode }) {
+export function QuantNext({ mode, between, readOnly = false }: { mode: string; between?: ReactNode; readOnly?: boolean }) {
   const ctl = useCtl();
   const { view, error, refresh } = useTab(mode);
   // 서버가 늦으면 「고르는 중…」에 멈춰 보이지 않게: 15초가 지나면 늦다고 말하고 다시 부를 버튼을 준다 (2026-11-16 라이브: 1분 넘게 멈춤).
   const [slow, setSlow] = useState(false);
   useEffect(() => { if (view) { setSlow(false); return undefined; } const t = setTimeout(() => setSlow(true), QN_SLOW_MS); return () => clearTimeout(t); }, [view]);
   if (!ctl?.feed.api.tab) return <>{between}</>;
-  if (!view) return <><section className="qn" data-testid="tab-next" aria-busy={!error && !slow}><p className="qn-wait">{error ? `다음 할 일을 불러오지 못했어요 · ${error}` : slow ? '다음 할 일을 불러오는 데 오래 걸리고 있어요.' : '다음 할 일을 고르는 중…'}{(error || slow) && <> <button type="button" className="qn-retry" onClick={refresh} data-testid="qn-retry">다시 불러오기</button></>}</p></section>{between}</>;
+  if (!view) return <><section className="qn" data-testid="tab-next" aria-busy={!error && !slow}><p className="qn-wait">{error ? `다음 할 일을 불러오지 못했어요 · ${readOnly ? '확인 불가' : error}` : slow ? '다음 할 일을 불러오는 데 오래 걸리고 있어요.' : '다음 할 일을 고르는 중…'}{(error || slow) && <> <button type="button" className="qn-retry" onClick={refresh} data-testid="qn-retry">다시 불러오기</button></>}</p></section>{between}</>;
+  if (readOnly) return <section className="qn" data-testid="tab-next" aria-label="다음 할 일">
+    {view.recs.length + view.auto.length === 0 ? <p className="qn-wait">지금 확인할 다음 일이 없어요.</p> : <ul className="qo-readonly-list">
+      {view.recs.map((r) => <li key={r.id}><span>{quantText(r.title)}</span>{r.why && <details><summary>설명</summary><p>{quantText(r.why)}</p></details>}</li>)}
+      {view.auto.map((r) => <li key={r.id}>{quantText(r.title)}</li>)}
+    </ul>}
+  </section>;
   const { pinned, decide, rest } = splitRecs(view.recs);
   const more = rest.length + view.auto.length;
   return (
@@ -337,7 +344,7 @@ export function QuantLoopLog({ mode }: { mode: string }) {
   const [report, setReport] = useState<RunItem | null>(null);
   if (!view) return null;
   const items = view.timeline;
-  const groups = groupTimeline(items);
+  const groups = groupTimeline(items).map((g) => mode === 'quant' ? { ...g, text: quantText(g.text) } : g);
   const results = groups.filter((g) => isResult(g.latest));
   const starts = groups.filter((g) => !isResult(g.latest));
   const runOf = (id: string | null | undefined) => (id ? ctl?.feed.runs?.find((r) => r.id === id) ?? null : null);

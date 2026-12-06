@@ -17,8 +17,8 @@ export const FLOOR = '5억 하한 진행률';
 
 /** + 는 이익(up), − 는 손실(down), 0 · 집계 중은 색 없음. */
 export function pnlTone(value: string): 'up' | 'down' | '' {
-  if (/^\+(?!0원$)\d/.test(value)) return 'up';
-  if (/^[−-]\d/.test(value)) return 'down';
+  if (/^\+(?![$₩]?0(?:\.0+)?(?:원)?$)[$₩]?\d/.test(value)) return 'up';
+  if (/^[−-][$₩]?\d/.test(value)) return 'down';
   return '';
 }
 
@@ -196,6 +196,28 @@ export function QuantHero({ s, at, onRefresh, loading = false }: { s: LiveSec; /
             </span>
           )}
         </div>
+      </div>
+    </section>
+  );
+}
+
+/** The owner's three accounts have one large figure each; collection uses a quieter horizontal strip. */
+export function QuantStatusCards({ s, collection = false }: { s: Extract<import('../../shared/hub-types').HubSection, { kind: 'cards' }>; collection?: boolean }) {
+  return (
+    <section className={`qo-status${collection ? ' qo-collection' : ''}`} data-testid={collection ? 'quant-collection' : 'quant-accounts'} aria-label={s.title}>
+      <div className="qo-heading"><h2>{s.title}</h2>{!collection && <span>읽기 전용</span>}</div>
+      {s.note && <p className="qo-caption">{s.note}</p>}
+      <div className="qo-status-list">
+        {s.items.map((card) => {
+          const [main, ...rest] = card.rows;
+          return <article className="qo-account" key={card.title} aria-label={card.title}>
+            <div className="qo-account-head"><h3>{card.title}</h3><span className={`qo-state ${card.badgeTone ?? ''}`}><i aria-hidden="true" />{card.badge || '확인 불가'}</span></div>
+            {card.sub && <p className="qo-account-mode">{card.sub}</p>}
+            {main && <dl className="qo-main"><dt>{main.label}</dt><dd className={`${pnlTone(main.value)}${main.value === '확인 불가' ? ' missing' : ''}`}>{main.value}</dd></dl>}
+            <dl className="qo-secondary">{rest.slice(0, collection ? 3 : 2).map((row) => <div key={row.label}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}</dl>
+            {(rest.length > (collection ? 3 : 2) || card.note) && <details className="qo-account-details"><summary>자세히</summary><dl className="qo-secondary">{rest.slice(collection ? 3 : 2).map((row) => <div key={row.label}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}</dl>{card.note && <p>{card.note}</p>}</details>}
+          </article>;
+        })}
       </div>
     </section>
   );

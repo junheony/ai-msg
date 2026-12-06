@@ -1,0 +1,37 @@
+import type { HubSection } from '../../shared/hub-types';
+import { ownerText } from '../../shared/devtext';
+
+/** QUANT owner wording only: never apply this to source ids, links, currency amounts or dates. */
+export function quantText(value: string): string {
+  if (value === 'PAPER ONLY') return value;
+  const words: [RegExp, string][] = [
+    [/\bG1\s*[-–/]\s*G2\b/gi, '단계별 검증'], [/\bG[0123][a-z]?\b/gi, '전략 검증'], [/\bV4\b/g, '이전 검증'],
+    [/\bHS_N4\b/g, '종목 조합'], [/\b(?:NONBN_COMB|COMB)\b/g, '거래소 조합'],
+    [/\b(?:FOUND|HOLD)\b/g, '후보 검토'], [/\bmid\b/g, '중간가'], [/\bRE\b/g, '재현 실험'],
+    [/\bbp\b/g, '만분율'], [/\bms\b/g, '밀리초'],
+    [/\bC3\b/gi, '매도 방식 검증'], [/\bE2\b/gi, '추가 검증'],
+    [/\bR\s*\/\s*P\b/g, '재현율·정밀도'], [/\bIOC\b/gi, '즉시 체결 시험'],
+    [/\bHan\b/g, '한'], [/\bOTC\b/g, '장외거래'], [/\bLIVE\b/g, '실계좌'],
+    [/\bPAPER\b/g, '모의 거래'], [/\bpess\b/gi, '보수적 가정'],
+    [/\bPID\b/g, '프로세스'], [/\bPnL\b/gi, '손익'],
+  ];
+  let text = value.replaceAll('PAPER ONLY', '모의전용표시보존');
+  for (const [pattern, word] of words) text = text.replace(pattern, word);
+  return ownerText(text).replaceAll('모의전용표시보존', 'PAPER ONLY').replace(/^(?:—|-|자료 없음|데이터 없음|미확인)$/, '확인 불가');
+}
+
+/** Only display fields change; routes, symbols, ids and status enum values retain their contract. */
+export function quantSection(section: HubSection): HubSection {
+  const display = new Set(['title', 'name', 'label', 'text', 'hint', 'body', 'note', 'sub', 'badge', 'lead', 'detail', 'reason', 'conclusion', 'warning', 'warn', 'value', 'state', 'uptime']);
+  const cells = new Set(['rows', 'columns', 'tips', 'subs']);
+  const walk = (value: unknown, key = '', inCells = false): unknown => {
+    if (typeof value === 'string') {
+      if (key === 'state' && ['ok', 'warn', 'down', 'bad', 'info', 'unknown', 'busy', 'idle', 'error', 'offline'].includes(value)) return value;
+      return display.has(key) || inCells ? quantText(value) : value;
+    }
+    if (Array.isArray(value)) return value.map((item) => walk(item, key, inCells || cells.has(key)));
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).filter(([k]) => k !== 'run').map(([k, v]) => [k, walk(v, k, cells.has(key) && key !== 'rows')]));
+    return value;
+  };
+  return walk(section) as HubSection;
+}
