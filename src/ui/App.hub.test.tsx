@@ -176,7 +176,7 @@ describe('MSG hub shell', () => {
     await boot();
     expect(switcher().getAttribute('aria-label')).toBe('모드: QUANT');
     const quant = await screen.findByTestId('hub-mode-quant');
-    await screen.findByText('IOC 발견 0 · 타일 9/9 정상');
+    await screen.findByText('즉시 체결 발견 — 계정별');
     expect(quant.querySelector('iframe')).toBeNull();
     const raw = quant.querySelector('[data-testid="hub-sec-raw"]')!;
     fireEvent.click(raw.querySelector('summary')!);
