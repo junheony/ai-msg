@@ -18,6 +18,7 @@ import { liveHubDeps } from '../../src/server/hub/status';
 import { collectTrading } from '../../src/server/hub/trading';
 import { LAB_PREFIX, createLabService, fetchLabJson, serveLab } from '../../src/server/hub/lab';
 import { SR_PREFIX, createSrService, fetchSrJson, serveSr } from '../../src/server/hub/sr';
+import { DEFAULT_SR_LOOP_DIR, DEFAULT_SR_OPS_DIR, SR_PAPER_PREFIX, createSrPaperService, serveSrPaper } from '../../src/server/hub/srPaper';
 import { isLabEmbedPath, relayLabRequest } from '../../src/server/hub/labEmbed';
 import { usageFixture } from './usage-fixture';
 
@@ -38,6 +39,7 @@ async function liveTrading(): Promise<HubMode> {
 }
 const lab = createLabService({ fetchJson: fetchLabJson });
 const sr = createSrService({ fetchJson: fetchSrJson });
+const srPaper = createSrPaperService({ loopDir: process.env.SR_LOOP_DIR ?? DEFAULT_SR_LOOP_DIR(os.homedir()), opsDir: process.env.SR_OPS_DIR ?? DEFAULT_SR_OPS_DIR(os.homedir()) });
 
 const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'msg-tradinglab-qa-'));
 await fs.chmod(dir, 0o700);
@@ -58,6 +60,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/bootstrap' || url.pathname === '/api/sessions') { json(res, 200, bootstrap); return; }
     if (url.pathname === '/api/usage') { json(res, 200, usageFixture); return; }
     if (url.pathname === LAB_PREFIX) { await serveLab(lab, req.method, res); return; }
+    if (url.pathname === SR_PAPER_PREFIX) { await serveSrPaper(srPaper, req.method, res); return; }
     if (url.pathname === SR_PREFIX) { await serveSr(sr, url, req.method, res); return; }
     if (url.pathname === '/api/hub/status') {
       const t = await liveTrading();
