@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BRIEF_HEADS, briefSections, followsBriefTemplate } from './brief-template';
 import { fixBrief, repairBrief } from './verify';
 import { assignBrief } from './assign';
+import { tabBrief } from './tabnext';
 import { goalBrief, goalExecBrief } from './goals';
 
 describe('brief template (목표+이유 / 맥락 / 완료 기준 / 피할 것 / 검수)', () => {
@@ -23,6 +24,12 @@ describe('brief template (목표+이유 / 맥락 / 완료 기준 / 피할 것 / 
     const b = repairBrief({ title: 't', original: '# 원래', reason: '멈춤', verdict: null, reportPath: '/r', readOnly: false } as never);
     expect(followsBriefTemplate(b)).toBe(true);
     expect(b.trimEnd().endsWith('# 원래')).toBe(true);
+  });
+  it('a tab-next brief follows the template and stays short', () => {
+    const b = tabBrief('ops', '펍덱 점검', '알림이 열려 있다', '- 알림 확인');
+    expect(followsBriefTemplate(b)).toBe(true);
+    expect(b.length).toBeLessThan(2500);
+    if (process.env.PRINT_BRIEF) console.log(b);
   });
   it('other generators are exported with the template (smoke)', () => {
     expect(typeof assignBrief).toBe('function');
