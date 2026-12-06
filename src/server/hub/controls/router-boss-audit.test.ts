@@ -183,6 +183,10 @@ describe('boss: evidence', () => {
   it('finds the worktree a brief names', () => {
     expect(workTreeOf('작업: 워크트리 ~/ai-msg-boss (feat/x)')).toBe('~/ai-msg-boss');
   });
+  it('keeps a nested worktree path whole (~/jobs/fix-game-bottleneck/wt was read as ~/jobs, so autopilot never shipped it)', () => {
+    expect(workTreeOf('- 파일: verify.ts (워크트리 ~/jobs/fix-game-bottleneck/wt).')).toBe('~/jobs/fix-game-bottleneck/wt');
+    expect(workTreeOf('워크트리: `~/jobs/fix-game-bottleneck/wt/`, 브랜치 org/fix-game-bottleneck')).toBe('~/jobs/fix-game-bottleneck/wt');
+  });
 });
 
 describe('boss: rules and checks', () => {

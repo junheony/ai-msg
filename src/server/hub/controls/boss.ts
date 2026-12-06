@@ -346,8 +346,8 @@ const stamp = (ms: number) => new Date(ms + 9 * 3600_000).toISOString().slice(0,
 
 /** `워크트리 ~/x`, `작업 폴더: ~/x`, `Work dir: ~/x` in a brief or report → `~/x`. */
 export function workTreeOf(text: string | null): string | null {
-  const m = /워크트리\s*[:：]?\s*`?(~\/[\w.-]+)`?/.exec(text ?? '');
-  return m ? m[1]! : briefWorkDir(text);
+  const m = /워크트리\s*[:：]?\s*`?(~\/[\w./-]+)`?/.exec(text ?? '');
+  return m ? m[1]!.replace(/[.,)/]+$/, '') : briefWorkDir(text);
 }
 
 /** gitMerged, but a branch that no longer exists counts as landed (it was merged and deleted; nothing to warn about). */

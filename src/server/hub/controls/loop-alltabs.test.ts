@@ -187,3 +187,18 @@ describe('reportClaimsUiWork — game 탭은 보고서 문장이 아니라 MSG U
     expect(touchesUiWork(null, uiDiff, cases[0])).toBe(false);
   });
 });
+
+describe('touchesUiWork — 12/02~12/04 game 사례 3건 (Neon Apex 조회수 수집·집계, MSG 화면 안 만짐)', () => {
+  const cases = [
+    '화면 변경 없음 — 바꾼 파일: out/daily/ 아래 위 5개와 schedule 2개뿐(화면 코드 render_table.py 는 game-2 커밋 6a0d20d 그대로). 샷·디자인 린트는 해당 없음\n스크린샷: 없음',
+    '스크린샷: 없음 — 화면을 바꾸지 않았다(러너·타이머 파일뿐). 허브 경고 neon-apex-phone-check(빌드 후 소스 수정)는 범위 밖이라 보고만 한다.',
+    '스크린샷: 없음 — UI 변경 없음. 디자인 린트·화면 검증·디자이너 점검은 적용하지 않는다.\n요구 대조: UI 빌드·샷·디자인 린트·화면 검증 → 안 했다 — 이번 작업은 보고서 형식 수정으로 UI 조건 비적용.',
+  ];
+  it('20261202-game-neon-apex-1, 20261203-game-neon-apex-1, 20261204-1-2-game-neon-apex 는 화면 일이 아니라 샷 캡이 없다', () => {
+    for (const c of cases) {
+      expect(touchesUiWork('game', null, c)).toBe(false);
+      const f = { status: 'done', statusLine: 'DONE', shots: [], uiTab: touchesUiWork('game', null, c) ? 'game' : null } as unknown as VerifyFacts;
+      expect(floorOf(f)).toBeNull();
+    }
+  });
+});
