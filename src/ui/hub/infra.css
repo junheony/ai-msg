@@ -27,9 +27,11 @@
 .ib-chip { display: inline-flex; align-items: baseline; min-height: 28px; padding: 4px 12px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: var(--fs-sm); color: var(--fg-strong); max-width: 100%; }
 .ib-chip[data-lamp="none"] { color: var(--muted); }
 .ib-cn { font-weight: 600; overflow-wrap: anywhere; }
+.ib-grid .ib-cn { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.ib-grid .ib-cs { flex: none; }
 .ib-cs { margin-left: 8px; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
-.ib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0 16px; margin-top: 4px; }
-.ib-grid .ib-chip { display: block; border: 0; border-radius: 0; padding: 6px 0; min-height: 32px; border-top: 1px solid var(--line); }
+.ib-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0 16px; margin-top: 4px; }
+.ib-grid .ib-chip { display: flex; align-items: baseline; border: 0; border-radius: 0; padding: 6px 0; min-height: 32px; border-top: 1px solid var(--line); }
 
 /* folds (tailnet rest, backup disks) */
 .ib-fold > summary { min-height: 32px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; cursor: pointer; font-size: var(--fs-sm); color: var(--fg); list-style: none; border-radius: 6px; }
@@ -41,6 +43,15 @@
 .ib-quiet { font-size: var(--fs-xs); color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .ib-fold > summary::before { transition: none; } }
 @media (max-width: 720px), (pointer: coarse) { .ib-fold > summary { min-height: 44px; } }
+
+/* the two sections: 내 인프라 / AWS */
+.ib-sec { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.ib-sh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.ib-sht { margin: 0; font-size: var(--fs-lg); font-weight: 600; color: var(--fg-strong); }
+.ib-ss { margin: 0; display: inline-flex; align-items: baseline; font-size: var(--fs-sm); color: var(--muted); }
+.ib-sec[data-sev="warn"] .ib-ss .ib-dot { background: var(--warn); }
+.ib-sec[data-sev="bad"] .ib-ss .ib-dot { background: var(--danger); }
+.ib-sec[data-sev="none"] .ib-ss .ib-dot { background: transparent; border: 1px dashed var(--muted); }
 
 /* devices that need a look: full width each, the figure first */
 .ib-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
@@ -57,11 +68,13 @@
 .ib-fig { font-size: var(--fs-xl); font-weight: 600; line-height: 1.1; white-space: nowrap; }
 .ib-iss li[data-tone="warn"] .ib-fig { color: var(--warn); }
 .ib-iss li[data-tone="bad"] .ib-fig { color: var(--danger); }
-.ib-at { margin: auto 0 0; font-size: var(--fs-xs); color: var(--muted); }
+.ib-iss li[data-quiet="1"] { font-size: var(--fs-xs); color: var(--muted); }
+.ib-iss li[data-quiet="1"] .ib-fig { font-size: var(--fs-sm); }
+.ib-at { margin-left: auto; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
 
 .ib-nums { margin: 0; display: flex; flex-wrap: wrap; gap: 8px 32px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
 .ib-nums > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.ib-cl > .ib-nums { padding: 16px 0 0; border-bottom: 0; border-top: 1px solid var(--line); }
+.ib-cl > .ib-nums { margin-top: auto; padding: 16px 0 0; border-bottom: 0; border-top: 1px solid var(--line); }
 .ib-nums dt { font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
 .ib-nums dd { margin: 0; font-size: var(--fs-base, var(--fs-md)); font-weight: 600; color: var(--fg-strong); white-space: nowrap; }
 .ib-nums dd small { font-size: var(--fs-xs); font-weight: 400; color: var(--muted); }
@@ -85,9 +98,24 @@
 .ib-dk[data-tone="warn"] .ib-dp { color: var(--warn); }
 .ib-dk[data-tone="bad"] .ib-dp { color: var(--danger); }
 .ib-dk[data-tone="warn"] .ib-dm, .ib-dk[data-tone="bad"] .ib-dm { color: var(--fg-strong); font-weight: 600; }
-.ib-bk > summary { min-height: 32px; }
-.ib-bks { font-size: var(--fs-xs); color: var(--muted); }
-.ib-bk > .ib-dks { margin-top: 4px; }
+.ib-bk { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--line); font-size: var(--fs-xs); color: var(--muted); }
+.ib-bk > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; min-height: 32px; cursor: pointer; list-style: none; border-radius: 6px; }
+.ib-bk > summary::-webkit-details-marker { display: none; }
+.ib-bk > summary::before { content: "›"; display: inline-block; width: 12px; margin-right: -4px; color: var(--muted); transition: transform 160ms ease; }
+.ib-bk[open] > summary::before { transform: rotate(90deg); }
+.ib-bk > summary:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; }
+.ib-bkh { font-weight: 600; color: var(--muted); }
+.ib-bks { color: var(--muted); }
+.ib-bk[data-hot="1"] .ib-bks { color: var(--warn); }
+.ib-bkl { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; }
+.ib-bkl li { display: grid; grid-template-columns: minmax(80px, 128px) minmax(48px, 1fr) 40px 88px; align-items: center; gap: 12px; min-height: 24px; color: var(--muted); }
+.ib-bkl .ib-bar { height: 3px; }
+.ib-bkl .ib-bar > i { background: var(--muted); opacity: .6; }
+.ib-bkl li[data-hot="1"] { color: var(--warn); }
+.ib-bkl li[data-hot="1"] .ib-bar > i { background: var(--warn); opacity: 1; }
+.ib-bkl b { text-align: right; font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .ib-bk > summary::before { transition: none; } }
+@media (max-width: 720px), (pointer: coarse) { .ib-bk > summary { min-height: 44px; } }
 .ib-memo { margin: 0; font-size: var(--fs-xs); color: var(--muted); }
 
 /* could not read: visible, dashed, before the healthy list */
@@ -133,6 +161,8 @@
   .ib-row .ib-mob { display: flex; grid-column: 1 / -1; }
   .ib-dk { grid-template-columns: minmax(72px, 104px) minmax(32px, 1fr) 44px; gap: 8px; }
   .ib-dl { display: none; }
+  .ib-bkl li { grid-template-columns: minmax(72px, 104px) minmax(32px, 1fr) 40px; gap: 8px; }
+  .ib-bkl .ib-dl { display: none; }
 }
 
 .ib-foot { margin: 0; font-size: var(--fs-xs); color: var(--muted); overflow-wrap: anywhere; }

@@ -71,16 +71,46 @@ describe('InfraStrip', () => {
     expect(screen.getByTestId('infra-board').textContent).toContain('확인할 곳 1곳 · 경고 1건');
     expect(cpuBusy(busy.devices.find((d) => d.id === 'linux')!)).toBe(true);
   });
-  it('healthy backup disks fold into one line; a full one stays out', () => {
+  it('backup HDDs are a quiet folded block with their own 90% line; a live disk is still the headline', () => {
     const qbk = (n: number, p: number) => ({ mount: `/mnt/qbk${n}`, used_pct: p, avail_gb: 7000 });
-    const v = buildInfraView({ ...own, doc: { generated_at: iso(1), devices: [dev('linux', '리눅스 서버', { mem_avail_gb: 160, mem_total_gb: 200, disks: [{ mount: '/', used_pct: 80 }, { mount: '/mnt/data2', used_pct: 93, avail_gb: 134 }, qbk(1, 9), qbk(2, 20), qbk(3, 90), qbk(4, 7)] })], tailnet: { as_of: iso(1), ok: true, error: null, devices: [] } } }, none, NOW);
-    render(<InfraStrip view={v} now={NOW} />);
+    const mk = (qs: ReturnType<typeof qbk>[]) => buildInfraView({ ...own, doc: { generated_at: iso(1), devices: [dev('linux', '리눅스 서버', { mem_avail_gb: 160, mem_total_gb: 200, disks: [{ mount: '/', used_pct: 80 }, { mount: '/mnt/data2', used_pct: 93, avail_gb: 134 }, ...qs] })], tailnet: { as_of: iso(1), ok: true, error: null, devices: [] } } }, none, NOW);
+    const { unmount } = render(<InfraStrip view={mk([qbk(1, 9), qbk(2, 20), qbk(3, 88), qbk(4, 7)])} now={NOW} />);
     const fold = screen.getByTestId('ib-backup');
     expect(fold.tagName).toBe('DETAILS');
-    expect(fold.querySelector('summary')!.textContent).toContain('나머지 3개');
-    expect(fold.querySelector('summary')!.textContent).toContain('7–20% 사용');
-    expect(fold.textContent).not.toContain('/mnt/qbk3'); // 90% is drawn outside the fold
-    expect(screen.getByTestId('ib-card-linux').textContent).toContain('/mnt/qbk3');
+    expect((fold as HTMLDetailsElement).open).toBe(false);
+    expect(fold.querySelector('summary')!.textContent).toContain('백업 HDD 4개');
+    expect(fold.querySelector('summary')!.textContent).toContain('7–88% 사용');
+    // 88% is past the live 85% line but under the backup 90% line: no warning from it
+    expect(screen.getByTestId('ib-card-linux').textContent).not.toContain('백업 HDD /mnt/qbk3');
+    expect(screen.getByTestId('infra-board').textContent).toContain('확인할 곳 1곳 · 경고 1건');
+    unmount();
+    render(<InfraStrip view={mk([qbk(1, 9), qbk(3, 94)])} now={NOW} />);
+    expect((screen.getByTestId('ib-backup') as HTMLDetailsElement).open).toBe(true);
+    expect(screen.getByTestId('ib-card-linux').textContent).toContain('백업 HDD /mnt/qbk3가 90%를 넘었어요');
+    expect(screen.getByTestId('infra-board').textContent).toContain('경고 2건');
+  });
+  it('two sections: 내 인프라 (Linux, Mac mini, MacBook together) and AWS (watch + collector); an unreachable one sits in its own section', () => {
+    render(<InfraStrip view={view()} now={NOW} />);
+    const mine = screen.getByTestId('ib-sec-own');
+    const aws = screen.getByTestId('ib-sec-aws');
+    expect(within(mine).getByTestId('ib-card-linux')).toBeTruthy();
+    expect(within(mine).getByTestId('ib-card-macbook')).toBeTruthy(); // offline: a card, in the owner's own section
+    expect(within(mine).getByTestId('ib-row-macmini')).toBeTruthy(); // healthy ones sit in the same section, compact
+    expect(mine.textContent).not.toContain('업비트');
+    expect(within(aws).getByTestId('ib-unread').textContent).toContain('업비트'); // not buried, not in 내 인프라
+    expect(within(aws).queryByTestId('ib-card-linux')).toBeNull();
+    // problem devices come before the healthy rows inside a section
+    const kids = [...mine.children].map((e) => e.className);
+    expect(kids.indexOf('ib-cards')).toBeLessThan(kids.indexOf('ib-list'));
+    expect(screen.getByTestId('infra-board').textContent!.indexOf('내 인프라')).toBeLessThan(screen.getByTestId('infra-board').textContent!.indexOf('AWS'));
+  });
+  it('AWS rows are grouped 감시 / 수집; a bare "/" reads 시스템', () => {
+    const aws = buildInfraView({ ...own, doc: { generated_at: iso(1), devices: [dev('han', '빗썸 한 서버 (감시)'), dev('obcollector', '오더북 수집 AWS')], tailnet: { as_of: iso(1), ok: true, error: null, devices: [] } } }, none, NOW);
+    render(<InfraStrip view={aws} now={NOW} />);
+    const sec = screen.getByTestId('ib-sec-aws');
+    expect(sec.textContent).toContain('감시 서버');
+    expect(sec.textContent).toContain('수집 서버');
+    expect(within(screen.getByTestId('ib-row-han')).getByText('시스템')).toBeTruthy();
   });
   it('all calm: says 모두 정상, no card', () => {
     const calm = buildInfraView({ ...own, doc: { generated_at: iso(1), devices: [dev('linux', '리눅스 서버', { mem_avail_gb: 100 })], tailnet: { as_of: iso(1), ok: true, error: null, devices: [{ name: '리눅스 서버', os: 'linux', online: true, last_seen: null, pinned: true }] } } }, none, NOW);
