@@ -11,6 +11,7 @@ import { boardSection, logSections, ownerDecisions } from './quantBoard';
 import { readVolmax } from './quantVolmax';
 import { readQuantStatus } from './quantStatus';
 import { readQuantCollect } from './quantCollect';
+import { readQuantResearch } from './quantResearchCards';
 import { gapValue, ownerSnapshotSections, ownerSnapshotV2 } from './quantOwnerSnapshot';
 import { HAN_LIVE_TAG } from './quantHan';
 import { ARCHIVE_ITEMS, FRIEND_OWNER_TAGS, FRIEND_PNL_BASIS } from './quantOwnerFacts';
@@ -366,6 +367,7 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   const feedP = readQuantStatus(deps, now);
   // 오너 12/06 19:19: 오더북 수집 품질 · 수집 서버 · 디스크 정리 · IOC 실시간 채점을 QUANT 탭 첫 화면에 (읽기 전용).
   const collectP = readQuantCollect(deps, now);
+  const researchCardsP = readQuantResearch(deps);
   const researchP = Promise.all([readG1(deps, now), Promise.all(IOC_JOBS.map((j) => readIocJob(deps, j))), readHs(deps), readStopEvidence(deps)]);
   const [{ data, source, stale: snapshotStale, at: snapshotAt }, fr, accountMetadata] = await Promise.all([snapshotOf(deps), friendsOf(deps).catch(() => ({ value: null, at: null, stale: true, error: '오류' })), accountMetadataOf(deps).catch(() => [])]);
   const [g1, iocJobs, hs, stopEv] = await researchP;
@@ -375,8 +377,9 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   const snap = isObj(data) ? data : null;
   const feed = await feedP;
   const quantCollect = await collectP;
+  const quantResearch = await researchCardsP;
   if (!snap && !fr.value && !g1.latestDay && !g1.heartbeatAt && feed.missing) return {
-    ...downMode('quant', 'QUANT', source, links), sources: [source, friendsSrc], quantCollect,
+    ...downMode('quant', 'QUANT', source, links), sources: [source, friendsSrc], quantCollect, quantResearch,
     page: page(feed.headline, '확인 불가', [], [feed.sections[0]!, sec.text('디떱봇', '확인 불가', { open: true }), ...feed.sections.slice(1)]),
   };
   const tabs = snap ? parseSnapshot(snap) : [];
@@ -744,11 +747,12 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   // 피드가 없거나 30분 넘게 멈췄거나 확인할 일이 있으면 탭 상태도 주의 (머리 문장이 이유를 말한다 — 주의 목록에 또 올리지 않는다).
   const state: HubState = alertState === 'down' ? 'down' : feed.missing || feed.stale || feed.issues > 0 ? 'warn' : alertState;
   const feedSrc: HubSource = { name: 'quant-status/status.json', ok: !feed.missing && !feed.stale, ms: Math.max(0, deps.now() - t0), ...(feed.missing ? { error: feed.missing } : feed.stale ? { error: `${feed.ageMin === null ? '시각 모름' : `${fmtInt(feed.ageMin)}분 전`} · 30분 넘음` } : {}) };
+  const researchCardsSrc: HubSource = { name: '연구 점검 자료', ok: quantResearch.ok, ms: Math.max(0, deps.now() - t0), ...(quantResearch.why ? { error: quantResearch.why } : {}) };
   const researchSrc: HubSource = { name: 'G1 · IOC 연구 파일', ok: g1.reasons.length === 0, ms: Math.max(0, deps.now() - t0), ...(g1.reasons.length ? { error: g1.reasons.slice(0, 2).join(' · ') } : {}) };
   const headline = ownerView ? '우리 계정 · 디떱봇 · 수집 상태' : feed.headline;
   const ownerLiveAccounts = ownerView && ownerSnapshotV2(snap) ? ownerView.sections.flatMap(s => isAccount(s) && s.kind === 'cards' ? s.items.filter(item => item.sub?.startsWith('실계좌')) : []) : null;
   const tag = ownerLiveAccounts ? ownerLiveAccounts.some(item => item.title === '한') ? HAN_LIVE_TAG : ownerLiveAccounts.length ? '실계좌 LIVE' : 'PAPER' : feed.real ? HAN_LIVE_TAG : 'PAPER';
-  return { id: 'quant', name: 'QUANT', state, lastActivity, metrics, alerts: sortAlerts(alerts), links, sources: [source, friendsSrc, researchSrc, agentSrc, feedSrc], tag, quantCollect, page: page(headline, decision, kpis, sections) };
+  return { id: 'quant', name: 'QUANT', state, lastActivity, metrics, alerts: sortAlerts(alerts), links, sources: [source, friendsSrc, researchSrc, researchCardsSrc, agentSrc, feedSrc], tag, quantCollect, quantResearch, page: page(headline, decision, kpis, sections) };
 }
 
 const addDay = (day: string, n: number): string => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);

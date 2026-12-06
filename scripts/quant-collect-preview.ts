@@ -12,6 +12,7 @@ import { WebSocketServer } from 'ws';
 import { collectQuant } from '../src/server/hub/quant';
 import { createInfraHealthService, DEFAULT_INFRA_OWN_FILE, DEFAULT_INFRA_QUANT_DIR } from '../src/server/hub/infraHealth';
 import { QC_OFFLOAD_FILE, QC_QUALITY_FILE, QC_STATUS_FILE } from '../src/server/hub/quantCollect';
+import { QR_CARDS_FILE } from '../src/server/hub/quantResearchCards';
 import { QUANT_COLLECTORS_FILE } from '../src/server/hub/quantStatus';
 import { stripSecrets, type HubDeps } from '../src/server/hub/shared';
 import type { ServerMessage } from '../src/shared/protocol';
@@ -19,19 +20,32 @@ import { previewDeps, previewPort, requestPolicy, staticFile } from './quant-pre
 
 const types: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 const home = os.homedir();
-const allowed = new Set([QC_QUALITY_FILE, QC_STATUS_FILE, QC_OFFLOAD_FILE, QUANT_COLLECTORS_FILE].map((r) => path.resolve(home, r)));
+const allowed = new Set([QC_QUALITY_FILE, QC_STATUS_FILE, QC_OFFLOAD_FILE, QUANT_COLLECTORS_FILE, QR_CARDS_FILE].map((r) => path.resolve(home, r)));
+const repo = fileURLToPath(new URL('../', import.meta.url));
+const researchFile = path.resolve(home, QR_CARDS_FILE);
+const researchFixture = path.join(repo, 'docs/quant-research-cards.example.json');
 const base = previewDeps(home, Date.now(), new Set());
 const deps: HubDeps = {
   ...base,
   readText: async (file) => {
     const f = path.resolve(file);
     if (!allowed.has(f)) return null;
+    if (f === researchFile) {
+      try {
+        if (await fs.realpath(f) !== f) return null;
+        const st = await fs.stat(f);
+        if (!st.isFile() || st.size > 4 * 1024 * 1024) return null;
+        return await fs.readFile(f, 'utf8');
+      } catch {
+        // Live file is usually absent until Quant writes it; preview shows the example card only. Never writes to quant-status.
+        return await fs.readFile(researchFixture, 'utf8');
+      }
+    }
     try { if (await fs.realpath(f) !== f) return null; const st = await fs.stat(f); if (!st.isFile() || st.size > 4 * 1024 * 1024) return null; return await fs.readFile(f, 'utf8'); } catch { return null; }
   },
   fileMtime: async (file) => { const f = path.resolve(file); if (!allowed.has(f)) return null; try { return (await fs.stat(f)).mtimeMs; } catch { return null; } },
 };
 const infra = createInfraHealthService({ ownFile: DEFAULT_INFRA_OWN_FILE(home), quantDir: DEFAULT_INFRA_QUANT_DIR(home) });
-const repo = fileURLToPath(new URL('../', import.meta.url));
 const uiDir = path.join(repo, 'dist/ui');
 const port = previewPort(process.env.QUANT_PREVIEW_PORT ?? '9396');
 const origin = `http://127.0.0.1:${port}`;
