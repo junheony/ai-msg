@@ -30,6 +30,10 @@ it('uses approval wording and readable percentages without changing token symbol
   expect(quantText('−5bp')).toBe('−0.05%');
   expect(quantText('1,234.5bp · -0.5 bp · +1,000bp')).toBe('12.345% · -0.005% · +10%');
   expect(quantText('화면 합치기 (#25) · PR #123')).toBe('화면 합치기 · 변경안');
+  expect(quantText('한 IOC 시험')).toBe('한 즉시 체결 시험');
+  expect(quantText('IOC 손익')).toBe('즉시 체결 손익');
+  expect(quantSection({ kind: 'table', title: '남은 결정', open: true, columns: ['ID', '결정', '상태', '갱신 시각'], rows: [['between_entry_live', '사이 진입 라이브', '오너 승인 대기', '12-06 17:35']] }).rows[0]?.[0]).toBe('between_entry_live');
+
 });
 
 describe('HubPage template', () => {
@@ -98,7 +102,7 @@ describe('HubPage template', () => {
     expect(decision.compareDocumentPosition(detail) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(result.closest('details')).toBeNull();
     expect(decision.hasAttribute('open')).toBe(true);
-    expect(result.textContent).toContain('매도 방식 검증 즉시 체결 시험 한 줄 설명');
+    expect(result.textContent).toContain('매도 방식 검증 즉시 체결 한 줄 설명');
     expect(document.body.textContent).not.toContain('숨길 둘째 줄');
     expect(detail.contains(screen.getByTestId('hub-sec-text'))).toBe(true);
     expect(document.body.textContent).not.toMatch(/G1|G2|C3|E2|R\/P|IOC/);

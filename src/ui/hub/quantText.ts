@@ -11,7 +11,7 @@ export function quantText(value: string): string {
     [/\b(?:FOUND|HOLD)\b/g, '후보 검토'], [/\bmid\b/g, '중간가'], [/\bRE\b/g, '재현 실험'],
     [/\bbp\b/g, '만분율'], [/\bms\b/g, '밀리초'],
     [/\bC3\b/gi, '매도 방식 검증'], [/\bE2\b/gi, '추가 검증'],
-    [/\bR\s*\/\s*P\b/g, '재현율·정밀도'], [/\bIOC\b/gi, '즉시 체결 시험'],
+    [/\bR\s*\/\s*P\b/g, '재현율·정밀도'], [/\bIOC\s*시험\b/gi, '즉시 체결 시험'], [/\bIOC\b/gi, '즉시 체결'],
     [/\bHan\b/g, '한'], [/\bOTC\b/g, '장외거래'], [/\bLIVE\b/g, '실계좌'],
     [/\bPAPER\b/g, '모의 거래'], [/\bpess\b/gi, '보수적 가정'],
     [/\bPID\b/g, '프로세스'], [/\bPnL\b/gi, '손익'],
@@ -34,6 +34,9 @@ export function quantSection(section: HubSection): HubSection {
     if (typeof value === 'string') {
       if (key === 'state' && ['ok', 'warn', 'down', 'bad', 'info', 'unknown', 'busy', 'idle', 'error', 'offline'].includes(value)) return value;
       return display.has(key) || inCells ? quantText(value) : value;
+    }
+    if (Array.isArray(value) && key === 'rows' && section.kind === 'table' && section.columns[0] === 'ID') {
+      return value.map((item) => Array.isArray(item) ? item.map((cell, i) => (i === 0 ? cell : walk(cell, key, true))) : walk(item, key, true));
     }
     if (Array.isArray(value)) return value.map((item) => walk(item, key, inCells || cells.has(key)));
     if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).filter(([k]) => k !== 'run').map(([k, v]) => [k,
