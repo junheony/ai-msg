@@ -562,7 +562,6 @@ export function quantStatusSections(data: unknown, now: number, collectors?: unk
 export async function readQuantStatus(deps: HubDeps, now: number): Promise<QuantStatusRead> {
   let data: unknown = null;
   let collectors: unknown = null;
-  let dq: unknown = null;
   try {
     const raw = await deps.readText(path.join(deps.home, QUANT_STATUS_FILE));
     if (raw !== null && raw.length <= 4_000_000) data = JSON.parse(raw) as unknown;
@@ -571,10 +570,7 @@ export async function readQuantStatus(deps: HubDeps, now: number): Promise<Quant
     const raw = await deps.readText(path.join(deps.home, QUANT_COLLECTORS_FILE));
     if (raw !== null && raw.length <= 4_000_000) collectors = JSON.parse(raw) as unknown;
   } catch { collectors = null; }
-  try {
-    const raw = await deps.readText(path.join(deps.home, QUANT_DATA_QUALITY_FILE));
-    if (raw !== null && raw.length <= 4_000_000) dq = JSON.parse(raw) as unknown;
-  } catch { dq = null; }
-  return quantStatusSections(data, now, collectors, dq);
+  // 수집 품질은 QUANT 탭 「오더북 수집」 묶음(quantCollect)이 첫 화면에 그린다 — 여기서 또 내면 「지난 자료」에 같은 표가 접혀 두 번 나온다.
+  return quantStatusSections(data, now, collectors);
 }
 

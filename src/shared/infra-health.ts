@@ -52,6 +52,7 @@ export const INFRA_SLOTS: readonly { id: string; name: string; group: InfraGroup
   { id: 'han', name: '빗썸 한 서버 (감시)', group: 'watch', placeholder: false },
   { id: 'bswife', name: '빗썸 천억 서버 (감시)', group: 'watch', placeholder: false },
   { id: 'obcollector', name: '오더북 수집 AWS', group: 'collector', placeholder: false },
+  { id: 'obxcollector', name: '새 수집 서버', group: 'collector', placeholder: false },
 ];
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -84,6 +85,7 @@ export function slotOf(raw: string | null | undefined): string | null {
   if (/^(linux|리눅스|max-linuxserver)/.test(s) || s.includes('리눅스서버')) return 'linux';
   if (/맥미니|macmini|mac-mini/.test(s)) return 'macmini';
   if (/맥북|macbook/.test(s)) return 'macbook';
+  if (/obx|obcx|새수집서버|collector#2/.test(s)) return 'obxcollector';
   if (/오더북|orderbook|ob-collector|obcollector|수집aws/.test(s)) return 'obcollector';
   if (/빗썸1|bithumb1(?!\d)/.test(s)) return 'bithumb1';
   if (/빗썸2|bithumb2/.test(s)) return 'bithumb2';

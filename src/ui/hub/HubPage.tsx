@@ -4,6 +4,7 @@ import { FOCUS_MODES, QuantLoopLog, QuantNext, TabTop } from './controls/TabNext
 import { FriendCards } from './QuantFriends';
 import type { TabFocusFacts } from './controls/TabFocus';
 import { QuantStatusCards, QuantTiles } from './QuantHero';
+import { QuantCollect, QuantCollectStrip } from './QuantCollect';
 import { quantSection, quantText } from './quantText';
 import type { HubAlert, HubKpi, HubMode, HubModeId, HubSection, HubState, NexusHome as NexusHomeT, NexusPanel } from '../../shared/hub-types';
 import type { LabState } from '../../shared/lab-types';
@@ -582,6 +583,8 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
     </>
   ) : quantAlertsLate ? (
     <>
+      {/* 오너 12/06 19:19: 오더북 수집 품질이 탭 첫 줄에서 보이게 — 한 줄 결론, 누르면 아래 「오더북 수집 품질」로 */}
+      {mode?.quantCollect && <QuantCollectStrip v={mode.quantCollect} />}
       {!accountSection && <QuantStatusCards s={{ kind: 'cards', title: '우리 계정 3개', items: ['한', '천억', 'OKX'].map((title) => ({ title, badge: '확인 불가', sub: 'PAPER ONLY · 읽기 전용', rows: [{ label: '오늘 손익', value: '확인 불가' }] })) }} />}
       {quantCurrent.map((source, i) => {
         const s = quantSection(source);
@@ -589,12 +592,13 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
         if (s.kind === 'cards' && /^우리 계정/.test(s.title)) return <QuantStatusCards key={key} s={s} />;
         if (s.kind === 'table' && s.bots) return <FriendCards key={key} b={s.bots} note={s.note} />;
         if (s.kind === 'text' && s.title === '디떱봇') return <section key={key} className="qo-status" data-testid="quant-friends"><div className="qo-heading"><h2>디떱봇</h2><span>실계좌 관측 · 읽기 전용</span></div><p className="qo-caption">{s.body || '확인 불가'}</p></section>;
-        if (s.kind === 'cards' && s.title === 'AWS 수집 상태') return <QuantStatusCards key={key} s={s} collection />;
+        if (s.kind === 'cards' && s.title === 'AWS 수집 상태') return <div className="qc-wrap" key={key}><QuantStatusCards s={s} collection />{mode?.quantCollect && <QuantCollect v={mode.quantCollect} now={now} />}</div>;
         if (s.kind === 'kvgrid' && s.open !== false) return <QuantTiles key={key} s={s} />;
         return <SectionView key={key} s={s} name="QUANT" />;
       })}
       {!friendSection && <section className="qo-status" data-testid="quant-friends"><div className="qo-heading"><h2>디떱봇</h2><span>실계좌 관측 · 읽기 전용</span></div><p className="qo-caption">확인 불가</p></section>}
       {!awsSection && <QuantStatusCards s={{ kind: 'cards', title: 'AWS 수집 상태', items: ['빗썸', '업비트', '바이낸스', 'OKX'].map((title) => ({ title, badge: '확인 불가', rows: [{ label: '마지막 수신', value: '확인 불가' }] })) }} collection />}
+      {!awsSection && mode?.quantCollect && <QuantCollect v={mode.quantCollect} now={now} />}
       <details className="qo-details" data-testid="quant-next-fold"><summary>다음 할 일</summary><QuantNext mode={modeKey} readOnly /></details>
       <details className="qo-details" data-testid="quant-detail-fold">
         <summary>지난 자료{mode && mode.alerts.length > 0 && <span>확인할 일 {mode.alerts.length}건</span>}</summary>

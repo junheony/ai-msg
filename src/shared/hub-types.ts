@@ -167,6 +167,8 @@ export interface HubMode {
   nexus?: NexusHome;
   /** Trading Room only: the merged read-only view of the two bots (:8830 트레이딩룸, :8771/:8793 트레이딩-ver2). */
   trading?: TradingMerged;
+  /** QUANT only: 오더북 수집 품질 · 디스크 정리 · IOC 실시간 채점 (Quant 파일 읽기 전용, 쉬운 한국어로 바꾼 값). */
+  quantCollect?: import('./quant-collect').QuantCollectView;
   /** 게임 스튜디오 only: the gamified studio view (manifests in studio/games/*.json + ~/jobs agents). */
   studio?: GameStudio;
   /** 영상 only: the Shorts 공장 project (~/shorts_status files, read-only), shown as the mode's second tab. */

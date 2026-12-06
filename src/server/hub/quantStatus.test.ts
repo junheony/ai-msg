@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HubCardItem, HubSection } from '../../shared/hub-types';
-import { QUANT_COLLECTORS_FILE, QUANT_DATA_QUALITY_FILE, QUANT_STATUS_FILE, dataQualitySection, dataQualitySections, dqSinceKst, quantStatusSections, readQuantStatus } from './quantStatus';
+import { QUANT_COLLECTORS_FILE, QUANT_STATUS_FILE, dataQualitySection, dataQualitySections, dqSinceKst, quantStatusSections, readQuantStatus } from './quantStatus';
 import type { HubDeps } from './shared';
 
 const GEN = Date.parse('2026-11-20T01:50:15+09:00');
@@ -254,8 +254,8 @@ describe('readQuantStatus', () => {
     files[QUANT_STATUS_FILE] = JSON.stringify(feed({ issues: [{ engine: 'Han', level: 'warn', text: 'x' }] }));
     const b = await readQuantStatus(d, GEN);
     expect(reads).toEqual([
-      `${HOME}/${QUANT_STATUS_FILE}`, `${HOME}/${QUANT_COLLECTORS_FILE}`, `${HOME}/${QUANT_DATA_QUALITY_FILE}`,
-      `${HOME}/${QUANT_STATUS_FILE}`, `${HOME}/${QUANT_COLLECTORS_FILE}`, `${HOME}/${QUANT_DATA_QUALITY_FILE}`,
+      `${HOME}/${QUANT_STATUS_FILE}`, `${HOME}/${QUANT_COLLECTORS_FILE}`,
+      `${HOME}/${QUANT_STATUS_FILE}`, `${HOME}/${QUANT_COLLECTORS_FILE}`,
     ]);
     expect([a.issues, b.issues]).toEqual([0, 1]);
   });
@@ -435,7 +435,7 @@ describe('dataQualitySections (QUANT 탭 수집 품질 카드, Quant schema)', (
     const stale = dataQualitySections(dq, Date.parse('2026-12-04T21:40:41+09:00'));
     expect(stale[0]!.title).toContain('자료가 오래됐어요');
   });
-  it('is only added when asked for, and readQuantStatus always asks', async () => {
+  it('is only added when asked for (the QUANT tab draws quality from quantCollect instead)', async () => {
     expect(quantStatusSections(feed(), GEN).sections.some((x) => x.title.startsWith('수집 품질'))).toBe(false);
     expect(quantStatusSections(feed(), GEN, undefined, null).sections.some((x) => x.title.startsWith('수집 품질'))).toBe(true);
     expect(quantStatusSections(feed(), GEN, undefined, dq).sections.some((x) => x.title.startsWith('시장 커버리지'))).toBe(true);

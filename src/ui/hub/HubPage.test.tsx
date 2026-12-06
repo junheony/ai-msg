@@ -7,6 +7,7 @@ import { TabTopProvider } from './controls/TabNext';
 import { HubOverview } from './HubOverview';
 import { hubStatusFixture } from './__fixtures__/status';
 import { ownerSnapshotSections } from '../../server/hub/quantOwnerSnapshot';
+import type { HubSection } from '../../shared/hub-types';
 
 // The two Trading panels have their own tests (sr/SrPanel.test.tsx, lab/LabPanel.test.tsx, TradingRoom.test.tsx); the
 // page test only needs their frames. `paperBadge` is pure and the source strip uses it, so the real one stays.
@@ -32,7 +33,7 @@ it('uses approval wording and readable percentages without changing token symbol
   expect(quantText('화면 합치기 (#25) · PR #123')).toBe('화면 합치기 · 변경안');
   expect(quantText('한 IOC 시험')).toBe('한 즉시 체결 시험');
   expect(quantText('IOC 손익')).toBe('즉시 체결 손익');
-  expect(quantSection({ kind: 'table', title: '남은 결정', open: true, columns: ['ID', '결정', '상태', '갱신 시각'], rows: [['between_entry_live', '사이 진입 라이브', '오너 승인 대기', '12-06 17:35']] }).rows[0]?.[0]).toBe('between_entry_live');
+  expect((quantSection({ kind: 'table', title: '남은 결정', open: true, columns: ['ID', '결정', '상태', '갱신 시각'], rows: [['between_entry_live', '사이 진입 라이브', '오너 승인 대기', '12-06 17:35']] }) as Extract<HubSection, { kind: 'table' }>).rows[0]?.[0]).toBe('between_entry_live');
 
 });
 
