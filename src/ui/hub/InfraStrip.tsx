@@ -1,81 +1,177 @@
-import type { InfraDevice, InfraDisk, InfraTailDevice, InfraView } from '../../shared/infra-health';
-import { INFRA_DISK_WARN_PCT } from '../../shared/infra-health';
+import type { InfraDevice, InfraDisk, InfraGroup, InfraTailDevice, InfraView } from '../../shared/infra-health';
+import { INFRA_DISK_WARN_PCT, INFRA_LINUX_MEM_WARN_GB } from '../../shared/infra-health';
 import { relTime } from './time';
 import './infra.css';
 
+/*
+ * 개요 맨 위 「서버·기기 상태」. Presentation only: the view (devices, tailnet, warnings) comes from /api/hub/infra as before.
+ * Order: one tailnet line → devices that need a look (full width, the number that matters first) → devices we could not
+ * read (visible, never folded) → every healthy device as one aligned row. One severity scale everywhere: ok · warn · bad,
+ * plus a dashed "none" for 확인 불가. Nothing else carries colour.
+ */
+
 const KST_STAMP = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+/** CPU is busy when the 1-minute load passes 1.5× the cores (a queue, not a blip); without a load figure, CPU ≥ 95%. */
+export const INFRA_LOAD_WARN_PER_CORE = 1.5;
+export const INFRA_CPU_HOT_PCT = 90;
 const pct = (n: number | null): string => (n === null ? '—' : `${Math.round(n)}%`);
 const gb = (n: number | null): string => (n === null ? '—' : n >= 1000 ? `${(n / 1000).toFixed(1)}TB` : n < 10 ? `${n.toFixed(1)}GB` : `${Math.round(n)}GB`);
-const diskTone = (n: number | null): 'ok' | 'warn' | 'bad' | 'none' => (n === null ? 'none' : n > 95 ? 'bad' : n > INFRA_DISK_WARN_PCT ? 'warn' : 'ok');
+type Tone = 'ok' | 'warn' | 'bad' | 'none';
+const diskTone = (n: number | null): Tone => (n === null ? 'none' : n > 95 ? 'bad' : n > INFRA_DISK_WARN_PCT ? 'warn' : 'ok');
 
-/** The state of one device in a word: the word is always there, colour only marks the square. */
+/** Load per core, when both are known. */
+const perCore = (d: InfraDevice): number | null => (d.load1 !== null && d.cores ? d.load1 / d.cores : null);
+/** The CPU is the problem (the server's rules have no CPU line; this one is shown, not stored). */
+export function cpuBusy(d: InfraDevice): boolean {
+  if (d.online === false) return false;
+  const pc = perCore(d);
+  return pc !== null ? pc >= INFRA_LOAD_WARN_PER_CORE : d.cpuPct !== null && d.cpuPct >= 95;
+}
+
+/** The state of one device in a word: the word is always there, colour only marks the dot. */
 export function deviceState(d: InfraDevice): { lamp: 'bad' | 'warn' | 'ok' | 'none'; word: string } {
   if (d.online === false) return { lamp: 'bad', word: '꺼짐' };
-  if (d.warnings.some((w) => w.kind !== 'stale')) return { lamp: 'warn', word: '확인' };
+  if (d.warnings.some((w) => w.kind !== 'stale') || cpuBusy(d)) return { lamp: 'warn', word: '확인' };
   if (d.measuredAt === null) return { lamp: 'none', word: '확인 불가' };
   if (d.warnings.length) return { lamp: 'warn', word: '오래됨' };
   return { lamp: 'ok', word: '정상' };
 }
 const worstDisk = (d: InfraDevice): InfraDisk | null => d.disks.reduce<InfraDisk | null>((m, k) => (k.usedPct !== null && (m === null || k.usedPct > (m.usedPct ?? -1)) ? k : m), null);
 
-function Bar({ v }: { v: number | null }) {
-  const t = diskTone(v);
-  return <span className="ib-bar" data-tone={t} aria-hidden="true"><i style={{ width: `${v === null ? 0 : Math.min(100, Math.max(0, v))}%` }} /></span>;
+/** One problem: the figure that matters, then one plain sentence. */
+export interface Issue { key: string; fig: string; say: string; tone: 'warn' | 'bad' }
+export function issuesOf(d: InfraDevice, now: number): Issue[] {
+  const out: Issue[] = [];
+  for (const w of d.warnings) {
+    if (w.kind === 'offline') out.push({ key: 'off', fig: '꺼짐', say: w.say, tone: 'bad' });
+    else if (w.kind === 'swap') out.push({ key: 'swap', fig: pct(d.swapPct), say: `스왑(임시 메모리)이 찼어요 — 남은 메모리 ${gb(d.memAvailGb)}${d.memTotalGb !== null ? ` / ${gb(d.memTotalGb)}` : ''}`, tone: 'warn' });
+    else if (w.kind === 'memory') out.push({ key: 'mem', fig: gb(d.memAvailGb), say: d.id === 'linux' ? `남은 메모리가 ${INFRA_LINUX_MEM_WARN_GB}GB 아래예요` : `남은 메모리가 빠듯해요${d.memTotalGb !== null ? ` (전체 ${gb(d.memTotalGb)}` : ''}${d.swapPct !== null ? `, 스왑 ${pct(d.swapPct)})` : d.memTotalGb !== null ? ')' : ''}`, tone: 'warn' });
+    else if (w.kind === 'stale') out.push({ key: 'stale', fig: relTime(d.measuredAt, now), say: '측정값이 15분 넘게 안 바뀌었어요', tone: 'warn' });
+  }
+  for (const k of d.disks) {
+    if (k.usedPct !== null && k.usedPct > INFRA_DISK_WARN_PCT) out.push({ key: `disk:${k.mount}`, fig: pct(k.usedPct), say: `${k.mount} 디스크가 거의 찼어요${k.availGb !== null ? ` — 남은 ${gb(k.availGb)}` : ''}`, tone: diskTone(k.usedPct) === 'bad' ? 'bad' : 'warn' });
+  }
+  if (cpuBusy(d)) {
+    const pc = perCore(d);
+    out.push({ key: 'cpu', fig: pct(d.cpuPct), say: pc !== null ? `CPU가 꽉 찼어요 — 부하 ${d.load1!.toFixed(1)}, 코어 ${d.cores}개의 ${pc.toFixed(1)}배` : 'CPU가 꽉 찼어요', tone: 'warn' });
+  }
+  const order = (i: Issue) => (i.tone === 'bad' ? 0 : 1);
+  return out.sort((a, b) => order(a) - order(b));
 }
+/** Back-compat: the reasons as plain lines. */
+export function whyLines(d: InfraDevice, now = Date.now()): string[] { return issuesOf(d, now).map((i) => `${i.fig} ${i.say}`); }
 
-function Disks({ disks }: { disks: InfraDisk[] }) {
-  if (disks.length === 0) return <p className="ib-memo">디스크 값을 읽지 못했어요</p>;
+type DiskRole = 'sys' | 'data' | 'backup';
+const roleOf = (mount: string): DiskRole => (/^\/mnt\/qbk\d*$/.test(mount) ? 'backup' : mount === '/' || mount.startsWith('/ ') ? 'sys' : 'data');
+const ROLE_NAME: Record<DiskRole, string> = { sys: '시스템', data: '데이터', backup: '백업 HDD' };
+
+function DiskRow({ k }: { k: InfraDisk }) {
+  const t = diskTone(k.usedPct);
+  if (k.usedPct === null) return <li className="ib-dk" data-tone="none"><span className="ib-dm">{k.mount}</span><span className="ib-dn">{k.note ?? '값 없음'}</span></li>;
   return (
-    <ul className="ib-disks">
-      {disks.map((k) => (
-        <li key={k.mount} data-tone={diskTone(k.usedPct)} data-off={k.usedPct === null ? '1' : '0'}>
-          <span className="ib-dm">{k.mount}</span>
-          <Bar v={k.usedPct} />
-          <b className="ib-dp num">{k.usedPct === null ? (k.note ?? '—') : pct(k.usedPct)}</b>
-          <span className="ib-dl num">{k.availGb !== null ? `남은 ${gb(k.availGb)}` : ''}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-const memLine = (d: InfraDevice): string => (d.memAvailGb === null ? '—' : `${gb(d.memAvailGb)} 남음${d.memTotalGb !== null ? ` / ${gb(d.memTotalGb)}` : ''}`);
-const loadLine = (d: InfraDevice): string => (d.load1 === null ? '—' : `${d.load1.toFixed(1)}${d.cores ? ` / 코어 ${d.cores}` : ''}`);
-
-/** The reasons on a card: one line for all full disks (the bars below show which), every other warning as it is. */
-export function whyLines(d: InfraDevice): string[] {
-  const full = d.disks.filter((k) => k.usedPct !== null && k.usedPct > INFRA_DISK_WARN_PCT);
-  const rest = d.warnings.filter((w) => w.kind !== 'disk').map((w) => w.say);
-  return full.length ? [`디스크 ${full.length}곳이 ${INFRA_DISK_WARN_PCT}%를 넘었어요 — ${full.map((k) => `${k.mount} ${Math.round(k.usedPct ?? 0)}%`).join(' · ')}`, ...rest] : rest;
-}
-
-function Card({ d, now }: { d: InfraDevice; now: number }) {
-  const s = deviceState(d);
-  const why = whyLines(d);
-  return (
-    <li className="ib-card" data-lamp={s.lamp} data-testid={`ib-card-${d.id}`} data-wide={d.disks.length > 3 ? '1' : '0'}>
-      <div className="ib-top"><span className="ib-name">{d.name}</span><span className="ib-word"><i className="ib-mark" aria-hidden="true" />{s.word}</span></div>
-      {why.length > 0 && <ul className="ib-why">{why.map((t) => <li key={t}>{t}</li>)}</ul>}
-      <dl className="ib-nums">
-        <div><dt>CPU</dt><dd className="num">{pct(d.cpuPct)}</dd></div>
-        <div><dt>메모리</dt><dd className="num">{memLine(d)}</dd></div>
-        <div><dt>부하</dt><dd className="num">{loadLine(d)}</dd></div>
-      </dl>
-      {d.online !== false && <Disks disks={d.disks} />}
-      {d.memo && <p className="ib-memo">{d.memo}</p>}
-      <p className="ib-at">{d.measuredAt ? `측정 ${relTime(d.measuredAt, now)}` : '측정값 없음'}{d.source === 'quant' ? ' · Quant 점검' : ''}</p>
+    <li className="ib-dk" data-tone={t}>
+      <span className="ib-dm">{k.mount}</span>
+      <span className="ib-bar" aria-hidden="true"><i style={{ width: `${Math.min(100, Math.max(0, k.usedPct))}%` }} /></span>
+      <b className="ib-dp num">{pct(k.usedPct)}</b>
+      <span className="ib-dl num">{k.availGb !== null ? `${gb(k.availGb)} 남음` : ''}</span>
     </li>
   );
 }
 
-function Row({ d }: { d: InfraDevice }) {
-  const w = worstDisk(d);
+/** Disks by role. Over-threshold ones always show; a set of healthy backup disks folds into one line. */
+function Disks({ disks }: { disks: InfraDisk[] }) {
+  if (disks.length === 0) return <p className="ib-memo">디스크 값을 읽지 못했어요</p>;
+  const groups = (['sys', 'data', 'backup'] as DiskRole[]).map((r) => ({ r, ks: disks.filter((k) => roleOf(k.mount) === r).sort((a, b) => (b.usedPct ?? -1) - (a.usedPct ?? -1)) })).filter((g) => g.ks.length);
   return (
-    <li className="ib-row" data-testid={`ib-row-${d.id}`}>
-      <span className="ib-rname"><i className="ib-mark" data-lamp="ok" aria-hidden="true" />{d.name}</span>
-      <span className="ib-rv"><em>CPU</em><b className="num">{pct(d.cpuPct)}</b></span>
+    <div className="ib-disks">
+      {groups.map(({ r, ks }) => {
+        const hot = ks.filter((k) => diskTone(k.usedPct) !== 'ok');
+        if (r === 'backup' && ks.length > 2) {
+          const calm = ks.filter((k) => diskTone(k.usedPct) === 'ok');
+          const ps = calm.map((k) => k.usedPct ?? 0);
+          const free = calm.reduce((s, k) => s + (k.availGb ?? 0), 0);
+          return (
+            <div className="ib-dg" key={r}>
+              <p className="ib-dgh">{ROLE_NAME[r]} <span className="num">{ks.length}개</span></p>
+              {hot.length > 0 && <ul className="ib-dks">{hot.map((k) => <DiskRow key={k.mount} k={k} />)}</ul>}
+              {calm.length > 0 && (
+                <details className="ib-fold ib-bk" data-testid="ib-backup">
+                  <summary><span>{hot.length ? `나머지 ${calm.length}개` : '모두 여유 있어요'}</span><span className="ib-bks num">{Math.round(Math.min(...ps))}–{Math.round(Math.max(...ps))}% 사용 · {gb(free)} 남음</span></summary>
+                  <ul className="ib-dks">{calm.map((k) => <DiskRow key={k.mount} k={k} />)}</ul>
+                </details>
+              )}
+            </div>
+          );
+        }
+        return (
+          <div className="ib-dg" key={r}>
+            {groups.length > 1 && <p className="ib-dgh">{ROLE_NAME[r]}</p>}
+            <ul className="ib-dks">{ks.map((k) => <DiskRow key={k.mount} k={k} />)}</ul>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function Card({ d, now }: { d: InfraDevice; now: number }) {
+  const s = deviceState(d);
+  const issues = issuesOf(d, now);
+  const busy = cpuBusy(d);
+  const memLow = d.warnings.some((w) => w.kind === 'memory' || w.kind === 'swap');
+  const wide = d.disks.length > 3;
+  const nums = d.online === false ? null : (
+    <dl className="ib-nums">
+      <div data-hot={busy || (d.cpuPct ?? 0) >= INFRA_CPU_HOT_PCT ? '1' : '0'}><dt>CPU</dt><dd className="num">{pct(d.cpuPct)}</dd></div>
+      <div data-hot={busy ? '1' : '0'}><dt>부하{d.cores ? ` · 코어 ${d.cores}` : ''}</dt><dd className="num">{d.load1 === null ? '—' : d.load1.toFixed(1)}</dd></div>
+      <div data-hot={memLow ? '1' : '0'}><dt>남은 메모리</dt><dd className="num">{gb(d.memAvailGb)}{d.memTotalGb !== null && <small> / {gb(d.memTotalGb)}</small>}</dd></div>
+      {d.swapPct !== null && <div data-hot={d.warnings.some((w) => w.kind === 'swap') ? '1' : '0'}><dt>스왑</dt><dd className="num">{pct(d.swapPct)}</dd></div>}
+    </dl>
+  );
+  return (
+    <li className="ib-card" data-lamp={s.lamp} data-testid={`ib-card-${d.id}`} data-wide={wide ? '1' : '0'}>
+      <div className="ib-cl">
+        <div className="ib-top">
+          <span className="ib-name"><i className="ib-dot" aria-hidden="true" />{d.name}</span>
+          <span className="ib-word">{s.word}</span>
+        </div>
+        {issues.length > 0 && (
+          <ul className="ib-iss">
+            {issues.map((i) => <li key={i.key} data-tone={i.tone}><b className="ib-fig num">{i.fig}</b><span>{i.say}</span></li>)}
+          </ul>
+        )}
+        {wide && nums}
+        <p className="ib-at">{d.measuredAt ? `측정 ${relTime(d.measuredAt, now)}` : '측정값 없음'}{d.source === 'quant' ? ' · Quant 점검' : ''}</p>
+      </div>
+      {d.online !== false && (
+        <div className="ib-cr">
+          {!wide && nums}
+          <Disks disks={d.disks} />
+          {d.memo && <p className="ib-memo">{d.memo}</p>}
+        </div>
+      )}
+      {d.online === false && d.memo && <p className="ib-memo">{d.memo}</p>}
+    </li>
+  );
+}
+
+const GROUP_NAME: Record<InfraGroup, string> = { main: '내 기기', watch: '감시 서버', collector: '수집 서버' };
+
+function Row({ d, now }: { d: InfraDevice; now: number }) {
+  const w = worstDisk(d);
+  const cpuHot = (d.cpuPct ?? 0) >= INFRA_CPU_HOT_PCT;
+  return (
+    <li className="ib-row" data-testid={`ib-row-${d.id}`} data-lamp="ok">
+      <span className="ib-rname"><i className="ib-dot" aria-hidden="true" />{d.name}</span>
+      <span className="ib-rv" data-hot={cpuHot ? '1' : '0'}><em>CPU</em><b className="num">{pct(d.cpuPct)}</b></span>
       <span className="ib-rv"><em>메모리</em><b className="num">{d.memAvailGb === null ? '—' : `${gb(d.memAvailGb)} 남음`}</b></span>
-      <span className="ib-rv"><em>디스크</em><b className="num">{w ? `${pct(w.usedPct)} (${w.mount})` : '—'}</b></span>
+      <span className="ib-rv" data-hot={w && diskTone(w.usedPct) !== 'ok' ? '1' : '0'}><em>디스크</em><b className="num">{w ? pct(w.usedPct) : '—'}</b>{w && <span className="ib-rm">{w.mount}</span>}</span>
+      <span className="ib-rt num">{d.measuredAt ? relTime(d.measuredAt, now) : '—'}</span>
+      <span className="ib-mob num" aria-hidden="true">
+        <span data-hot={cpuHot ? '1' : '0'}>CPU <b>{pct(d.cpuPct)}</b></span>
+        <span>메모리 <b>{d.memAvailGb === null ? '—' : `${gb(d.memAvailGb)} 남음`}</b></span>
+        <span data-hot={w && diskTone(w.usedPct) !== 'ok' ? '1' : '0'}>디스크 <b>{w ? pct(w.usedPct) : '—'}</b></span>
+      </span>
     </li>
   );
 }
@@ -88,55 +184,73 @@ function seenText(t: InfraTailDevice, now: number): string {
 
 function Chip({ t, now }: { t: InfraTailDevice; now: number }) {
   return (
-    <li className="ib-chip" data-lamp={t.online ? 'ok' : t.pinned ? 'bad' : 'none'} data-pinned={t.pinned ? '1' : '0'} title={seenText(t, now)}>
-      <i className="ib-mark" aria-hidden="true" />
+    <li className="ib-chip" data-lamp={t.online ? 'ok' : t.pinned ? 'bad' : 'none'} title={seenText(t, now)}>
+      <i className="ib-dot" aria-hidden="true" />
       <span className="ib-cn">{t.name}</span>
-      <span className="ib-cs">{t.online ? '켜짐' : '꺼짐'}</span>
-      {!t.online && <span className="ib-cl">{t.lastSeen ? relTime(t.lastSeen, now) : ''}</span>}
+      <span className="ib-cs">{t.online ? '켜짐' : t.lastSeen ? `${relTime(t.lastSeen, now)} 접속` : '꺼짐'}</span>
     </li>
   );
 }
 
-/** 개요 맨 위 인프라 상태판: 테일넷 먼저, 그 아래 확인할 기기 카드, 정상 기기는 한 줄씩, 못 읽은 곳은 접어서. */
+/** 개요 맨 위 인프라 상태판. */
 export function InfraStrip({ view, now }: { view: InfraView | null | undefined; now: number }) {
   if (view === undefined) return null;
   if (view === null) return <section className="ib" data-testid="infra-board" aria-label="인프라 상태"><p className="ib-empty">인프라 상태를 읽지 못했어요 · 허브가 새 버전이 아니거나 수집기 파일이 아직 없어요</p></section>;
-  const cards = view.devices.filter((d) => deviceState(d).lamp === 'bad' || deviceState(d).lamp === 'warn');
-  const rows = view.devices.filter((d) => deviceState(d).lamp === 'ok');
-  const unread = view.devices.filter((d) => deviceState(d).lamp === 'none');
+  const states = new Map(view.devices.map((d) => [d.id, deviceState(d)]));
+  const lamp = (d: InfraDevice) => states.get(d.id)!.lamp;
+  const cards = view.devices.filter((d) => lamp(d) === 'bad' || lamp(d) === 'warn').sort((a, b) => (lamp(a) === 'bad' ? 0 : 1) - (lamp(b) === 'bad' ? 0 : 1));
+  const rows = view.devices.filter((d) => lamp(d) === 'ok');
+  const unread = view.devices.filter((d) => lamp(d) === 'none');
   const t = view.tailnet;
   const pinned = t.devices.filter((x) => x.pinned);
+  const pinnedOff = pinned.filter((x) => !x.online);
   const rest = t.devices.filter((x) => !x.pinned);
-  const n = view.summary.warnings;
-  const sayAll = n === 0 ? '모두 정상이에요' : `확인할 곳 ${view.summary.devicesWithWarn}곳 · 경고 ${n}건`;
+  // the server counts disk/memory/offline/stale; the CPU line is added here, so the header says what the cards show
+  const cpuOnly = view.devices.filter((d) => cpuBusy(d) && d.warnings.length === 0).length;
+  const n = view.summary.warnings + view.devices.filter((d) => cpuBusy(d)).length;
+  const places = view.summary.devicesWithWarn + cpuOnly;
+  const worst: Tone = cards.some((d) => lamp(d) === 'bad') || view.summary.tailKeyOffline > 0 ? 'bad' : n > 0 ? 'warn' : 'ok';
+  const sayAll = n === 0 ? '모두 정상이에요' : `확인할 곳 ${places}곳 · 경고 ${n}건`;
   const src = view.sources.map((s) => `${s.id === 'msg' ? 'MSG 수집기' : 'Quant 점검'} ${s.asOf ? relTime(s.asOf, now) : (s.note ?? '값 없음')}`).join(' · ');
+  const groups = (['main', 'watch', 'collector'] as InfraGroup[]).map((g) => ({ g, ds: rows.filter((d) => d.group === g) })).filter((x) => x.ds.length);
   return (
     <section className="ib" data-testid="infra-board" data-warn={n > 0 ? '1' : '0'} aria-label="인프라 상태">
       <header className="ib-head">
         <h2 className="ib-h">서버·기기 상태</h2>
-        <p className="ib-say" data-warn={n > 0 ? '1' : '0'}><b>{sayAll}</b></p>
+        <p className="ib-say" data-lamp={worst}><i className="ib-dot" aria-hidden="true" /><b>{sayAll}</b></p>
       </header>
       <div className="ib-tail" data-testid="ib-tailnet">
-        <p className="ib-tl"><b>테일넷</b>{t.ok ? <span className="num"> 켜진 기기 {view.summary.tailOnline} / {view.summary.tailTotal}대</span> : <span> {t.error ?? '읽지 못했어요'}</span>}{view.summary.tailKeyOffline > 0 && <span className="ib-tw"> · 내 기기 {view.summary.tailKeyOffline}대 꺼짐</span>}</p>
-        {t.ok && (
-          <>
-            <ul className="ib-chips">{pinned.map((x) => <Chip key={x.name} t={x} now={now} />)}</ul>
-            {rest.length > 0 && (
-              <details className="ib-more"><summary>나머지 {rest.length}대 보기 <span className="ib-quiet">(꺼진 기기는 마지막 접속 시각)</span></summary>
-                <ul className="ib-chips">{rest.map((x) => <Chip key={x.name} t={x} now={now} />)}</ul>
-              </details>
-            )}
-          </>
+        <p className="ib-tl">
+          <b>테일넷</b>
+          {t.ok ? <span className="num">켜진 기기 {view.summary.tailOnline} / {view.summary.tailTotal}대</span> : <span className="ib-tw">{t.error ?? '읽지 못했어요'}</span>}
+          {t.ok && pinned.length > 0 && (view.summary.tailKeyOffline > 0 ? <span className="ib-tw">내 기기 {view.summary.tailKeyOffline}대 꺼짐</span> : <span>내 기기 {pinned.length}대 모두 켜짐</span>)}
+        </p>
+        {t.ok && pinnedOff.length > 0 && <ul className="ib-chips">{pinnedOff.map((x) => <Chip key={x.name} t={x} now={now} />)}</ul>}
+        {t.ok && rest.length > 0 && (
+          <details className="ib-fold ib-more"><summary><span>나머지 {rest.length}대 보기</span><span className="ib-quiet">꺼진 기기는 마지막 접속 시각</span></summary>
+            <ul className="ib-chips ib-grid">{[...rest].sort((a, b) => Number(b.online) - Number(a.online)).map((x) => <Chip key={x.name} t={x} now={now} />)}</ul>
+          </details>
         )}
       </div>
-      {cards.length > 0 && <ul className="ib-cards">{cards.map((d) => <Card key={d.id} d={d} now={now} />)}</ul>}
-      {rows.length > 0 && <ul className="ib-rows" aria-label="정상인 기기">{rows.map((d) => <Row key={d.id} d={d} />)}</ul>}
+      {cards.length > 0 && <ul className="ib-cards" aria-label="확인할 기기">{cards.map((d) => <Card key={d.id} d={d} now={now} />)}</ul>}
       {unread.length > 0 && (
-        <details className="ib-unread" data-testid="ib-unread"><summary>확인 불가 {unread.length}곳 (값을 못 읽었어요)</summary>
-          <ul>{unread.map((d) => <li key={d.id}><b>{d.name}</b> · {d.memo ?? '값 없음'}</li>)}</ul>
-        </details>
+        <div className="ib-unread" data-testid="ib-unread" data-lamp="none">
+          <p className="ib-uh"><i className="ib-dot" aria-hidden="true" /><b>확인 불가 {unread.length}곳</b><span>값을 못 읽었어요 · 정상으로 보지 않아요</span></p>
+          <ul>{unread.map((d) => <li key={d.id}><b>{d.name}</b><span>{d.memo ?? '값 없음'}</span></li>)}</ul>
+        </div>
       )}
-      <p className="ib-foot">{src} · 읽기만 해요 (끄거나 바꾸지 않아요) · 기준: 디스크 {INFRA_DISK_WARN_PCT}% 넘음, 리눅스 서버 남은 메모리 30GB 미만, 기기 꺼짐</p>
+      {rows.length > 0 && (
+        <div className="ib-list">
+          <div className="ib-lh" aria-hidden="true"><span>정상 {rows.length}대</span><span>CPU</span><span>남은 메모리</span><span>가장 찬 디스크</span><span>측정</span></div>
+          {groups.map(({ g, ds }) => (
+            <div className="ib-lg" key={g}>
+              <p className="ib-lgh">{GROUP_NAME[g]}</p>
+              <ul className="ib-rows" aria-label={`정상인 기기 · ${GROUP_NAME[g]}`}>{ds.map((d) => <Row key={d.id} d={d} now={now} />)}</ul>
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="ib-foot">{src} · 읽기만 해요 (끄거나 바꾸지 않아요) · 기준: 디스크 {INFRA_DISK_WARN_PCT}% 넘음, 부하가 코어의 {INFRA_LOAD_WARN_PER_CORE}배 넘음, 리눅스 서버 남은 메모리 {INFRA_LINUX_MEM_WARN_GB}GB 미만, 기기 꺼짐</p>
     </section>
   );
 }

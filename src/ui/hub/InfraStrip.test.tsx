@@ -3,7 +3,7 @@
  *  unmeasured ones folded under 확인 불가 — never drawn as healthy. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
-import { InfraStrip, deviceState } from './InfraStrip';
+import { InfraStrip, cpuBusy, deviceState } from './InfraStrip';
 import { buildInfraView, type FeedInput, type InfraView } from '../../shared/infra-health';
 
 afterEach(cleanup);
@@ -47,10 +47,12 @@ describe('InfraStrip', () => {
     expect(board.firstElementChild!.tagName).toBe('HEADER');
     expect(board.children[1]).toBe(tail); // tailnet is the first block under the heading
   });
-  it('warned devices are cards with the reason, normal ones one line, unmeasured ones folded', () => {
+  it('warned devices are cards with the reason, normal ones one line, unmeasured ones listed in plain sight', () => {
     render(<InfraStrip view={view()} now={NOW} />);
     const lin = screen.getByTestId('ib-card-linux');
-    expect(lin.textContent).toContain('디스크 1곳이 85%를 넘었어요 — /mnt/data 95%');
+    const disk = within(lin).getByText('/mnt/data 디스크가 거의 찼어요 — 남은 103GB').closest('li')!;
+    expect(disk.textContent).toContain('95%'); // the figure that matters leads the sentence
+    expect(disk.getAttribute('data-tone')).toBe('warn');
     expect(lin.textContent).toContain('확인');
     expect(lin.textContent).toContain('연결 안 됨'); // the unmounted disk is said, not drawn as 0%
     expect(screen.getByTestId('ib-card-macbook').textContent).toContain('꺼짐');
@@ -59,6 +61,26 @@ describe('InfraStrip', () => {
     const unread = screen.getByTestId('ib-unread');
     expect(unread.textContent).toContain('업비트');
     expect(unread.textContent).toContain('확인 불가');
+    expect(unread.tagName).not.toBe('DETAILS'); // visible, never folded
+  });
+  it('a CPU queue (load past 1.5× the cores) is a warning even when the server rules say nothing, and the header counts it', () => {
+    const busy = buildInfraView({ ...own, doc: { generated_at: iso(1), devices: [dev('linux', '리눅스 서버', { cpu_pct: 99.6, load1: 81.6, cores: 16, mem_avail_gb: 160, mem_total_gb: 200 })], tailnet: { as_of: iso(1), ok: true, error: null, devices: [] } } }, none, NOW);
+    render(<InfraStrip view={busy} now={NOW} />);
+    const lin = screen.getByTestId('ib-card-linux');
+    expect(lin.textContent).toContain('CPU가 꽉 찼어요 — 부하 81.6, 코어 16개의 5.1배');
+    expect(screen.getByTestId('infra-board').textContent).toContain('확인할 곳 1곳 · 경고 1건');
+    expect(cpuBusy(busy.devices.find((d) => d.id === 'linux')!)).toBe(true);
+  });
+  it('healthy backup disks fold into one line; a full one stays out', () => {
+    const qbk = (n: number, p: number) => ({ mount: `/mnt/qbk${n}`, used_pct: p, avail_gb: 7000 });
+    const v = buildInfraView({ ...own, doc: { generated_at: iso(1), devices: [dev('linux', '리눅스 서버', { mem_avail_gb: 160, mem_total_gb: 200, disks: [{ mount: '/', used_pct: 80 }, { mount: '/mnt/data2', used_pct: 93, avail_gb: 134 }, qbk(1, 9), qbk(2, 20), qbk(3, 90), qbk(4, 7)] })], tailnet: { as_of: iso(1), ok: true, error: null, devices: [] } } }, none, NOW);
+    render(<InfraStrip view={v} now={NOW} />);
+    const fold = screen.getByTestId('ib-backup');
+    expect(fold.tagName).toBe('DETAILS');
+    expect(fold.querySelector('summary')!.textContent).toContain('나머지 3개');
+    expect(fold.querySelector('summary')!.textContent).toContain('7–20% 사용');
+    expect(fold.textContent).not.toContain('/mnt/qbk3'); // 90% is drawn outside the fold
+    expect(screen.getByTestId('ib-card-linux').textContent).toContain('/mnt/qbk3');
   });
   it('all calm: says 모두 정상, no card', () => {
     const calm = buildInfraView({ ...own, doc: { generated_at: iso(1), devices: [dev('linux', '리눅스 서버', { mem_avail_gb: 100 })], tailnet: { as_of: iso(1), ok: true, error: null, devices: [{ name: '리눅스 서버', os: 'linux', online: true, last_seen: null, pinned: true }] } } }, none, NOW);
