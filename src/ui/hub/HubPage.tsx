@@ -342,18 +342,20 @@ export function SectionView({ s: source, name, static: isStatic = false, lead = 
   const count = sectionCount(s);
   // A short note reads beside the title; a long or technical one (how the collector counts, which files it reads) folds
   // under 집계 기준 at the end of the section, so the header stays one quiet line.
-  const aboutNote = !!s.note && isAboutNote(s.note);
+  const quantCaption = name === 'QUANT' && s.open === true ? s.note : undefined;
+  const aboutNote = !!s.note && !quantCaption && isAboutNote(s.note);
   const head = (
     <>
       <span className="sec-title">{s.title}</span>
       {s.kind === 'group' && s.badge && <span className={`grp-badge${s.sim ? ' sim' : ''}`} data-testid="group-badge">{s.badge}</span>}
-      {s.note && !aboutNote && <span className="n" title={s.note}>{plain(s.note)}</span>}
+      {s.note && !aboutNote && !quantCaption && <span className="n" title={s.note}>{plain(s.note)}</span>}
       {count !== null && <span className={`cnt${s.kind === 'steps' ? ' frac' : ''}`}>{count}</span>}
     </>
   );
   const body = (
       <div className="b">
         {extra}
+        {quantCaption && <p className="qo-caption">{quantCaption}</p>}
         {s.kind === 'kv' && (s.rows.length === 0 ? <div className="sec-empty">자료 없음</div> : <div className="kv">{s.rows.map(([k, v], i) => <div key={i}><span>{k}</span><b>{v}</b></div>)}</div>)}
         {s.kind === 'table' && <Table s={s} />}
         {s.kind === 'list' && (s.items.length === 0 ? <div className="sec-empty">항목 없음</div> : (

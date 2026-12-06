@@ -210,12 +210,15 @@ export function QuantStatusCards({ s, collection = false }: { s: Extract<import(
       <div className="qo-status-list">
         {s.items.map((card) => {
           const [main, ...rest] = card.rows;
+          // Historical trial totals stay folded even when the current trial is unavailable.
+          const secondary = rest.filter((row) => row.label !== '지난 시험 손익').slice(0, collection ? 3 : 2);
+          const details = rest.filter((row) => !secondary.includes(row));
           return <article className="qo-account" key={card.title} aria-label={card.title}>
             <div className="qo-account-head"><h3>{card.title}</h3><span className={`qo-state ${card.badgeTone ?? ''}`}><i aria-hidden="true" />{card.badge || '확인 불가'}</span></div>
             {card.sub && <p className="qo-account-mode">{card.sub}</p>}
             {main && <dl className="qo-main"><dt>{main.label}</dt><dd className={`${pnlTone(main.value)}${main.value === '확인 불가' ? ' missing' : ''}`}>{main.value}</dd></dl>}
-            <dl className="qo-secondary">{rest.slice(0, collection ? 3 : 2).map((row) => <div key={row.label}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}</dl>
-            {(rest.length > (collection ? 3 : 2) || card.note) && <details className="qo-account-details"><summary>자세히</summary><dl className="qo-secondary">{rest.slice(collection ? 3 : 2).map((row) => <div key={row.label}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}</dl>{card.note && <p>{card.note}</p>}</details>}
+            <dl className="qo-secondary">{secondary.map((row) => <div key={row.label}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}</dl>
+            {(details.length > 0 || card.note || card.detail) && <details className="qo-account-details"><summary>자세히</summary><dl className="qo-secondary">{details.map((row) => <div key={row.label}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}</dl>{card.note && <p>{card.note}</p>}{card.detail && <p>{card.detail}</p>}</details>}
           </article>;
         })}
       </div>
@@ -223,14 +226,18 @@ export function QuantStatusCards({ s, collection = false }: { s: Extract<import(
   );
 }
 
-/** Current results stay numeric; a tile carries only the first line of its explanation. */
+/** Results retain their measurement period; missing readings are plain text. */
 export function QuantTiles({ s }: { s: Extract<import('../../shared/hub-types').HubSection, { kind: 'kvgrid' }> }) {
   return <section className="qo-results" aria-label={s.title} data-testid="quant-result-tiles">
     <div className="qo-heading"><h2>{s.title}</h2></div>
+    {s.note && <p className="qo-caption">{s.note}</p>}
     <dl className="qo-tiles">{s.rows.map((row, i) => {
-      const note = (row.desc || row.sub || '').split(/\r?\n/, 1)[0]!.trim();
+      const period = row.sub?.startsWith('구간 ') ? row.sub : '';
+      const note = (row.desc || (period ? '' : row.sub) || '').split(/\r?\n/, 1)[0]!.trim();
+      const missing = !row.value || ['읽기 실패', '확인 불가', '—'].includes(row.value);
       return <div className="qo-tile" key={`${row.label}#${i}`}>
-        <dt>{row.label}</dt><dd className={`qo-tile-value ${pnlTone(row.value)}`}>{row.value || '확인 불가'}</dd>
+        <dt>{row.label}</dt><dd className={`qo-tile-value ${missing ? 'missing' : pnlTone(row.value)}`}>{row.value || '확인 불가'}</dd>
+        {period && <dd className="qo-tile-period">{period}</dd>}
         {note && <dd className="qo-tile-note" title={note}>{note}</dd>}
       </div>;
     })}</dl>

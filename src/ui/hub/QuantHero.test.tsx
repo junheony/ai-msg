@@ -5,7 +5,7 @@ import { hanSection } from '../../server/hub/quantHan';
 import type { HubSection } from '../../shared/hub-types';
 import { groupTimeline, isOwnerDecision, isResult, splitRecs } from './controls/TabNext';
 import { sectionCount } from './HubPage';
-import { chipWon, floorSentence, heroVerdict, leftText, pnlTone, QuantHero, QuantStatusCards, ringSentence, stampOf, strategyHead, wonText } from './QuantHero';
+import { chipWon, floorSentence, heroVerdict, leftText, pnlTone, QuantHero, QuantStatusCards, QuantTiles, ringSentence, stampOf, strategyHead, wonText } from './QuantHero';
 import { FriendCards, dayTip, exchangeMark, friendsHead, initialOf, leftOut, monthLabel, wonExact, wonShort, wonTip } from './QuantFriends';
 import type { HubFriendCards } from '../../shared/hub-types';
 
@@ -272,7 +272,7 @@ describe('QUANT 친구 봇 카드 (P1-Q1: 제목과 카드가 같은 기간)', (
   });
   it('이전 관측 시각은 접지 않고 카드 위에 보인다', () => {
     render(<FriendCards b={bots()} note="실계좌 관측 · 우리 계정과 합산하지 않음 · 관측 12-04 13:00 · 이전 자료" />);
-    expect(screen.getByTestId('qf-freshness').textContent).toBe('관측 12-04 13:00 · 이전 자료');
+    expect(screen.getByTestId('qf-freshness').textContent).toBe('실계좌 관측 · 우리 계정과 합산하지 않음 · 관측 12-04 13:00 · 이전 자료');
     expect(screen.getByTestId('qf-freshness').closest('details')).toBeNull();
   });
   it('30일 자료가 모자라면 「n일치」를 붙인다', () => {
@@ -283,6 +283,39 @@ describe('QUANT 친구 봇 카드 (P1-Q1: 제목과 카드가 같은 기간)', (
 
 
 describe('owner account tiles', () => {
+  it.each([true, false])('keeps historical trial PnL folded when current trial exists: %s', (hasTrial) => {
+    render(<QuantStatusCards s={{ kind: 'cards', title: '우리 계정 3개', note: '계정별 관측 결과', items: [{ title: '한', sub: '실계좌 · 읽기 전용', rows: [
+      { label: '마지막 기록 2026-11-21', value: '−12,000원' },
+      { label: '누적 손익 · 시험 제외', value: '+100원' },
+      ...(hasTrial ? [{ label: '시험 구간 12/4 01:12–21:37', value: '−947원' }] : []),
+      { label: '지난 시험 손익', value: '−2,680원' },
+    ] }] }} />);
+    expect(document.querySelector('.qo-main dt')?.textContent).toBe('마지막 기록 2026-11-21');
+    expect(document.querySelector('.qo-main dd')?.textContent).toBe('−12,000원');
+    expect(screen.queryByText('오늘 손익')).toBeNull();
+    expect(screen.queryByText(/PAPER ONLY/)).toBeNull();
+    const historical = screen.getByText('−2,680원').closest('details');
+    expect(historical).not.toBeNull();
+    expect(historical?.open).toBe(false);
+    if (hasTrial) {
+      expect(screen.getByText('시험 구간 12/4 01:12–21:37').closest('details')).toBeNull();
+      expect(screen.getByText('−947원').closest('details')).toBeNull();
+    }
+    expect(screen.getByText('계정별 관측 결과').closest('details')).toBeNull();
+  });
+  it('shows result summaries, periods, and one note line; missing readings have no numeric emphasis', () => {
+    render(<QuantTiles s={{ kind: 'kvgrid', title: '오늘 결과', note: '측정한 구간의 결과', rows: [
+      { label: '한 결과', value: '읽기 실패', sub: '구간 12/4 01:12–21:37', desc: '수집을 다시 확인해요\n둘째 설명' },
+      { label: '이전 형식', value: '+100원', sub: '이전 형식 설명' },
+      { label: '미측정', value: '—' },
+    ] }} />);
+    expect(screen.getByText('측정한 구간의 결과')).toBeTruthy();
+    expect(screen.getByText('구간 12/4 01:12–21:37').className).toBe('qo-tile-period');
+    expect(screen.getByText('수집을 다시 확인해요')).toBeTruthy();
+    expect(screen.queryByText('둘째 설명')).toBeNull();
+    expect(screen.getByText('이전 형식 설명')).toBeTruthy();
+    for (const text of ['읽기 실패', '—']) expect(screen.getByText(text).className).toBe('qo-tile-value missing');
+  });
   it('handles dollar signs and large loss values without removing their currency', () => {
     expect(pnlTone('−$40.51')).toBe('down');
     expect(pnlTone('+$100.00')).toBe('up');

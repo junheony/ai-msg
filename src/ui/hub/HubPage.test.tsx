@@ -6,6 +6,7 @@ import { HubPage, NexusHeadPills, headlineOf, kpisOf, ownFacts } from './HubPage
 import { TabTopProvider } from './controls/TabNext';
 import { HubOverview } from './HubOverview';
 import { hubStatusFixture } from './__fixtures__/status';
+import { ownerSnapshotSections } from '../../server/hub/quantOwnerSnapshot';
 
 // The two Trading panels have their own tests (sr/SrPanel.test.tsx, lab/LabPanel.test.tsx, TradingRoom.test.tsx); the
 // page test only needs their frames. `paperBadge` is pure and the source strip uses it, so the real one stays.
@@ -32,6 +33,43 @@ it('uses approval wording and readable percentages without changing token symbol
 });
 
 describe('HubPage template', () => {
+  it('QUANT: schema v2 dates, trial intervals, unknown metrics, and result periods survive the full page', () => {
+    const at = '2026-12-06T17:30:00+09:00';
+    const snapshot = { schema_version: 2, source_observed_at: at, tabs: [{ tab: 'now', sections: [
+      { id: 'engines', kind: 'engine_cards', asof: at, summary_ko: '각 계정의 마지막 관측 결과', items: [
+        { key: 'han', mode: 'live', source_ok: true, state: '돌아가는 중', state_ok: true, state_observed_at: at, last_heartbeat_at: at, today_date_kst: '2026-12-06', today: 100, total: 500, trial: { today_pnl: -947, historical_pnl: -2680, currency: 'KRW', from: '2026-12-04T01:12:15+09:00', to: '2026-12-04T21:37:35+09:00' } },
+        { key: 'cheon', mode: 'paper', source_ok: false, state: '돌아가는 중', state_ok: true, state_observed_at: at, last_heartbeat_at: at, today_date_kst: '2026-11-21', today: -1234, total: 1000 },
+      ] },
+      { id: 'aws', kind: 'table', title: 'AWS 수집 상태', asof: at, rows: [{ exchange: '빗썸', today_gap_seconds: null, gap: '0' }, { exchange: '업비트', today_gap_seconds: 0, gap: '확인 불가' }] },
+      { id: 'archive_nodes', kind: 'table', title: '보관 서버', asof: at, summary_ko: '접속하지 못한 서버는 측정값이 없으며 수집 관측 시각을 다시 확인해야 합니다', rows: [{ chain: 'ETH', lag_blocks: null, disk_used_pct: null, lag: '0', disk: '0%' }] },
+      { id: 'today_results', kind: 'tiles', title: '오늘 결과', asof: at, summary_ko: '측정 구간별 결과', items: [{ label: '한 결과', missing: true, value: 123, note_ko: '다시 읽어야 해요\n숨긴 설명', note: 'old note', period_from: '2026-12-04T01:12:15+09:00', period_to: '2026-12-04T21:37:35+09:00' }] },
+    ] }] };
+    const mapped = ownerSnapshotSections(snapshot, Date.parse(at), [], () => ({ kind: 'text', title: '디떱봇', body: '확인 불가' }))!;
+    page('quant', { now: Date.parse(at), mode: { ...mode('quant'), page: { headline: '', decision: '', kpis: [], sections: mapped.sections } } });
+    const han = screen.getByRole('article', { name: '한' });
+    expect(han.textContent).toContain('실계좌');
+    expect(han.textContent).not.toContain('PAPER ONLY');
+    expect(screen.getByText('시험 구간 12/4 01:12–21:37').closest('details')).toBeNull();
+    expect(screen.getByText('−947원').closest('details')).toBeNull();
+    expect(screen.getByText('−2,680원').closest('details')?.open).toBe(false);
+    const cheon = screen.getByRole('article', { name: '천억' });
+    expect(cheon.querySelector('.qo-main dt')?.textContent).toBe('마지막 기록 2026-11-21');
+    expect(cheon.querySelector('.qo-main dd')?.textContent).toBe('−1,234원');
+    expect(cheon.textContent).toContain('PAPER ONLY');
+    expect(cheon.querySelector('.qo-state')?.textContent).not.toBe('돌아가는 중');
+    expect(screen.getByTestId('quant-collection').textContent).toContain('측정 불가');
+    expect(screen.getByTestId('quant-collection').textContent).toContain('공백 없음');
+    const archive = screen.getByTestId('hub-sec-cards');
+    expect([...archive.querySelectorAll('dd')].map((dd) => dd.textContent)).toEqual(['—', '—']);
+    expect(archive.querySelector('.qo-caption')?.textContent).toContain('접속하지 못한 서버');
+    expect(archive.querySelector('.sec-about')).toBeNull();
+    const result = screen.getByTestId('quant-result-tiles');
+    expect(result.textContent).toContain('측정 구간별 결과');
+    expect(result.textContent).toContain('읽기 실패');
+    expect(result.textContent).not.toMatch(/123|old note|숨긴 설명/);
+    expect(result.querySelector('.qo-tile-period')?.textContent).toContain('01:12');
+    expect(result.textContent).toContain('다시 읽어야 해요');
+  });
   it('QUANT: keeps current sections in source order and moves only closed history groups to the final fold', () => {
     const base = mode('ops');
     const accounts = { kind: 'cards' as const, title: '우리 계정 3개', items: ['한', '천억', 'OKX'].map((title) => ({ title, sub: 'PAPER ONLY', rows: [{ label: '오늘 손익', value: title === '한' ? '+16,777원' : '확인 불가' }] })) };

@@ -355,21 +355,21 @@
 .qo-account:last-child { padding-right: 0; }
 .qo-account-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; }
 .qo-account h3 { margin: 0; font-size: 16px; color: var(--fg-strong); }
-.qo-state { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--fg); }
+.qo-state { display: inline-flex; align-items: center; gap: 5px; min-width: 0; overflow-wrap: anywhere; font-size: 12px; color: var(--fg); }
 .qo-state i { width: 6px; height: 6px; flex: none; background: var(--muted); border-radius: 50%; }
 .qo-state.ok i { background: var(--q-up); }
 .qo-state.warn i { background: var(--q-warn); }
 .qo-state.bad i { background: var(--q-down); }
 .qo-account-mode { margin-top: 4px; }
 .qo-main { margin: 16px 0 12px; }
-.qo-main dt { font-size: 13px; color: var(--muted); }
+.qo-main dt { min-width: 0; overflow-wrap: anywhere; font-size: 13px; color: var(--muted); }
 .qo-main dd { margin: 3px 0 0; font-size: 30px; font-weight: 700; line-height: 1.25; letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; color: var(--fg-strong); }
 .qo-main dd.up { color: var(--q-up); }
 .qo-main dd.down { color: var(--q-down); }
 .qo-main dd.missing { font-size: 22px; }
 .qo-secondary { display: grid; gap: 6px; margin: 0; }
 .qo-secondary > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 8px; min-width: 0; }
-.qo-secondary dt { font-size: 12px; color: var(--muted); }
+.qo-secondary dt { min-width: 0; overflow-wrap: anywhere; font-size: 12px; color: var(--muted); }
 .qo-secondary dd { margin: 0; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--fg); overflow-wrap: anywhere; }
 .qo-account-details { margin-top: 8px; font-size: 13px; color: var(--fg); }
 .qo-account-details > summary { cursor: pointer; min-height: 32px; padding: 6px 0; }
@@ -394,7 +394,7 @@
   .qo-account, .qo-account:first-child, .qo-account:last-child { padding: 12px 0; border-left: 0; border-top: 1px solid var(--q-line-2); }
   .qo-account:first-child { padding-top: 0; border-top: 0; }
   .qo-account:last-child { padding-bottom: 0; }
-  .qo-main { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 8px 0; }
+  .qo-main { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
   .qo-main dd { min-width: 0; font-size: 24px; text-align: right; }
   .qo-collection .qo-status-list { grid-template-columns: minmax(0, 1fr); }
   .qo-collection .qo-main dd { font-size: 18px; }
@@ -416,5 +416,7 @@
 .qo-tile-value { margin: 6px 0; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--fg-strong); overflow-wrap: anywhere; }
 .qo-tile-value.up { color: var(--q-up); }
 .qo-tile-value.down { color: var(--q-down); }
+.qo-tile-value.missing { font-size: 14px; font-weight: 400; font-variant-numeric: normal; color: var(--fg); }
+.qo-tile-period { margin: 0 0 4px; font-size: 12px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
 .qo-tile-note { margin: 0; font-size: 13px; line-height: 1.5; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 640px) { .qo-tiles { grid-template-columns: minmax(0, 1fr); gap: 0; } }

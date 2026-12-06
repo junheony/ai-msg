@@ -97,12 +97,11 @@ export function FriendCards({ b, note }: { b: HubFriendCards; note?: string }) {
   const todayK = b.todayAt ? `오늘 ${b.todayAt}까지` : '오늘';
   const bad = [!b.check.ok ? b.check : null, b.checks && !b.checks.today.ok ? b.checks.today : null, b.checks && !b.checks.n30.ok ? b.checks.n30 : null].find(Boolean);
   const out = leftOut(note);
-  const freshness = note?.split(' · ').filter((part) => /^관측 |^이전 자료|^현재 상태/.test(part)).join(' · ');
   const toggle = (k: string) => setOpenRows((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   return (
     <section className="sec open-static qf" aria-labelledby="qf-h" data-testid="quant-friends">
       <h2 className="qf-h" id="qf-h">{head.title}</h2>
-      {freshness && <p className="qf-freshness" data-testid="qf-freshness">{quantText(freshness)}</p>}
+      {note && <p className="qf-freshness" data-testid="qf-freshness">{quantText(note)}</p>}
       {/* 주인공은 7일(카드와 같은 기간). 오늘은 아직 끝나지 않은 부분 합계라 작게 */}
       <dl className="qf-sum" data-testid="qf-sum">
         <div className="main"><dt>7일{b.range && <span className="num"> {b.range}</span>}</dt><dd className={`num ${tone(t.n7)}`} data-testid="qf-total">{head.total ?? NONE}</dd></div>

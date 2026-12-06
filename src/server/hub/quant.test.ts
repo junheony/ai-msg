@@ -708,6 +708,34 @@ describe('owner snapshot compatibility', () => {
   });
   const status = JSON.stringify({ schema_version: 1, generated_at: iso(0), engines: { han: { alive: true, mode: '실주문', today: { pnl: 123 }, ioc_test: { today_flow: -7 } } } });
 
+  it('integrates v2 tab metadata and live mode without a local status file, and removes legacy trial on refresh failure', async () => {
+    const snap = nowSnapshot([], [liveEngine('han', {
+      mode: 'live', source_ok: true, state_observed_at: iso(0), last_heartbeat_at: iso(0),
+      today_date_kst: '2026-10-29', today_observed_at: iso(0), pnl_basis: 'maker_only',
+      trial: { today_pnl: -947, historical_pnl: -6521, currency: 'KRW', from: '2026-10-28T01:12:00+09:00', to: '2026-10-28T21:37:00+09:00' },
+    })]);
+    Object.assign(snap.tabs[0]!, { schema_version: 2, source_observed_at: iso(0) });
+    const fresh = await collectQuant(deps({ urls: { quant: snap } }));
+    const han = cards(fresh.page!.sections, /^우리 계정/)[0]!;
+    expect(han.sub).toBe('실계좌 · 읽기 전용');
+    expect(fresh.tag).not.toBe('PAPER');
+    expect(han.rows[0]).toMatchObject({ label: '마지막 기록 2026-10-29', value: '+321원' });
+    expect(row(han, /^시험 구간/)).toMatchObject({ value: '−947원' });
+    const d = deps({ urls: { quant: snap }, files: { 'quant-status/status.json': status } });
+    let clock = NOW;
+    d.now = () => clock;
+    await collectQuant(d);
+    clock += 61_000;
+    d.fetchJson = async () => { throw new Error('unavailable'); };
+    const failed = await collectQuant(d);
+    expect(row(cards(failed.page!.sections, /^우리 계정/)[0]!, /^오늘 시험 손익/)).toBeUndefined();
+    expect(row(cards(failed.page!.sections, /^우리 계정/)[0]!, /^오늘 손익/)).toMatchObject({ value: '+123원' });
+    const okxLive = { ...snap, tabs: [{ ...snap.tabs[0], sections: [{ id: 'engines', kind: 'engine_cards', items: [
+      liveEngine('han', { mode: 'paper' }), liveEngine('okx', { mode: 'live' }),
+    ] }] }] };
+    expect((await collectQuant(deps({ urls: { quant: okxLive } }))).tag).toBe('실계좌 LIVE');
+  });
+
   it('renders the now array before recent, with one closed history containing nested groups and old tables', async () => {
     const snap = nowSnapshot([
       { id: 'archive_nodes', title: '아카이브 노드', kind: 'table', asof: iso(0), rows: [{ chain: '이더리움', state: '정상', lag: '2초', disk: '60%', status: 'ok' }] },

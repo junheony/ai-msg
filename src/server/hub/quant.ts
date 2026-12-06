@@ -10,7 +10,7 @@ import { type AgentJob, agentSource, iocStanding, readAgentCards } from './quant
 import { boardSection, logSections, ownerDecisions } from './quantBoard';
 import { readVolmax } from './quantVolmax';
 import { readQuantStatus } from './quantStatus';
-import { ownerSnapshotSections } from './quantOwnerSnapshot';
+import { gapValue, ownerSnapshotSections, ownerSnapshotV2 } from './quantOwnerSnapshot';
 import { HAN_LIVE_TAG } from './quantHan';
 import { ARCHIVE_ITEMS, FRIEND_OWNER_TAGS, FRIEND_PNL_BASIS } from './quantOwnerFacts';
 import { DATA_KO, IOC_JOBS, PROCESS_KO, RESEARCH_KO, readG1, readHs, readIocJob, readStopEvidence, type G1Reading } from './quantResearch';
@@ -674,13 +674,18 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   const snapshotFriends = ownerFriends?.rows.length ? ownerFriendSection(ownerFriends) : null;
   const ownerAws = ownerSections.find(s => s.id === 'aws');
   const feedSections = feed.sections.map(s => {
+    // A failed refresh may retain a v2 snapshot: its structured trial must never
+    // turn back into the legacy status reader's calendar-today trial row.
+    if (ownerSnapshotV2(snap) && s.kind === 'cards' && /^우리 계정/.test(s.title)) return {
+      ...s, items: s.items.map(item => ({ ...item, rows: item.rows.filter(row => row.label !== '오늘 시험 손익') })),
+    };
     if (s.title !== 'AWS 수집 상태' || s.note !== '수집 자료 확인 불가' || !ownerAws?.rows.length) return s;
     const old = !ownerAws.asof || now - Date.parse(ownerAws.asof) > 30 * 60_000;
     return sec.cards('AWS 수집 상태', ownerAws.rows.slice(0, 4).map((r): HubCardItem => ({
       title: scrub(r.exchange, 30) || '확인 불가',
       badge: old ? '이전 자료' : ['정상', '멈춤', '지연', '점검 중'].includes(String(r.state)) ? String(r.state) : '확인 불가',
       badgeTone: old ? 'warn' : r.status === 'ok' ? 'ok' : r.status === 'bad' ? 'bad' : 'warn',
-      rows: [{ label: '마지막 수신', value: scrub(r.last, 40) || '확인 불가' }, { label: '오늘 빠진 시간', value: scrub(r.gap, 40) || '확인 불가' }],
+      rows: [{ label: '마지막 수신', value: scrub(r.last, 40) || '확인 불가' }, { label: '오늘 빠진 시간', value: ownerSnapshotV2(snap) ? gapValue(r.today_gap_seconds) : scrub(r.gap, 40) || '확인 불가' }],
     })), { cols: 3, open: true, note: ownerAws.asof ? `점검 ${fmtKst(ownerAws.asof)}${old ? ' · 갱신 확인 필요' : ''}` : '점검 시각 확인 불가' });
   });
   const ownerView = snapshotStale ? null : ownerSnapshotSections(snap, now, feed.sections, s => ownerFriendSection({ rows: objs(s.rows), asof: toIso(s.asof) }));
@@ -737,7 +742,9 @@ export async function collectQuant(deps: HubDeps): Promise<HubMode> {
   const feedSrc: HubSource = { name: 'quant-status/status.json', ok: !feed.missing && !feed.stale, ms: Math.max(0, deps.now() - t0), ...(feed.missing ? { error: feed.missing } : feed.stale ? { error: `${feed.ageMin === null ? '시각 모름' : `${fmtInt(feed.ageMin)}분 전`} · 30분 넘음` } : {}) };
   const researchSrc: HubSource = { name: 'G1 · IOC 연구 파일', ok: g1.reasons.length === 0, ms: Math.max(0, deps.now() - t0), ...(g1.reasons.length ? { error: g1.reasons.slice(0, 2).join(' · ') } : {}) };
   const headline = ownerView ? '우리 계정 · 디떱봇 · 수집 상태' : feed.headline;
-  return { id: 'quant', name: 'QUANT', state, lastActivity, metrics, alerts: sortAlerts(alerts), links, sources: [source, friendsSrc, researchSrc, agentSrc, feedSrc], tag: feed.real ? HAN_LIVE_TAG : 'PAPER', page: page(headline, decision, kpis, sections) };
+  const ownerLiveAccounts = ownerView && ownerSnapshotV2(snap) ? ownerView.sections.flatMap(s => isAccount(s) && s.kind === 'cards' ? s.items.filter(item => item.sub?.startsWith('실계좌')) : []) : null;
+  const tag = ownerLiveAccounts ? ownerLiveAccounts.some(item => item.title === '한') ? HAN_LIVE_TAG : ownerLiveAccounts.length ? '실계좌 LIVE' : 'PAPER' : feed.real ? HAN_LIVE_TAG : 'PAPER';
+  return { id: 'quant', name: 'QUANT', state, lastActivity, metrics, alerts: sortAlerts(alerts), links, sources: [source, friendsSrc, researchSrc, agentSrc, feedSrc], tag, page: page(headline, decision, kpis, sections) };
 }
 
 const addDay = (day: string, n: number): string => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);

@@ -36,7 +36,10 @@ export function quantSection(section: HubSection): HubSection {
       return display.has(key) || inCells ? quantText(value) : value;
     }
     if (Array.isArray(value)) return value.map((item) => walk(item, key, inCells || cells.has(key)));
-    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).filter(([k]) => k !== 'run').map(([k, v]) => [k, walk(v, k, cells.has(key) && key !== 'rows')]));
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).filter(([k]) => k !== 'run').map(([k, v]) => [k,
+      // Null archive metrics use an explicit dash; keep legacy missing wording elsewhere.
+      k === 'value' && v === '—' && 'label' in value && ['블록 지연', '디스크'].includes(String(value.label)) ? v : walk(v, k, cells.has(key) && key !== 'rows'),
+    ]));
     return value;
   };
   return walk(section) as HubSection;
