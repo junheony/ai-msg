@@ -9,6 +9,7 @@
  * Nothing here POSTs, ticks, stakes or writes.
  */
 import type { HubAlert, HubCardItem, HubChartSeries, HubKpi, HubMetricValue, HubMode, HubSection, HubSource, HubState, HubStep } from '../../shared/hub-types';
+import { buildForward, readForward, type ForwardRead } from './updownForward';
 import { DAY_MS, HUB_TIMEOUTS, HUB_URLS, SLOW_CACHE_MS, agoFrom, bool, downMode, fmtClock, fmtDate, fmtInt, fmtKst, fmtPct, isObj, kpi, latestIso, num, objs, page, probe, scrub, sec, slowCache, sortAlerts, str, toIso, type HubDeps } from './shared';
 
 const LAB_ENV = 'bbai-updown-lab/lab.env';
@@ -213,11 +214,12 @@ function kstDays(nowMs: number, days: number): string[] {
 /* ───────── the collector ───────── */
 
 export async function collectUpdown(deps: HubDeps): Promise<HubMode> {
-  const [prod, staging, board, db] = await Promise.all([
+  const [prod, staging, board, db, fwdRead] = await Promise.all([
     probe(deps, 'app :3090', HUB_URLS.updown, HUB_TIMEOUTS.default),
     probe(deps, 'staging :3198', HUB_URLS.updownStaging, HUB_TIMEOUTS.default),
     probe(deps, 'board API', HUB_URLS.updownBoard, HUB_TIMEOUTS.default),
     (async () => { const t0 = deps.now(); const r = await cachedDb(deps)(); return { ...r, error: r.error === null ? null : lastReason.get(deps) ?? r.error, ms: deps.now() - t0 }; })(),
+    readForward(deps).catch((): ForwardRead => ({ feed: null, reason: '읽기 실패' })),
   ]);
   const dbSource: HubSource = { name: DB_SOURCE, ok: db.error === null && db.value !== null, ms: db.ms, ...(db.error !== null ? { error: db.error } : db.value === null ? { error: '응답 없음' } : {}) };
   // Staging is stopped on purpose between test runs: a refused connection there means 꺼짐, not a fault. A timeout still counts.
@@ -230,6 +232,14 @@ export async function collectUpdown(deps: HubDeps): Promise<HubMode> {
   const rec = db.value;
   if (!p && !fleet) {
     const m = downMode('updown', 'UPDOWN', prod.source);
+    if (fwdRead.feed) {
+      const f = buildForward(fwdRead.feed, deps.now());
+      const why = prod.source.error ?? board.source.error ?? '응답 없음';
+      const gameGroup: HubSection = { kind: 'group', title: 'UPDOWN 게임 히트 점수 (다른 레인)', badge: '주의', open: false,
+        lead: `앱(:3090)과 보드가 응답하지 않습니다 (${why}). 위 모의거래 기록과는 별개인 게임 레인입니다.`, sections: [] };
+      // Paper is the page: a silent game lane does not make the mode itself 장애.
+      return { ...m, state: f.state, sources, tag: 'PAPER', metrics: { ...f.metrics }, alerts: sortAlerts(f.alerts), page: page(f.headline, f.decision, f.kpis, [...f.sections, gameGroup]) };
+    }
     return { ...m, sources, tag: 'PAPER' };
   }
 
@@ -400,5 +410,20 @@ export async function collectUpdown(deps: HubDeps): Promise<HubMode> {
   if (openCalls !== null) metrics['열린 콜'] = openCalls;
   if (!rec) metrics['DB 터널'] = '끊김';
   const lastActivity = latestIso(rec?.open[0]?.at ?? null, rec?.trades[0]?.at ?? null, worker?.at ?? null, p ? toIso(p.ts) : null, sData ? toIso(sData.ts) : null) ?? new Date(now).toISOString();
-  return { id: 'updown', name: 'UPDOWN', state, lastActivity, metrics, alerts: sortAlerts(alerts), links: [], sources, tag: 'PAPER', page: page(headline, decision, kpis, sections) };
+  // 모의거래 기록(forward paper)이 이 화면의 본문. 게임 히트 점수는 다른 레인의 자료라 접힌 묶음으로 내리고, 자료는 그대로 둔다.
+  const fwd = fwdRead.feed ? buildForward(fwdRead.feed, now) : null;
+  if (!fwd) {
+    if (fwdRead.reason && fwdRead.reason !== '파일 없음') alerts.push({ level: 'warn', text: `모의거래 기록 읽기 실패 · ${fwdRead.reason}` });
+    return { id: 'updown', name: 'UPDOWN', state, lastActivity, metrics, alerts: sortAlerts(alerts), links: [], sources, tag: 'PAPER', page: page(headline, decision, kpis, sections) };
+  }
+  const gameIssues = alerts.filter((a) => a.level === 'warn' || a.level === 'bad').map((a) => ({ ...a, text: a.text.startsWith('게임 히트 점수') ? a.text : `게임 히트 점수 · ${a.text}` }));
+  const gameNotes = alerts.filter((a) => a.level === 'info');
+  const gameAlertSecs: HubSection[] = [
+    ...(gameIssues.length ? [sec.list('게임 레인 상태', gameIssues.map((a) => ({ text: a.text, level: a.level, ...(a.hint ? { hint: a.hint } : {}) })), { open: true })] : []),
+    ...(gameNotes.length ? [sec.list('참고 알림 (게임 레인)', gameNotes.map((a) => ({ text: a.text, level: 'info' as const })), { open: false })] : []),
+  ];
+  const gameLead = `${headline} · ${kpis.map((k) => `${k.label} ${k.value}${k.unit ? ` ${k.unit}` : ''}`).join(' · ')} · 17개 브레인이 5분마다 상승·하락을 부르는 게임의 점수예요. 위 모의거래 기록과 합치지 않아요.`;
+  const gameGroup: HubSection = { kind: 'group', title: 'UPDOWN 게임 히트 점수 (다른 레인)', badge: gameIssues.length ? '주의' : '참고', open: false, lead: gameLead, sections: [...gameAlertSecs, ...sections] };
+  // Paper is the page: game-lane health (:3090, board, lab DB tunnel) stays in the folded group and does not drive the mode or the top 주의.
+  return { id: 'updown', name: 'UPDOWN', state: fwd.state, lastActivity, metrics: { ...fwd.metrics }, alerts: sortAlerts(fwd.alerts), links: [], sources, tag: 'PAPER', page: page(fwd.headline, fwd.decision, fwd.kpis, [...fwd.sections, gameGroup]) };
 }
