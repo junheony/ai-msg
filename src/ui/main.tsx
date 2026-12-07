@@ -33,9 +33,9 @@ import './hub/compact3.css';
 import './hub/cardbuttons.css';
 // 관제 잉크 (전역 P0 2026-11-15): one dark ink, one primary button, sans titles — last, so its tokens win
 import './hub/ink.css';
-import './hub/nogray.css';
 import './hub/terminal-r2.css';
 import './hub/terminal-r4.css';
+import './hub/nogray.css';
 import { applyPrefs, loadPrefs } from './prefs';
 import { pinShell, relaxViewport, watchShell } from './shellFit';
 import { watchShortScreen } from './shortScreen';

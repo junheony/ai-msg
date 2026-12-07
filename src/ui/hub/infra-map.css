@@ -78,19 +78,21 @@
 .im-wires { position: absolute; inset: 0; z-index: 0; overflow: visible; pointer-events: none; }
 .im-wires path, .im-fs-line path, .im-fkeys path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
 .im-wh { stroke: var(--frame); stroke-width: 14; }
-.im-wt { stroke: var(--muted); stroke-width: 4; stroke-opacity: .6; }
-.im-ws { fill: var(--frame); stroke: var(--muted); stroke-width: 2; }
-.im-wp { fill: var(--muted); }
+.im-wt { stroke: var(--line-strong); stroke-width: 3; stroke-opacity: 1; }
+.im-ws { fill: var(--frame); stroke: var(--line-strong); stroke-width: 2; }
+.im-wp { fill: var(--line-strong); }
 [data-kind="depends"] > .im-wt { stroke-dasharray: 2 7; }
-[data-kind="move"] > .im-wt { stroke-dasharray: 16 6; }
-/* idle: ran on time, nothing now — the track only */
-[data-motion="idle"] > .im-wt { stroke-opacity: .5; }
-/* off: a plan, or a job not run yet — a row of beads */
-[data-motion="off"] > .im-wt { stroke: var(--muted); stroke-opacity: .9; stroke-width: 4; stroke-dasharray: 0 9; }
-[data-motion="off"] > .im-ws { stroke: var(--muted); }
-[data-motion="off"] > .im-wp { fill: transparent; stroke: var(--muted); stroke-width: 1.5; }
-/* a line that is going away (the S3 copy onto qbk5, moving to the NAS): long dashes */
-[data-moving="1"] > .im-wt { stroke-dasharray: 10 7; stroke-linecap: butt; }
+[data-kind="move"] > .im-wt { stroke-dasharray: 16 6; stroke: color-mix(in srgb, var(--accent) 50%, transparent); }
+/* idle: ran on time, nothing now — the track stays visible at line-strong */
+[data-motion="idle"] > .im-wt { stroke: var(--line-strong); stroke-opacity: 1; }
+/* off / plan: dashed accent at about 50%, never muted gray beads */
+[data-motion="off"] > .im-wt, [data-kind="plan"] > .im-wt {
+  stroke: var(--accent); stroke-opacity: .5; stroke-width: 3; stroke-dasharray: 8 6; stroke-linecap: butt;
+}
+[data-motion="off"] > .im-ws, [data-kind="plan"] > .im-ws { stroke: var(--accent); stroke-opacity: .5; }
+[data-motion="off"] > .im-wp, [data-kind="plan"] > .im-wp { fill: transparent; stroke: var(--accent); stroke-opacity: .5; stroke-width: 1.5; }
+/* a line that is going away (the S3 copy onto qbk5, moving to the NAS): dashed accent at 50% */
+[data-moving="1"] > .im-wt { stroke: var(--accent); stroke-opacity: .5; stroke-dasharray: 10 7; stroke-linecap: butt; }
 /* live / run: the track takes the accent, packets ride on it */
 [data-motion="live"] > .im-wt, [data-motion="run"] > .im-wt { stroke: var(--accent); stroke-opacity: .38; stroke-width: 6; }
 [data-motion="live"] > .im-ws, [data-motion="run"] > .im-ws { stroke: var(--accent); }
@@ -109,14 +111,28 @@
 [data-motion="bad"] > .im-ws { stroke: var(--danger); }
 [data-motion="warn"] > .im-wp { fill: var(--warn); }
 [data-motion="bad"] > .im-wp { fill: var(--danger); }
-/* the words on a line: what it carries above, a plan or a move under it, cut out of the grid by a halo */
-.im-wl text { font-size: var(--fs-xs); fill: var(--fg); paint-order: stroke; stroke: var(--frame); stroke-width: 6px; stroke-linejoin: round; }
-.im-wl[data-motion="live"] text, .im-wl[data-motion="run"] text { fill: var(--fg-strong); }
-.im-wl[data-motion="warn"] text:first-child { fill: var(--warn); }
-.im-wl[data-motion="bad"] text:first-child { fill: var(--danger); }
-.im-wl[data-motion="off"] text:first-child, .im-wl[data-motion="idle"] text:first-child { fill: var(--muted); }
-.im-wl .im-wls { fill: var(--muted); }
-.im-wl[data-moving="1"] .im-wls { fill: var(--fg-strong); }
+/* the words on a line sit on a solid pill so they do not vanish into the dot grid */
+.im-wl { overflow: visible; pointer-events: none; }
+.im-wl-box { display: flex; flex-direction: column; gap: 2px; width: max-content; max-width: 220px; }
+.im-wl-box[data-anchor="end"] { margin-left: auto; align-items: flex-end; }
+.im-wl-box[data-anchor="middle"] { margin-inline: auto; align-items: center; }
+.im-wl-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--frame);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.im-wl[data-motion="live"] .im-wl-pill, .im-wl[data-motion="run"] .im-wl-pill { color: var(--fg-strong); }
+.im-wl[data-motion="warn"] .im-wl-pill:first-child { color: var(--warn); }
+.im-wl[data-motion="bad"] .im-wl-pill:first-child { color: var(--danger); }
+.im-wl .im-wl-pill.sub { color: var(--muted); }
+.im-wl[data-moving="1"] .im-wl-pill.sub { color: var(--fg-strong); }
 /* a machine picked: its lines in bright ink, the rest step back */
 .im-board[data-sel]:not([data-sel=""]) .im-wires g[data-on="0"] { opacity: .18; }
 .im-board[data-sel]:not([data-sel=""]) .im-wires g[data-on="1"]:not([data-motion="warn"]):not([data-motion="bad"]):not([data-motion="live"]):not([data-motion="run"]) > .im-wt { stroke: var(--fg-strong); stroke-opacity: 1; }
@@ -152,8 +168,8 @@
 .im-quiet-set .im-rack { margin-top: 4px; align-items: flex-start; }
 
 /* ── the home's equipment: a front panel, its silhouette in the corner */
-.im-plate { container: plate / inline-size; position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 10px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel); box-shadow: inset 0 1px 0 var(--glass-hi); text-align: left; cursor: pointer; }
-.im-plate:hover { border-color: var(--muted); }
+.im-plate { container: plate / inline-size; position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 10px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 8%, transparent); text-align: left; cursor: pointer; }
+.im-plate:hover { border-color: var(--accent); }
 .im-plate[data-lamp="warn"] { border-color: var(--warn); }
 .im-plate[data-lamp="bad"] { border-color: var(--danger); }
 .im-plate[aria-pressed="true"] { border-color: var(--fg-strong); box-shadow: inset 0 0 0 1px var(--fg-strong); }
@@ -260,9 +276,15 @@
 [data-lamp="warn"] > .im-mbar i, [data-lamp="warn"] .im-use .im-mbar i { background: var(--warn); }
 [data-lamp="bad"] > .im-mbar i, [data-lamp="bad"] .im-use .im-mbar i { background: var(--danger); }
 
-/* the watch rack: a lamp per box */
-.im-slots { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: var(--fs-xs); color: var(--fg); }
+/* the watch rack: a lamp per box; disconnected accounts get a chip, not a hollow dot */
+.im-slots { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: var(--fs-xs); color: var(--fg); }
 .im-slots > span { display: inline-flex; align-items: center; gap: 4px; }
+.im-slot-chip {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 7px;
+  border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap;
+}
+.im-slot-chip.warn { color: var(--warn); background: var(--hub-warn-soft); }
+.im-slot-chip.loss { color: var(--danger); background: var(--hub-bad-soft); }
 
 /* ── Vercel: names, not boxes; the two that lean on the Linux server send their line from the row's end */
 .im-web { margin-top: 12px; }
@@ -276,7 +298,11 @@
 .im-vn { font-size: var(--fs-sm); color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .im-vr[data-dep="linux"] .im-vn { color: var(--fg-strong); }
 .im-vd { flex: none; font-size: var(--fs-xs); color: var(--muted); }
-.im-vr[data-broken="1"] .im-vd { color: var(--warn); }
+.im-vr[data-broken="1"] .im-vd {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 8px;
+  border-radius: 999px; font-size: 12px; font-weight: 600;
+  color: var(--warn); background: var(--hub-warn-soft);
+}
 
 /* ── phone: the lines as a short list with their own sample (hidden while the wires are drawn) */
 .im-flist { display: none; margin: 0; padding: 0; list-style: none; flex-direction: column; border-top: 1px solid var(--line); }

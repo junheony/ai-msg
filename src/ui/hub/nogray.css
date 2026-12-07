@@ -43,3 +43,120 @@
 :root:root .im-plate { border-color: var(--line-strong); }
 :root:root .im-plate:hover { border-color: var(--accent); }
 :root:root .im-when, :root:root .im-fkeys li { border-color: var(--line-strong); }
+
+/* ───────── r3 (2026-12-08): 남은 회색 칩·탑바·레일 ─────────
+   중립 칩: 바탕 --hover(#1B2846), 글자 T2(--fg #C9D6F2). 회색 채움 금지.
+   이 파일은 terminal-r2/r4 보다 뒤에 로드된다. */
+
+:root:root .qr-time-ph,
+:root:root .qr-badge:not(.ok):not(.warn):not(.bad) {
+  color: var(--fg);
+  background: var(--hover);
+}
+
+:root:root .ph-end > .pill:not(.btn) {
+  color: var(--fg);
+  background: var(--hover);
+  border-color: transparent;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+:root:root .pill.btn {
+  color: var(--fg);
+  background: var(--hover);
+  border-color: transparent;
+  box-shadow: none;
+  font-size: 13px;
+}
+:root:root .pill.btn:hover:not(:disabled) {
+  color: var(--fg-strong);
+  background: var(--hover);
+  border-color: var(--line-strong);
+}
+
+:root:root .hub-sum.one,
+:root:root .hub-sum.one.pill {
+  color: var(--fg);
+  background: var(--hover);
+  border-color: transparent;
+  box-shadow: none;
+  font-size: 13px;
+  font-weight: 600;
+}
+:root:root .hub-sum-dot { background: var(--muted); }
+
+:root:root .hub-switch {
+  color: var(--fg);
+  background: var(--hover);
+  border-color: transparent;
+  box-shadow: none;
+}
+:root:root .hub-switch:hover { background: var(--hover); border-color: var(--line-strong); color: var(--fg-strong); }
+:root:root .hub-switch.hub-on {
+  background: var(--selected);
+  border-color: transparent;
+  color: var(--fg-strong);
+}
+
+:root:root .usage-strip,
+:root:root .usage-strip-row .usage-strip {
+  color: var(--fg);
+  background: var(--hover);
+  box-shadow: none;
+}
+:root:root .usage-strip:hover,
+:root:root .usage-strip[aria-expanded="true"],
+:root:root .usage-strip-row .usage-strip:hover,
+:root:root .usage-strip-row .usage-strip[aria-expanded="true"] {
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+:root:root .usage-seg-num,
+:root:root .usage-strip-caret { color: var(--fg); }
+
+:root:root .rail-btn,
+:root:root .rail-btn .rail-label,
+:root:root .rail-btn .rail-ico { color: var(--fg); }
+:root:root .rail-btn.on,
+:root:root .rail-btn.on .rail-label { color: var(--fg-strong); }
+:root:root .rail-btn.on .rail-ico { color: var(--accent); }
+
+/* 공통 중립 칩·메뉴·입력·스크롤·비활성 — 무채 회색 금지 */
+:root:root .chip:not(.ok):not(.warn):not(.bad):not(.agent):not(.offload) {
+  color: var(--fg);
+  background: var(--hover);
+  box-shadow: none;
+}
+:root:root .hub-menu,
+:root:root .hub-sources-panel {
+  background: var(--panel);
+  border-color: var(--line);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--accent) 10%, transparent);
+}
+:root:root .hub-menu-head,
+:root:root .hub-menu-foot,
+:root:root .hub-kbd { color: var(--muted); }
+:root:root .hub-mi { color: var(--fg); }
+:root:root .hub-mi.on { color: var(--fg-strong); background: var(--selected); }
+:root:root input, :root:root textarea, :root:root select,
+:root:root .composer {
+  color: var(--fg);
+  background: var(--bg-raised);
+  border-color: var(--line-strong);
+}
+:root:root input::placeholder, :root:root textarea::placeholder { color: var(--muted); }
+:root:root :disabled, :root:root [aria-disabled="true"] { opacity: 1; color: var(--muted); }
+:root:root * { scrollbar-color: var(--line-strong) transparent; }
+:root:root *::-webkit-scrollbar-thumb { background: var(--line-strong); }
+:root:root .ob-empty, :root:root [class*="empty"]:not(svg),
+:root:root [class*="loading"]:not(svg):not(img) { color: var(--fg); }
+
+/* 개요 구조도: 카드는 탁한 그림자 대신 1px --line + 약한 액센트 글로우 */
+:root:root .im-plate {
+  border: 1px solid var(--line);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 8%, transparent);
+}
+:root:root .im-plate:hover { border-color: var(--accent); }

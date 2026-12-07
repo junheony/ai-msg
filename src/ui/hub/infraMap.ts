@@ -433,8 +433,10 @@ function nodeLive(def: MapNodeDef, view: InfraView | null | undefined, now: numb
   const base: NodeLive = { def, lamp: 'none', word: '측정 안 됨', at: null, figures: [], meters: [], load: null, issues: [], why: null, device: null };
   const L = def.live;
   if (L.kind === 'none') return { ...base, why: L.why };
-  if (view === undefined) return { ...base, word: '읽는 중', why: null };
-  if (view === null) return { ...base, word: '못 읽음', why: null };
+  if (view === undefined || view === null) {
+    const rack = L.kind === 'rack' ? L.slots.map((s) => ({ id: s, name: s, lamp: 'none' as const, cpuPct: null })) : undefined;
+    return { ...base, word: view === undefined ? '읽는 중' : '못 읽음', why: null, rack };
+  }
   if (L.kind === 'llm' || L.kind === 'nas') return boxLive(def, L, view);
   if (L.kind === 'tail') {
     const t = tailFind(view, L.match);

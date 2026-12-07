@@ -48,8 +48,18 @@ export function InfraMap({ view, now, onOpenCards }: { view: InfraView | null | 
           ))}
           {lines.paths.map((p) => p.label && (
             <g key={`${p.id}-l`} className="im-wl" data-flow={p.id} data-motion={p.motion} data-kind={p.kind} data-on={p.on ? '1' : '0'} data-moving={p.moving ? '1' : '0'}>
-              <text x={p.label.x} y={p.label.y} textAnchor={p.label.anchor}>{p.label.text}</text>
-              {p.label.sub && <text className="im-wls" x={p.label.x} y={p.label.y + 24} textAnchor={p.label.anchor}>{p.label.sub}</text>}
+              <foreignObject
+                x={p.label.anchor === 'end' ? p.label.x - 220 : p.label.anchor === 'middle' ? p.label.x - 110 : p.label.x}
+                y={p.label.y - 12}
+                width={220}
+                height={p.label.sub ? 48 : 24}
+                overflow="visible"
+              >
+                <div className="im-wl-box" data-anchor={p.label.anchor}>
+                  <span className="im-wl-pill">{p.label.text}</span>
+                  {p.label.sub && <span className="im-wl-pill sub">{p.label.sub}</span>}
+                </div>
+              </foreignObject>
             </g>
           ))}
         </svg>
@@ -415,6 +425,14 @@ function NasPlate(p: PlateP) {
 }
 const gbs = (n: number): string => (n >= 1000 ? `${(n / 1000).toFixed(1)}TB` : `${Math.round(n)}GB`);
 
+const RACK_SLOT_KO: Record<string, string> = { upbit: '업비트', bithumb1: '빗썸1', bithumb2: '빗썸2', will: 'WILL', bs3: '범수동생계정3' };
+function rackSlotName(r: { id: string; name: string }): string {
+  const short = r.name.replace(/^빗썸 감시 /, '').replace(/ 감시$/, '');
+  const ko = RACK_SLOT_KO[r.id];
+  if (/^[a-z0-9_-]+$/i.test(short) && ko) return ko;
+  return short || ko || r.id;
+}
+
 /** The five account-watch boxes: one 1U strip, a lamp each. */
 function Rack({ n, sel, onPick, now }: PlateP) {
   return (
@@ -423,7 +441,18 @@ function Rack({ n, sel, onPick, now }: PlateP) {
       <span className="im-nb">
         <Top n={n} now={now} />
         <span className="im-slots">
-          {(n.rack ?? []).map((r) => <span key={r.id} data-lamp={r.lamp} title={r.name}><Lampd lamp={r.lamp} />{r.name.replace(/^빗썸 감시 /, '').replace(/ 감시$/, '')}</span>)}
+          {(n.rack ?? []).map((r) => {
+            const name = rackSlotName(r);
+            const lost = r.lamp === 'none' || r.lamp === 'bad';
+            return (
+              <span key={r.id} data-lamp={r.lamp} data-testid={`im-slot-${r.id}`} title={lost ? `${name} · 연결 안 됨` : r.name}>
+                {lost
+                  ? <span className={`im-slot-chip ${r.lamp === 'bad' ? 'loss' : 'warn'}`}>연결 안 됨</span>
+                  : <Lampd lamp={r.lamp} />}
+                {name}
+              </span>
+            );
+          })}
         </span>
         {n.why && <span className="im-why">{n.why}</span>}
       </span>

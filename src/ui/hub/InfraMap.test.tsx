@@ -391,5 +391,22 @@ describe('InfraMap v4 (lines lead: shapes, labels, the S3 copy moving to the NAS
     }
     expect(new Set(Object.values(want)).size).toBe(9);
   });
-});
 
+  it('unmeasured Upbit on the watch rack is a disconnected chip, and line labels sit on a pill', () => {
+    render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
+    const slot = screen.getByTestId('im-slot-upbit');
+    expect(slot.textContent).toContain('업비트');
+    expect(slot.textContent).toContain('연결 안 됨');
+    expect(slot.querySelector('.im-dot')).toBeNull();
+    expect(slot.querySelector('.im-slot-chip.warn')?.textContent).toBe('연결 안 됨');
+    const broken = screen.getByTestId('im-node-vercel:trading-research-desk').querySelector('.im-vd');
+    expect(broken?.textContent).toBe('끊김?');
+    expect(broken?.className).toBe('im-vd');
+  });
+  it('document-only / unread view still shows 업비트 as 연결 안 됨, not a hollow dot', () => {
+    render(<InfraMap view={null} now={NOW} onOpenCards={() => {}} />);
+    const slot = screen.getByTestId('im-slot-upbit');
+    expect(slot.textContent).toContain('업비트');
+    expect(slot.querySelector('.im-slot-chip.warn')?.textContent).toBe('연결 안 됨');
+  });
+});
