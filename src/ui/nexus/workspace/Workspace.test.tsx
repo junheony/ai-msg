@@ -48,6 +48,8 @@ const BASKET = { ok: true, ts: NOW - 300, age_s: 300, coins: [
   { sym: 'HOME', tier: 'C', status: 'hold', chains: ['ethereum'], px: 0.02, chg24: -0.5, comp: [{ k: 'team', pct: 36.84 }, { k: 'lock', pct: 4.86 }, { k: 'unmeasured', pct: 58.13 }], fverdict: { v: 'hold', big: '방치', sub: '', act: '', why: '[10-20 재실행 · eth] 팀 지갑 조용', confirm: '' }, flags: [], verdict: '방치', ev_n24: 0, stale: true, hold_age: null },
 ] };
 
+/** 기본 표는 '중요'(운전·분배 + 최근 새 움직임)만 — 전부 보려면 '전체' 칩 */
+const showAll = async () => { const b = await screen.findByRole('button', { name: /^전체/ }); fireEvent.click(b); await waitFor(() => expect(screen.getAllByTestId('coin-row').length).toBeGreaterThanOrEqual(5)); };
 function json(body: unknown, status = 200) { return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }); }
 const routes: Record<string, unknown> = { 'api/watch': WATCH, 'api/v2/bubble/list': BUBBLE_LIST, 'api/v2/bubble/coin': BUBBLE_ARIA, 'api/v2/bubble/live': { ok: true, sym: 'ARIA', chain: 'bsc', lanes: [], totals: {} }, 'api/v2/flow/team': TEAM, 'api/v2/basket': BASKET, 'api/v2/basket?sym=': { ok: true, coin: { ...BASKET.coins[1], events: [{ ts: NOW - 600, rule: 'X3', title: '거래량 급증', who: '바이낸스 현물 거래량', sev: 2, usd: 1000, pct: 3, n: 12, first_ts: NOW - 86400 * 3 }], hold: [], top: [], flows: null, ev_last: { ts: NOW - 7200, title: '거래량 급증' }, status: '매수 2순위' } }, 'api/v2/coins-band': { ok: true, coins: [] }, 'api/lanes': { ok: true, lanes: [] } };
 beforeEach(() => {
@@ -62,53 +64,79 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('코인 작업대 목록(A)', () => {
-  it('네 원천 합집합 · 없는 칸은 미측정/감시 밖', async () => {
+  it('네 원천 합집합 · 없는 칸은 미측정/감시 밖 · 열은 다섯(종목·판정·가격·팀 %·최근 활동) · 꼬리표는 최대 하나', async () => {
     render(<Workspace />);
-    await waitFor(() => expect(screen.getAllByTestId('coin-row').length).toBeGreaterThanOrEqual(5));
+    await showAll();
     const syms = screen.getAllByTestId('coin-row').map((r) => r.getAttribute('data-sym'));
     for (const s of ['ARIA', 'YGG', 'AIN', 'ZZZ', 'BABY']) expect(syms).toContain(s);
+    const heads = Array.from(document.querySelectorAll('table.ws-tbl thead th')).map((t) => t.textContent);
+    expect(heads).toEqual(['종목', '판정', '가격 · 24H', '팀 %', '최근 활동']);
     const aria = screen.getAllByTestId('coin-row').find((r) => r.getAttribute('data-sym') === 'ARIA')!;
     expect(within(aria).getByText('운전')).toBeTruthy();
-    expect(within(aria).getByText('B · 61')).toBeTruthy();
-    expect(within(aria).queryByText('Seed')).toBeNull(); // 바이낸스 라벨은 '열 모두 보기' 뒤
-    fireEvent.click(screen.getByTestId('wide-toggle'));
-    expect(within(aria).getByText('Seed')).toBeTruthy();
+    expect(within(aria).getByText('★예시★ 알림')).toBeTruthy(); // 최근 활동
+    expect(aria.getAttribute('title')).toMatch(/자료 20시간 전/); // 자료 나이는 칸에 올리면
+    expect(aria.querySelectorAll('td:first-child .ws-chip').length).toBeLessThanOrEqual(1);
     const ain = screen.getAllByTestId('coin-row').find((r) => r.getAttribute('data-sym') === 'AIN')!;
-    expect(within(ain).getAllByText('미측정').length).toBeGreaterThan(0); // 판정·팀%·거래소%
+    expect(within(ain).getAllByText('미측정').length).toBeGreaterThan(0);
     expect(ain.querySelector('[title="가격 못 잼 · 가격판 실패"]')?.textContent).toBe('—'); // 빈 칸은 — + 이유 툴팁(0 아님)
     expect(within(ain).getByText('막판')).toBeTruthy();
     const zzz = screen.getAllByTestId('coin-row').find((r) => r.getAttribute('data-sym') === 'ZZZ')!;
-    expect(within(zzz).getAllByText('감시 밖').length).toBeGreaterThan(0);
-    // 자료 나이: ARIA 지도 배치 20시간 전 → 경고
-    expect(aria.querySelector('td.age.warn')).toBeTruthy();
-    expect(within(aria).getByText(/20시간 전/)).toBeTruthy();
+    expect(zzz.querySelector('td:last-child')!.textContent).toBe('—'); // 감시 밖
   });
-  it('감시 지금 패널(1H 발화·워치리스트·가장 센 사건·척추·못 재는 칸·원천 칩·등급 막대) 보존', async () => {
+  it('맨 위 "지금 봐야 할 것": 운전·분배 + 최근 새 움직임만, 쉬운 한 줄. 4칸 요약띠는 없다', async () => {
+    render(<Workspace />);
+    const now = await screen.findByTestId('now-list');
+    await waitFor(() => expect(within(now).getByText('ARIA')).toBeTruthy());
+    expect(now.textContent).toContain('디떱·MM 손이 만지는 중 · ★예시★ 알림');
+    expect(within(now).queryByText('BABY')).toBeNull(); // 방치 판정은 올리지 않는다
+    expect(document.body.textContent).not.toContain('팀·MM → 거래소 24h');
+    fireEvent.click(within(now).getByText('ARIA'));
+    expect(decodeURIComponent(window.location.href)).toMatch(/sym=ARIA/);
+  });
+  it('감시 상태 칸: 값 있는 것만 그린다(등급 없음·레인 판정·이어 보기 줄 없음), 전부 0 이면 칸 자체가 없다', async () => {
     render(<Workspace />);
     const strip = await screen.findByTestId('watch-strip');
-    await waitFor(() => expect(within(strip).getByText('최근 1H 발화')).toBeTruthy());
+    expect(within(strip).getByText('최근 1시간 알림')).toBeTruthy();
     expect(within(strip).getByText('가장 센 사건')).toBeTruthy();
-    expect(within(strip).getByText('척추 회차')).toBeTruthy();
-    expect(within(strip).getByText('못 재는 칸')).toBeTruthy();
     expect(within(strip).getByText(/구조 관측 등급/)).toBeTruthy();
-    expect(within(strip).getByText('등급 없음')).toBeTruthy();
-    expect(within(strip).getByText('레인 성적표')).toBeTruthy();
+    expect(within(strip).queryByText('등급 없음')).toBeNull();
+    expect(within(strip).queryByText('레인 성적표')).toBeNull();
+    expect(strip.hasAttribute('open')).toBe(false); // 기본 접힘
+    cleanup();
+    const saved = routes['api/watch'];
+    routes['api/watch'] = { ...(WATCH as any), rows: (WATCH as any).rows.map((r: any) => ({ ...r, isFinale: false, crime: { ...r.crime, grade: null, score: null } })), summary: { alerts1h: 0, topIncident: null, spineRound: { ok: true, ageS: 60, nRows: 1, nUrgent: 0, nDigest: 0, kind: 'r', reading: '', err: null } }, sources: { ...(WATCH as any).sources } };
+    try {
+      render(<Workspace />);
+      await screen.findByTestId('now-list');
+      await waitFor(() => expect(screen.getAllByTestId('coin-row').length).toBeGreaterThan(0));
+      expect(screen.queryByTestId('watch-strip')).toBeNull();
+    } finally { routes['api/watch'] = saved; }
   });
-  it('판정 칩 필터 · 검색', async () => {
+  it('판정 칩 하나 + 범위 고르기 한 줄 · 검색', async () => {
     render(<Workspace />);
-    await waitFor(() => expect(screen.getAllByTestId('coin-row').length).toBeGreaterThanOrEqual(5));
+    await showAll();
     fireEvent.click(screen.getByRole('button', { name: /^분배/ }));
     await waitFor(() => expect(screen.getAllByTestId('coin-row').map((r) => r.getAttribute('data-sym'))).toEqual(['YGG']));
-    fireEvent.click(screen.getByRole('button', { name: /^분배/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^전체/ }));
     fireEvent.change(screen.getByLabelText('종목 찾기'), { target: { value: 'ba' } });
     await waitFor(() => expect(screen.getAllByTestId('coin-row').map((r) => r.getAttribute('data-sym'))).toEqual(['BABY']));
+    expect(screen.getAllByLabelText('범위').length).toBe(1); // 범위 칩 줄은 선택 상자 하나로
+  });
+  it('중요 칩이 기본: 중요가 아닌 종목은 "나머지 N종 펼치기" 뒤에 접혀 있다', async () => {
+    render(<Workspace />);
+    const toggle = await screen.findByTestId('rest-toggle');
+    const before = screen.getAllByTestId('coin-row').map((r) => r.getAttribute('data-sym'));
+    expect(before).toContain('ARIA'); expect(before).not.toContain('BABY');
+    expect(toggle.textContent).toMatch(/^나머지 \d+종 펼치기$/);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(screen.getAllByTestId('coin-row').map((r) => r.getAttribute('data-sym'))).toContain('BABY'));
   });
 });
 
 describe('코인 작업대 상세(B)', () => {
   it('줄 클릭 → 한 줄 판정 · 연결 근거 그림(선·상자·배지) · 메모 원문 · 팀 물량 · 사건 · 이전 화면 링크', async () => {
     render(<Workspace />);
-    await waitFor(() => expect(screen.getAllByTestId('coin-row').length).toBeGreaterThanOrEqual(5));
+    await waitFor(() => expect(screen.getAllByTestId('coin-row').length).toBeGreaterThanOrEqual(1));
     fireEvent.click(screen.getAllByTestId('coin-row').find((r) => r.getAttribute('data-sym') === 'ARIA')!);
     const det = await screen.findByTestId('detail');
     expect(decodeURIComponent(window.location.href)).toMatch(/sym=ARIA/);
@@ -157,17 +185,15 @@ describe('코인 작업대 상세(B)', () => {
   });
   it('애드덤: 거래소 항목 없는 HOME 은 0% 가 아니라 미측정 · 팀 분해 · 딱지 판정일 · 묶음 시작 · 소스 문구', async () => {
     render(<Workspace />);
+    await showAll();
     await waitFor(() => expect(screen.getAllByTestId('coin-row').some((r) => r.getAttribute('data-sym') === 'HOME')).toBeTruthy());
     const home = screen.getAllByTestId('coin-row').find((r) => r.getAttribute('data-sym') === 'HOME')!;
     const tds = home.querySelectorAll('td.num');
     const texts = Array.from(tds).map((t) => t.textContent || '');
-    expect(texts.some((t) => t.startsWith('41.7%') && /락 4\.9%/.test(t))).toBeTruthy(); // 팀 36.84 + 락 4.86 = 총공급 기준
+    expect(texts.some((t) => t.startsWith('41.7%'))).toBeTruthy(); // 팀 36.84 + 락 4.86 = 총공급 기준
+    expect(home.querySelector('td.tp')!.getAttribute('title')).toMatch(/락·베스팅 4\.9%/); // 분해는 칸에 올리면
     expect(texts.some((t) => /^0(\.0+)?%/.test(t))).toBeFalsy();
-    expect(texts.filter((t) => t.startsWith('—')).length).toBeGreaterThan(0); // 미측정 = — (0% 아님)
-    expect(home.querySelector('td.num[title^="거래소 라벨 지갑 없음"]')?.textContent).toMatch(/^—/);
     expect(home.querySelector('[data-testid="verdict-ev"]')!.getAttribute('title')).toMatch(/딱지 10-20/); // 딱지 판정일(툴팁)
-    expect(home.textContent).toMatch(/딱지 \d+일 정체/);
-    expect(screen.getByText(/basket_verdicts_20261019\.json/)).toBeTruthy(); // 읽는 법 배너
     fireEvent.click(home);
     const det = () => screen.getByTestId('detail');
     await waitFor(() => expect(det().textContent).toMatch(/판정일 10-20/));
@@ -188,34 +214,28 @@ describe('코인 작업대 상세(B)', () => {
     expect(tr.textContent).toMatch(/7일 거래소 도착 1종목 \(ZZZ\)/);
     fireEvent.click(within(tr).getByText(/팀 지갑 최근 이동/));
     expect(tr.textContent).toMatch(/★예시★ ZZZ 금고 → 비트겟/);
-    for (const t of ['막힌 경로', '실행', '크라임 포렌식']) expect(screen.getAllByText(t).length).toBeGreaterThan(0);
     fireEvent.click(screen.getAllByTestId('coin-row').find((r) => r.getAttribute('data-sym') === 'ARIA')!);
     await waitFor(() => expect(screen.getByTestId('team-meta').textContent).toMatch(/창 7일 · 라벨 스냅샷 11-05/));
   });
-  it('운전 종목 표: 0 건 칩 숨김 · 칩 숫자 = 표 줄 수 · 판정 근거 줄 · 기본 열에 잘리는 열 없음', async () => {
+  it('운전 종목 표: 0 건 칩 숨김 · 칩 숫자 = 표 줄 수 · 판정 근거는 툴팁 · 내부 라벨 금지 · 열 다섯', async () => {
     render(<Workspace />);
-    await waitFor(() => expect(screen.getAllByTestId('coin-row').length).toBeGreaterThanOrEqual(5));
+    await screen.findByTestId('rest-toggle');
     const vchips = within(screen.getByTestId('chips-verdict')).getAllByRole('button');
     const shown = vchips.map((b) => b.getAttribute('data-v'));
     expect(shown).not.toContain('매집'); // 예시 자료에 매집 0 건
-    for (const b of vchips) expect(Number(b.querySelector('.mut')!.textContent)).toBeGreaterThan(0);
+    expect(shown[0]).toBe('중요'); expect(shown[shown.length - 1]).toBe('전체');
     for (const b of vchips) {
       const n = Number(b.querySelector('.mut')!.textContent);
       fireEvent.click(b);
-      await waitFor(() => expect(screen.queryAllByTestId('coin-row').length + (screen.queryByText(/관측 없음 \d+종 펼치기/) ? Number((screen.queryByText(/관측 없음 (\d+)종/)!.textContent || '').match(/(\d+)종/)![1]) : 0)).toBe(n));
-      fireEvent.click(b);
+      await waitFor(() => expect(screen.queryAllByTestId('coin-row').length).toBe(n));
     }
-    const aria = screen.getAllByTestId('coin-row').find((r) => r.getAttribute('data-sym') === 'ARIA')!;
-    expect(within(aria).getByTestId('verdict-flag').textContent).toBe('이월');
+    fireEvent.click(vchips.find((b) => b.getAttribute('data-v') === '중요')!);
+    const aria = await waitFor(() => { const r = screen.getAllByTestId('coin-row').find((x) => x.getAttribute('data-sym') === 'ARIA'); if (!r) throw new Error('no'); return r; });
     expect(within(aria).getByTestId('verdict-ev').getAttribute('title')).toMatch(/온체인 운전 0\.00%/); // 근거 문장은 칸 아래 대신 툴팁
-    expect(within(aria).getByTestId('verdict-cell').textContent).not.toMatch(/온체인 운전|확인|추정/);
+    expect(within(aria).getByTestId('verdict-cell').textContent).toBe('운전'); // 이월·소량 같은 꼬리 글자 없음
     expect(document.querySelector('[data-testid="coin-row"]')!.textContent).not.toMatch(/DWF_|ONCHAIN/); // 내부 라벨 금지
-    expect(screen.getByTestId('coverage').textContent).toMatch(/가격 \d+\/\d+/);
-    const heads = Array.from(document.querySelectorAll('table.ws-tbl thead th')).map((t) => t.textContent);
-    expect(heads).not.toContain('척추'); expect(heads).not.toContain('바이낸스 라벨');
-    fireEvent.click(screen.getByTestId('wide-toggle'));
-    const wideHeads = Array.from(document.querySelectorAll('table.ws-tbl thead th')).map((t) => t.textContent);
-    for (const h of ['디떱', '척추', '바이낸스 라벨', '거래대금', '알림']) expect(wideHeads).toContain(h);
+    expect(screen.queryByTestId('wide-toggle')).toBeNull();
+    expect(document.querySelectorAll('table.ws-tbl thead th').length).toBe(5);
   });
   it('?legacy=1 → 옛 종목 화면 + 띠', async () => {
     window.history.replaceState(null, '', '/?hub=nexus&nx=%2Fcoins%3Flegacy%3D1');
