@@ -1,8 +1,8 @@
 /**
- * QUANT 탭 연구 카드: Quant 가 쓴 점검 결과(제목 · 상태 · 한 줄 결론 · 숫자 · 다음). 카드가 없으면 그리지 않는다.
- * 토큰은 quant.css 의 qo-/q- 를 그대로 쓰고, 「검증 중」은 노란 점(주의) — 아직 결론이 아니므로 초록 금지.
+ * QUANT 탭 연구 카드: 결론 한 줄, 큰 숫자, 코인별 막대, 다음 일정, 자세한 숫자는 접기.
+ * 숫자는 카드 자료에 적힌 값만 보여 준다. 코드명(규칙 번호는 쉬운 말로 이미 바뀐 채)은 자료에서 걸러 둔다.
  */
-import type { QrCard, QuantResearchView } from '../../shared/quant-research';
+import type { QrBar, QrCard, QrEvent, QrMetric, QrPrec, QrTone, QuantResearchView } from '../../shared/quant-research';
 import { kst } from './QuantCollect';
 import './quant-research.css';
 
@@ -10,29 +10,220 @@ function meta(c: QrCard): string {
   return [c.strategy, c.source, c.at ? kst(c.at) : ''].filter(Boolean).join(' · ');
 }
 
-function ResearchCard({ c }: { c: QrCard }) {
+export function pctLabel(n: number): string {
+  if (n === 0) return '0%';
+  if (Math.abs(n) >= 1) return `${n.toFixed(1)}%`;
+  return `${n.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')}%`;
+}
+
+/** 0~100% 고정 축. 최댓값으로 나누지 않는다. */
+export function barWidth(pct: number): string {
+  if (!Number.isFinite(pct) || pct <= 0) return '0%';
+  return `${Math.min(100, pct)}%`;
+}
+
+function metricTone(m: QrMetric): QrTone {
+  return m.tone ?? 'none';
+}
+
+function Metrics({ metrics }: { metrics: QrMetric[] }) {
+  if (!metrics?.length) return null;
+  return (
+    <ul className="qr-metrics">
+      {metrics.map((m) => {
+        const tone = metricTone(m);
+        return (
+          <li key={m.label} className={`qr-metric${tone !== 'none' ? ` ${tone}` : ''}`}>
+            <p className="qr-metric-lab">{m.label}</p>
+            <p className={`qr-metric-val num${tone !== 'none' ? ` ${tone}` : ''}`}>{m.value}</p>
+            {m.compare && <p className="qr-metric-cmp">{m.compare}</p>}
+            {m.note && <p className="qr-metric-note">{m.note}</p>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function BarLine({ kind, pct, suffix }: { kind: 'sig' | 'ctl'; pct: number; suffix?: string }) {
+  const w = barWidth(pct);
+  return (
+    <span className="qr-bar-line">
+      <span className="qr-bar-axis">
+        <i className={kind} style={{ width: w }} />
+        <span className="qr-bar-n num" style={{ left: w }}>{suffix ? `${suffix} ${pctLabel(pct)}` : pctLabel(pct)}</span>
+      </span>
+    </span>
+  );
+}
+
+function Bars({ bars }: { bars: QrBar[] }) {
+  if (!bars?.length) return null;
+  const hasCtl = bars.some((b) => b.control_pct !== null);
+  return (
+    <div className="qr-bars">
+      <div className="qr-block-head">
+        <p className="qr-block-h">코인별 재현율</p>
+        {hasCtl && (
+          <p className="qr-legend">
+            <i className="qr-swatch sig" aria-hidden="true" />신호
+            <i className="qr-swatch ctl" aria-hidden="true" />대조
+          </p>
+        )}
+      </div>
+      <ul>
+        {bars.map((b) => {
+          const empty = b.signal_pct === null && b.control_pct === null;
+          return (
+            <li key={b.label}>
+              <span className="qr-bar-lab">{b.label}</span>
+              {empty ? (
+                <span className="qr-bar-miss">{b.note || '—'}</span>
+              ) : (
+                <span className="qr-bar-tracks">
+                  {b.signal_pct !== null ? <BarLine kind="sig" pct={b.signal_pct} /> : <span className="qr-bar-miss">—</span>}
+                  {hasCtl && (b.control_pct !== null
+                    ? <BarLine kind="ctl" pct={b.control_pct} suffix="대조" />
+                    : <span className="qr-bar-miss">대조 —</span>)}
+                  {b.note ? <span className="qr-bar-miss">{b.note}</span> : null}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** 정밀도 표. 없는 칸은 — 로만 두고, 배수는 자료에 있을 때만 칸을 연다. */
+function oppOf(note: string): { opp: string; rest: string } {
+  const m = note.match(/^(반대 방향\s+)(.+)$/);
+  if (!m) return { opp: '', rest: note };
+  return { opp: (m[2] ?? '').trim(), rest: '' };
+}
+
+function Precision({ rows, title }: { rows: QrPrec[]; title: string }) {
+  if (!rows?.length) return null;
+  const parsed = rows.map((r) => ({ ...r, ...oppOf(r.note), mul: r.mul }));
+  const hasOpp = parsed.some((r) => r.opp);
+  const hasMul = parsed.some((r) => r.mul);
+  const recall = /재현율/.test(title);
+  const headName = recall ? '조건' : '규칙';
+  const headVal = recall ? '재현율' : '정밀도';
+  return (
+    <div className="qr-prec">
+      <p className="qr-block-h">{title || '정밀도'}</p>
+      <table className="qr-prec-table">
+        <thead>
+          <tr>
+            <th>{headName}</th>
+            <th>{headVal}</th>
+            {hasOpp && <th>반대 방향</th>}
+            {hasMul && <th>배수</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {parsed.map((r) => (
+            <tr key={r.label}>
+              <th scope="row">{r.label}</th>
+              <td className="num">{r.value}</td>
+              {hasOpp && <td className={`num${r.opp ? '' : ' miss'}`}>{r.opp || '—'}</td>}
+              {hasMul && <td className={`num${r.mul ? '' : ' miss'}`}>{r.mul || '—'}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export type QrEventPhase = 'past' | 'now' | 'next';
+
+export function eventPhase(e: QrEvent, now: number, all: QrEvent[]): QrEventPhase {
+  const t = e.at ? Date.parse(e.at) : NaN;
+  if (Number.isFinite(t) && t <= now) return 'past';
+  if (Number.isFinite(t) && t > now) return 'next';
+  const hasPast = all.some((x) => x.at && Date.parse(x.at) <= now);
+  const hasFuture = all.some((x) => x.at && Date.parse(x.at) > now);
+  if (hasPast && hasFuture) return 'now';
+  return 'next';
+}
+
+function sortEvents(events: QrEvent[], now: number): QrEvent[] {
+  const rank = (e: QrEvent): number => {
+    const p = eventPhase(e, now, events);
+    if (p === 'past') return Date.parse(e.at ?? '') || 0;
+    if (p === 'now') return now;
+    return e.at ? Date.parse(e.at) : now + 1e15;
+  };
+  return [...events].sort((a, b) => rank(a) - rank(b));
+}
+
+function Events({ events, now, fallback }: { events: QrEvent[]; now: number; fallback: string }) {
+  if (!events?.length) {
+    if (!fallback) return null;
+    return <p className="qr-next"><span className="qr-next-k">다음</span>{fallback}</p>;
+  }
+  const ordered = sortEvents(events, now);
+  const phaseWord: Record<QrEventPhase, string> = { past: '지나감', now: '지금', next: '예정' };
+  return (
+    <div className="qr-times">
+      <p className="qr-block-h">다음</p>
+      <ol>
+        {ordered.map((e, i) => {
+          const phase = eventPhase(e, now, events);
+          return (
+            <li key={`${e.label}-${i}`} data-phase={phase}>
+              <i className="qr-time-dot" aria-hidden="true" />
+              <span className="qr-time-when num">{e.at ? kst(e.at) : phaseWord[phase]}</span>
+              <span className="qr-time-lab">{e.label}</span>
+              <span className="qr-time-ph">{phaseWord[phase]}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
+function ResearchCard({ c, now }: { c: QrCard; now: number }) {
   return (
     <article className="qr-card" data-testid="quant-research-card" data-card={c.id}>
       <div className="qr-card-head">
         <h3>{c.title}</h3>
-        {c.status && <span className={`qr-badge ${c.tone}`}><i aria-hidden="true" />{c.status}</span>}
       </div>
+      {c.period && <p className="qr-period">{c.period}</p>}
       {meta(c) && <p className="qr-meta">{meta(c)}</p>}
-      {c.conclusion && <p className="qr-conclusion">{c.conclusion}</p>}
-      {c.findings.length > 0 && <ul className="qr-findings">{c.findings.map((f, i) => <li key={`${c.id}-${i}`}>{f}</li>)}</ul>}
-      {c.next && <p className="qr-next"><span className="qr-next-k">다음</span>{c.next}</p>}
+      {c.conclusion && (
+        <p className="qr-conclusion">
+          {c.status && <span className={`qr-badge ${c.tone}`}><i aria-hidden="true" />{c.status}</span>}
+          {c.conclusion}
+        </p>
+      )}
+      <Metrics metrics={c.metrics} />
+      <Bars bars={c.bars} />
+      <Precision rows={c.precision} title={c.precision_title} />
+      <Events events={c.events} now={now} fallback={c.next} />
+      {c.findings?.length > 0 && (
+        <details className="qr-more">
+          <summary>자세히</summary>
+          <ul className="qr-findings">{c.findings.map((f, i) => <li key={`${c.id}-${i}`}>{f}</li>)}</ul>
+        </details>
+      )}
     </article>
   );
 }
 
-export function QuantResearchCards({ v }: { v: QuantResearchView }) {
-  if (v.cards.length === 0) return null;
+export function QuantResearchCards({ v, now }: { v: QuantResearchView; now?: number }) {
+  if (!v?.cards?.length) return null;
+  const t = now ?? Date.now();
   return (
     <section className="qr-wrap" aria-label="연구 점검" data-testid="quant-research">
       <div className="qo-heading">
         <h2>연구 점검</h2>
       </div>
-      {v.cards.map((c) => <ResearchCard key={c.id} c={c} />)}
+      {v.cards.map((c) => <ResearchCard key={c.id} c={c} now={t} />)}
     </section>
   );
 }

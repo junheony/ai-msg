@@ -84,4 +84,50 @@ describe('researchView', () => {
   it('keeps the file path constant for Quant', () => {
     expect(QR_CARDS_FILE).toBe('quant-status/research-cards.json');
   });
+
+  it('reads structured metrics, bars, precision and events when present, and leaves them empty when absent', () => {
+    const v = researchView(example);
+    const c = v.cards[0]!;
+    expect(c.metrics[0]).toEqual({
+      label: '재현율',
+      value: '32.9%',
+      compare: '반대 방향 4.8%',
+      note: '직전 50~250ms, 해외 갭 8bp 이상',
+      tone: 'ok',
+    });
+    expect(c.bars.find((b) => b.label === 'BTC')).toEqual({ label: 'BTC', signal_pct: 21.0, control_pct: 1.9, note: '' });
+    expect(c.bars.find((b) => b.label === '해외에 없는 코인')).toEqual({
+      label: '해외에 없는 코인',
+      signal_pct: null,
+      control_pct: null,
+      note: '141건뿐이라 아직 결론 못 냄',
+    });
+    expect(c.precision[0]?.value).toBe('32.9%');
+    expect(c.precision[0]?.mul).toBe('');
+    expect(c.events[0]?.at).toBe('2026-12-06T19:30:00.000Z');
+    const plain = researchView({ cards: [{ title: '옛 형식', conclusion: '한 줄만' }] });
+    expect(plain.cards[0]!.metrics).toEqual([]);
+    expect(plain.cards[0]!.bars).toEqual([]);
+    expect(plain.cards[0]!.precision).toEqual([]);
+    expect(plain.cards[0]!.events).toEqual([]);
+    expect(plain.cards[0]!.period).toBe('');
+  });
+
+  it('drops a bar whose percent is not a finite number, never invents one', () => {
+    const v = researchView({
+      cards: [{
+        title: '검사',
+        conclusion: '값 확인',
+        bars: [
+          { label: '좋은 값', signal_pct: 10.5, control_pct: 2 },
+          { label: '글자', signal_pct: '10.5', control_pct: 2 },
+        ],
+      }],
+    });
+    expect(v.cards[0]!.bars).toEqual([
+      { label: '좋은 값', signal_pct: 10.5, control_pct: 2, note: '' },
+      { label: '글자', signal_pct: null, control_pct: 2, note: '' },
+    ]);
+  });
+
 });

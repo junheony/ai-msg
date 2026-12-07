@@ -4,9 +4,46 @@
  */
 export type QrTone = 'ok' | 'warn' | 'bad' | 'none';
 
+/** 큰 숫자 한 칸. 값은 이미 계산된 문자열이고, 화면에서 새로 만들지 않는다. */
+export interface QrMetric {
+  label: string;
+  value: string;
+  /** 예: "반대 방향 5.0%" */
+  compare: string;
+  /** 숫자 정의, 한 줄 */
+  note: string;
+  /** 자료에 적힌 좋음/주의. 없으면 none. 화면에서 새로 판단하지 않는다. */
+  tone: QrTone;
+}
+
+/** 코인·묶음별 재현율. 없는 값은 null — 0으로 채우지 않는다. */
+export interface QrBar {
+  label: string;
+  signal_pct: number | null;
+  control_pct: number | null;
+  note: string;
+}
+
+/** 정밀도 한 줄 (규칙별). */
+export interface QrPrec {
+  label: string;
+  value: string;
+  note: string;
+  /** 자료에 적힌 배수. 없으면 빈 문자열. 화면에서 나누어 만들지 않는다. */
+  mul: string;
+}
+
+/** 다음 일정. at 은 ISO(한국 시간 오프셋 가능). 시각이 없으면 null. */
+export interface QrEvent {
+  label: string;
+  at: string | null;
+}
+
 export interface QrCard {
   id: string;
   title: string;
+  /** 제목 아래 짧은 구간 설명. 없으면 빈 문자열. */
+  period: string;
   strategy: string;
   status: string;
   tone: QrTone;
@@ -15,6 +52,12 @@ export interface QrCard {
   next: string;
   source: string;
   at: string | null;
+  metrics: QrMetric[];
+  bars: QrBar[];
+  precision: QrPrec[];
+  /** 정밀도 표 제목. 없으면 「정밀도」. */
+  precision_title: string;
+  events: QrEvent[];
 }
 
 export interface QuantResearchView {
