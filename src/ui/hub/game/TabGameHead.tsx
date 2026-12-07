@@ -54,7 +54,7 @@ function quantHead(mode: HubMode) {
 }
 
 function nexusHead(mode: HubMode) {
-  const rows = mode.nexus?.score.rows ?? [];
+  const rows = mode.nexus?.score?.rows ?? [];
   const hit = nexusHit(rows);
   const days = mode.nexus?.week?.days ?? [];
   const empty = hit.thin ? '표본 부족' : '적중 기록을 아직 못 읽었어요';
