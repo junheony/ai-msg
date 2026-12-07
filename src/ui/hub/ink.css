@@ -19,7 +19,7 @@
   /* 트레이딩 리스크 게이지 채움 (오너 확정 2026-11-16: 50% 미만 · 50–80% · 80% 초과) */
   --chart-line: #4A5F8F; /* 지도 연결선·고리 보조선: 글자에는 쓰지 않는 차트 중립색 */
   --chart-mute: #5A6E9C; /* 기록 없는 칸 외곽선·여유 게이지 */
-  --gauge-track: #1E2B4A; --gauge-ok: #34D399; --gauge-warn: #FFC247; --gauge-bad: #FF6B6B;
+  --gauge-track: #1E2B4A; --gauge-ok: #34D399; --gauge-warn: #FFC247; --gauge-warn-soft: color-mix(in srgb, var(--gauge-warn) 18%, transparent); --gauge-bad: #FF6B6B;
   --hub-ok: var(--ok); --hub-warn: var(--warn); --hub-bad: var(--danger); --hub-info: var(--link);
   --hub-ok-soft: rgba(52, 211, 153, .14); --hub-warn-soft: rgba(255, 176, 32, .14); --hub-bad-soft: rgba(255, 107, 107, .14); --hub-info-soft: rgba(91, 157, 255, .14);
   --pill-bg: rgba(91, 157, 255, .1); --mode-hue: #5B9DFF; --brand: #5B9DFF; --brand-deep: #3F7FE0;

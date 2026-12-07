@@ -153,7 +153,7 @@
   .gm-triple .gm-ring-arc { transition: none; }
 }
 
-.gm-unread { display: inline-flex; align-items: center; width: fit-content; height: 28px; padding: 0 10px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.gm-unread { display: inline-flex; align-items: center; width: fit-content; height: 28px; padding: 0 10px; border-radius: 8px; background: var(--hub-warn-soft); color: var(--warn); font-size: 13px; font-weight: 600; white-space: nowrap; }
 .gm-ring.zero .gm-ring-v { color: var(--muted); }
 .gm-record-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; }
 .gm-record-row .gm-heat, .gm-record-row .gm-records { flex: 1 1 280px; min-width: 0; }

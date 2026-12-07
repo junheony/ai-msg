@@ -50,7 +50,7 @@
 .im-tkeys i[data-t="spec"] { border: 1px solid var(--line-strong); }
 .im-tkeys i[data-t="none"] { border: 1px dashed var(--line-strong); background: repeating-linear-gradient(135deg, var(--line-strong) 0 1px, transparent 1px 4px); }
 
-.im-chipline { grid-column: 1 / -1; justify-self: start; width: fit-content; max-width: 100%; display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; padding: 0 10px; min-height: 28px; height: auto; border-radius: 8px; background: color-mix(in srgb, var(--warn) 14%, transparent); font-size: 13px; font-weight: 600; color: var(--warn); }
+.im-chipline { grid-column: 1 / -1; justify-self: start; width: fit-content; max-width: 100%; display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; padding: 0 10px; min-height: 28px; height: auto; border-radius: 8px; background: var(--hub-warn-soft); font-size: 13px; font-weight: 600; color: var(--warn); }
 .im-retry { min-height: 32px; padding: 0 12px; border: 1px solid var(--warn); border-radius: 8px; background: transparent; color: var(--fg-strong); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color 150ms ease-out, transform 100ms ease-out; }
 .im-retry:hover { background: var(--hub-warn-soft); }
 .im-retry:active { transform: scale(.97); }
