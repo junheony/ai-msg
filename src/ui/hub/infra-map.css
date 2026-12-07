@@ -663,3 +663,5 @@
 @media (min-width: 761px) {
   .im-board-c:has(> .im-shelf) > .im-col-l { align-self: stretch; }
 }
+
+.im-board-c h4.im-vgroup-h { margin: 0; }

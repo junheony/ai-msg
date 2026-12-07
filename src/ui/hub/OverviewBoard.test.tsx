@@ -83,7 +83,10 @@ describe('경보판 on: 탭마다 지금 하는 일', () => {
     const go = vi.fn();
     await home(ctlApi(), go);
     const trading = within(screen.getByTestId('ta-row-trading')).getByRole('button');
-    expect(trading.textContent).toContain('PAPER');
+    // 5th review P0-2: a 대기 tab is a compact folded row (name + time); an open row still shows what it runs
+    const tradingRow = screen.getByTestId('ta-row-trading');
+    if (tradingRow.classList.contains('ta-crow')) expect(trading.getAttribute('aria-label')).toContain('트레이딩');
+    else expect(trading.textContent).toContain('PAPER');
     expect(screen.getByTestId('ov-board').querySelectorAll('button:not(.ta-btn)')).toHaveLength(0);
     fireEvent.click(trading);
     expect(go).toHaveBeenCalledWith('trading');
@@ -96,11 +99,13 @@ describe('경보판 on: 탭마다 지금 하는 일', () => {
     await home(ctlApi());
     const blog = screen.getByTestId('ta-row-blog');
     expect(blog.closest('[data-testid="ta-silent"]')).not.toBeNull();
-    expect(blog.textContent).toContain('데이터 없음 · 이 탭은 상태 피드가 없어요');
-    expect(blog.textContent).toContain('엔진기록 없음');
-    expect(blog.textContent).toContain('지난 결과기록 없음');
-    expect(blog.querySelector('time')).toBeNull();
-    expect(screen.getByTestId('ta-row-loop').textContent).toContain('오늘 7/30회');
+    // 5th review P0-2: folded rows are compact (name + time) and never repeat the feed sentence; the fold line names the group
+    expect(blog.closest('[data-testid="ta-silent"]')!.querySelector('summary')!.textContent).toMatch(/^데이터 없음 \d+곳/);
+    expect(blog.textContent).not.toContain('이 탭은 상태 피드가 없어요');
+    expect(blog.classList.contains('ta-crow')).toBe(true);
+    const loopRow = screen.getByTestId('ta-row-loop');
+    if (loopRow.classList.contains('ta-crow')) expect(loopRow.querySelector('button')!.getAttribute('aria-label')).toContain('오늘 7/30회');
+    else expect(loopRow.textContent).toContain('오늘 7/30회');
     expect(screen.getByTestId('ob-seats').textContent).toContain('Codex 한도,');
     expect(screen.getByTestId('ob-seats').textContent).toContain('좌석별 사용량 데이터 없음');
     cleanup();
@@ -108,6 +113,7 @@ describe('경보판 on: 탭마다 지금 하는 일', () => {
     expect(screen.getByTestId('ob-seats').textContent).toContain('데이터 없음');
     const loop = screen.getByTestId('ta-row-loop');
     expect(loop.dataset.state).toBe('none');
-    expect(loop.textContent).toContain('데이터 없음 · 제어 정보를 읽지 못했어요');
+    if (loop.classList.contains('ta-crow')) expect(loop.querySelector('button')!.getAttribute('aria-label')).toContain('데이터 없음');
+    else expect(loop.textContent).toContain('데이터 없음 · 제어 정보를 읽지 못했어요');
   });
 });

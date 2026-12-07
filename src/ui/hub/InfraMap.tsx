@@ -204,6 +204,37 @@ function NodeChip({ n, sel, onPick }: { n: NodeLive; sel: string | null; onPick:
         <Glyph shape={n.def.shape} lamp={n.lamp} size={22} />
         <span className="im-chip-n">{n.def.name}</span>
         {isTrouble(n.lamp) && n.word && <span className="im-w" data-lamp={n.lamp}>{n.word}</span>}
+        {n.lamp === 'none' && !n.rack?.length && <span className="sr-only">측정 안 됨</span>}
+        {n.def.spec && <span className="sr-only"><SpecLine n={n} /></span>}
+        {n.llm && n.llm.length > 0 && (
+          <span className="im-mrows sr-only">
+            {n.llm.map((r) => (
+              <span key={r.name} className="im-mrow" data-lamp={r.lamp} data-busy={r.busy ? '1' : '0'}>
+                <span className="im-mn">{r.name}</span>
+                {r.up ? (
+                  <span className="im-mv num">
+                    <span className="im-slot" data-busy={r.busy ? '1' : '0'}>{slotText(r)}{r.busy ? ' 생성 중' : ''}</span>
+                    {r.busy && r.nowPerS !== null ? <> · <b>{perS(r.nowPerS)}</b>/초</> : r.avgPerS !== null ? <> · 평균 <b>{perS(r.avgPerS)}</b>/초</> : null}
+                  </span>
+                ) : <span className="im-mv" data-lamp="bad">응답 없음</span>}
+              </span>
+            ))}
+          </span>
+        )}
+        {n.rack && n.rack.length > 0 && (
+          <span className="im-slots sr-only">
+            {n.rack.map((r) => {
+              const name = rackSlotName(r);
+              const lost = r.lamp === 'none' || r.lamp === 'bad';
+              return (
+                <span key={r.id} data-lamp={r.lamp} data-testid={`im-slot-${r.id}`} title={lost ? `${name} · 연결 안 됨` : r.name}>
+                  {lost ? <span className={`im-slot-chip ${r.lamp === 'bad' ? 'loss' : 'warn'}`}>연결 안 됨</span> : <Lampd lamp={r.lamp} />}
+                  {name}
+                </span>
+              );
+            })}
+          </span>
+        )}
       </button>
     </li>
   );
@@ -227,13 +258,14 @@ function VercelGroup({ model, sel, onPick }: { model: InfraMapModel; sel: string
   const broken = model.vercel.filter((v) => v.broken).length;
   return (
     <li className="im-vgroup" aria-label="Vercel">
-      <span className="im-vgroup-h"><Glyph shape="web" lamp={broken ? 'warn' : 'none'} size={22} />Vercel <span className="num">{model.vercel.length}</span>개{broken > 0 && <span className="im-w" data-lamp="warn">끊김? {broken}</span>}</span>
+      <h4 className="im-vgroup-h"><Glyph shape="web" lamp={broken ? 'warn' : 'none'} size={22} />Vercel <span className="num">{model.vercel.length}</span>개{broken > 0 && <span className="im-w" data-lamp="warn">끊김? {broken}</span>}</h4>
       <span className="im-vgroup-l">
         {model.vercel.map((v) => {
           const id = `vercel:${v.id}`;
           return (
             <button key={v.id} type="button" className="im-vsite" data-node={id} data-dep={v.dep} data-broken={v.broken ? '1' : '0'} aria-pressed={sel === id} onClick={() => onPick(id)} data-testid={`im-node-${id}`} title={v.what}>
-              {v.name}
+              <span className="im-vn" title={v.name}>{v.name}</span>
+              {v.broken && <span className="sr-only"><span className="im-vd">끊김?</span></span>}
             </button>
           );
         })}

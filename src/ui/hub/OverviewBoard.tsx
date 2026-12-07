@@ -52,9 +52,10 @@ function Row({ r, now, onOpen }: { r: ActRow; now: number; onOpen: (id: HubModeK
 /** A folded row, 36px: the tab name and when it last moved. Nothing is repeated per row (the fold line says the state). */
 function CompactRow({ r, now, onOpen, silent }: { r: ActRow; now: number; onOpen: (id: HubModeKey) => void; silent?: boolean }) {
   const at = atText(r.at, now);
+  const doing = [r.doing && r.doing !== r.name ? r.doing : null, ...r.nums.map((n) => `${n.label} ${n.value}${n.unit ?? ''}`), r.last].filter(Boolean).map((x) => `, ${x}`).join('');
   return (
     <li className="ta-row ta-crow" data-state={r.state} data-testid={`ta-row-${r.key}`}>
-      <button type="button" className="ta-btn ta-cbtn" onClick={() => onOpen(r.open)} aria-label={`${r.name}, ${silent ? ACT_WORD.none : r.word}${at ? `, ${at.rel}` : ''}. ${r.name} 탭 열기`}>
+      <button type="button" className="ta-btn ta-cbtn" onClick={() => onOpen(r.open)} aria-label={`${r.name}, ${silent ? ACT_WORD.none : r.word}${doing}${at ? `, ${at.rel}` : ''}. ${r.name} 탭 열기`}>
         <span className="ta-tab">{r.name}</span>
         <span className="ta-cat">{at ? <time dateTime={r.at!} title={at.abs}>{at.rel}</time> : '시각 기록 없음'}</span>
       </button>

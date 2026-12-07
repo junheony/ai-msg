@@ -176,7 +176,7 @@
 .gm-badges li.hero .gm-badge-l { font-size: 18px; font-weight: 700; color: var(--fg-strong); }
 .gm-empty { margin: 0; font-size: 14px; color: var(--muted); }
 
-/* 5th review P1-1: captions 13px #9DB2DE; the streak caption is one line, the rest sits in the ⓘ */
+/* 5th review P1-1: captions 13px in the muted token; the streak caption is one line, the rest sits in the ⓘ */
 .gm-streak-s { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
 .gm-info { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; border-radius: 10px; color: var(--muted); font-size: 13px; cursor: help; }
 .gm-info:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
