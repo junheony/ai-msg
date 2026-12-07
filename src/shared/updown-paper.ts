@@ -8,6 +8,8 @@ export interface UdStrategy {
   label: string;
   /** 규칙 한 줄 (펼치면 보임) */
   rule: string;
+  /** 이름 아래 항상 보이는 한 줄: 계기 → 베팅. 피드의 blurb. */
+  blurb: string;
   lane: string;
   /** 비교용: 다른 전략과 같은 신호를 다르게 돌려 보는 것이라 합계에 넣지 않는다 */
   compare: boolean;

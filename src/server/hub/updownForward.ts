@@ -21,7 +21,7 @@ const STAKE = 100;
 
 export interface FwdJob { key: string; title: string; runner: string | null; inWindow: boolean | null; heartbeatS: number | null; pending: number | null; windowStart: string | null; windowEnd: string | null; unitsOk: boolean | null; paperOnly: boolean | null; ordersEnabled: boolean | null; quotesAgeS: number | null }
 export interface FwdStrategy {
-  job: string; sid: string; label: string; rule: string; lane: string; shadow: boolean; stopN: number | null;
+  job: string; sid: string; label: string; rule: string; lane: string; blurb: string; shadow: boolean; stopN: number | null;
   n: number; w: number; l: number; winRate: number | null; pnl: number; pnlKelly: number; ev: number | null; candidates: number;
   lastSignal: string | null; flags: string[]; skips: number; todayN: number; todayW: number; todayPnl: number;
   avgPayout: number | null; recent: number[];
@@ -49,7 +49,7 @@ export function parseForwardFeed(data: unknown): FwdFeed | null {
     };
   });
   const strategies: FwdStrategy[] = objs(data.strategies).slice(0, MAX_STRATS).map((s) => ({
-    job: scrub(s.job, 16), sid: scrub(s.sid, 16), label: scrub(s.label, 16) || scrub(s.sid, 16), rule: scrub(s.rule, 120), lane: scrub(s.lane, 20), shadow: s.shadow === true, stopN: num(s.stop_n),
+    job: scrub(s.job, 16), sid: scrub(s.sid, 16), label: scrub(s.label, 16) || scrub(s.sid, 16), rule: scrub(s.rule, 120), lane: scrub(s.lane, 20), blurb: scrub(s.blurb, 80) ?? '', shadow: s.shadow === true, stopN: num(s.stop_n),
     n: nz(s.n), w: nz(s.W), l: nz(s.L), winRate: num(s.win_rate), pnl: nz(s.pnl), pnlKelly: nz(s.pnl_kelly), ev: num(s.ev), candidates: nz(s.candidates),
     lastSignal: str(s.last_signal_kst, 20), flags: isObj(s.flags) ? Object.keys(s.flags).slice(0, 6).map((k) => scrub(k, 40)) : [],
     skips: isObj(s.skips) ? Object.values(s.skips).reduce<number>((a, v) => a + (num(v) ?? 0), 0) : 0,
@@ -100,7 +100,7 @@ export interface ForwardPage {
 export const breakEvenRate = (avgPayout: number | null): number | null => (avgPayout !== null && avgPayout > 0 ? 1 / (1 + avgPayout) : null);
 
 const toUd = (s: FwdStrategy): UdStrategy => ({
-  id: s.sid, label: s.label.replace(/\s*[\u3252\u325F\u32B5]\s*/g, ' · ').replace(/_/g, '-'), rule: s.rule, lane: s.lane, compare: s.shadow, n: s.n, w: s.w, l: s.l, winRate: s.winRate, pnl: s.pnl, ev: s.ev, avgPayout: s.avgPayout,
+  id: s.sid, label: s.label.replace(/\s*[\u3252\u325F\u32B5]\s*/g, ' · ').replace(/_/g, '-'), rule: s.rule, blurb: s.blurb, lane: s.lane, compare: s.shadow, n: s.n, w: s.w, l: s.l, winRate: s.winRate, pnl: s.pnl, ev: s.ev, avgPayout: s.avgPayout,
   lastSignal: s.lastSignal ? s.lastSignal.replace(/^(\d\d-\d\d) (\d\d:\d\d).*$/, '$1 $2') : null,
   stop: s.flags.some((k) => /STOP/i.test(k)), stopFrom: s.stopN, todayN: s.todayN, todayPnl: s.todayPnl, recent: s.recent,
 });

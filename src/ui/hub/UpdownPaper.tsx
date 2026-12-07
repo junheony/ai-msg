@@ -61,7 +61,7 @@ function Row({ s }: { s: UdStrategy }) {
   return (
     <details className="ud-row" data-testid="ud-row" data-strategy={s.id}>
       <summary>
-        <span className="ud-name"><b>{s.label}</b>{s.stop && <em className="ud-flag">중지 기준 도달</em>}<span className="ud-lane">{s.lane}</span></span>
+        <span className="ud-name"><span className="ud-title"><b>{s.label}</b>{s.stop && <em className="ud-flag">중지 기준 도달</em>}</span>{s.blurb ? <span className="ud-blurb">{s.blurb}</span> : <span className="ud-lane">{s.lane}</span>}</span>
         <span className="ud-c ud-n">{s.n}건</span>
         <span className="ud-c ud-wl">{s.n > 0 ? `${s.w}승 ${s.l}패` : '—'}</span>
         <span className="ud-c ud-rate">{pct(s.winRate, 0)}</span>
@@ -135,7 +135,7 @@ export function UpdownPaper({ v, now }: { v: UpdownPaperView; now: number }) {
         <details className="ud-fold" data-testid="ud-idle">
           <summary><span>아직 거래가 없는 전략 <b>{v.idle.length}</b>개</span><svg className="ud-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" /></svg></summary>
           <p className="ud-fold-note">신호가 아직 한 번도 안 나왔어요. 나오면 위 목록으로 올라와요.</p>
-          <ul className="ud-idle">{v.idle.map((s) => <li key={s.id}><b>{s.label}</b><span className="ud-lane">{s.lane}</span></li>)}</ul>
+          <ul className="ud-idle">{v.idle.map((s) => <li key={s.id}><b>{s.label}</b>{s.blurb ? <span className="ud-blurb">{s.blurb}</span> : <span className="ud-lane">{s.lane}</span>}</li>)}</ul>
         </details>
       )}
 

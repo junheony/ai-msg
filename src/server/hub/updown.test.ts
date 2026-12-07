@@ -335,7 +335,7 @@ describe('collectUpdown · 모의거래 기록이 본문', () => {
   it('the UPDOWN view: hero totals leave compare rows out, rows sorted by P&L, idle and compare rows folded, break-even and overlap-free numbers come through', async () => {
     const f = FWD({
       strategies: [
-        fwdStrat('c1t009', 'C1', 'C1', { n: 10, W: 7, L: 3, win_rate: 0.7, avg_payout: 0.75, pnl: 312.5, ev: 0.31, recent: [{ t: 1, p: 75 }, { t: 2, p: -100 }], today_n: 2, today_w: 1, today_pnl: 20 }),
+        fwdStrat('c1t009', 'C1', 'C1', { n: 10, W: 7, L: 3, win_rate: 0.7, avg_payout: 0.75, pnl: 312.5, ev: 0.31, recent: [{ t: 1, p: 75 }, { t: 2, p: -100 }], today_n: 2, today_w: 1, today_pnl: 20, blurb: 'ETH 5분 급등(+0.2%↑·거래량 급증) → ETH 30초 하락' }),
         fwdStrat('c1t009', 'T009NF', 'T009NF', { shadow: true, n: 4, W: 1, L: 3, win_rate: 0.25, pnl: -150, stop_n: null }),
         fwdStrat('r4', 'N1', 'N1', { n: 60, W: 30, L: 30, win_rate: 0.5, avg_payout: 0.75, pnl: -42.25, flags: { STOP_RULE_FLAG: 60 } }),
         fwdStrat('r4', 'A3', 'A3'),
@@ -357,6 +357,8 @@ describe('collectUpdown · 모의거래 기록이 본문', () => {
     expect(v.idle.find((r) => r.id === 'FR35')!.label).toBe('FR35 · 10분'); // the circled-number glyph is dropped
     expect(v.compare.map((r) => [r.id, r.compare])).toEqual([['T009NF', true]]);
     expect(v.active[0]!.recent).toEqual([75, -100]);
+    expect(v.active[0]!.blurb).toBe('ETH 5분 급등(+0.2%↑·거래량 급증) → ETH 30초 하락');
+    expect(v.idle.find((r) => r.id === 'A3')!.blurb).toBe(''); // older feed without blurb stays blank
     expect(v.series.map((p) => p.v)).toEqual([75, -25, 370.25]);
     expect(v.series[0]!.t).toBe(1_796_600_000_000); // epoch ms
     expect(v.runner).toMatchObject({ ok: true, pending: 0 });
