@@ -28,6 +28,7 @@ import { GoalList, goalsLine } from './controls/Goals';
 import { NextTask } from './controls/NextTask';
 import { CardButtons, GroupButtons, isHidden } from './controls/CardButtons';
 import { StallRegrade } from './controls/StallRegrade';
+import { BotAudit, botAuditLine } from './BotAudit';
 import type { CardAction, CardBody, ControlsState } from './controls/types';
 import type { HoldWait } from '../../server/hub/hold';
 import { ownerText, sessionName } from '../../shared/devtext';
@@ -422,6 +423,14 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
           {weeklyNew.length > 0 && (
             <div className="ov-weekly" data-testid="ov-weekly">
               {weeklyNew.map((w) => <span key={w.key}>{w.line}</span>)}
+            </div>
+          )}
+          {st?.botAudit && st.botAudit.items.length > 0 && (
+            <div className="ov-folds ov-folds-audit">
+              <details className="sec ov-fold" id="ov-fold-botaudit" data-testid="ov-botaudit">
+                <summary><span className="sec-title">봇 감사</span><span className="n">{botAuditLine(st.botAudit)}</span></summary>
+                <div className="b"><BotAudit view={st.botAudit} api={ctl!.feed.api} onFiled={ctl!.feed.refresh} /></div>
+              </details>
             </div>
           )}
           <details className="sec ov-fold" id="ov-fold-ops" data-testid="ov-fold-ops">

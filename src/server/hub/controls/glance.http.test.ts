@@ -124,6 +124,22 @@ describe('한눈에 buttons over HTTP', () => {
     expect((await actions()).some((l) => l.action === 'approval.hold' && l.result === 'ok' && l.id === 'fake1')).toBe(true);
   });
 
+  it('봇 감사: state carries the pick-list; only picked ids become 승인함 cards; unknown ids and empty picks are refused', async () => {
+    await fs.mkdir(path.join(root, 'usage-audit'), { recursive: true });
+    const items = [1, 2].map((n) => ({ id: `empty:x${n}`, kind: '빈 실행', problem: `문제 ${n}`, evidence: `근거 ${n}`, saving: '', action: '제안', weight: n }));
+    await fs.writeFile(path.join(root, 'usage-audit', 'bot-audit.json'), JSON.stringify({ at: '2026-12-05T11:30:00Z', items }));
+    const st = (await (await fetch(`${base}/api/hub/ctl/state`, { headers: { cookie } })).json()) as { botAudit: { items: { id: string }[] } };
+    expect(st.botAudit.items.map((i) => i.id)).toEqual(['empty:x1', 'empty:x2']);
+    const before = (await fs.readdir(path.join(root, 'approvals', 'pending'))).length;
+    expect((await post('bot-audit/pick', { ids: [] })).status).toBe(400);
+    expect((await post('bot-audit/pick', { ids: ['nope'] })).status).toBe(404);
+    const r = await post('bot-audit/pick', { ids: ['empty:x2', 'nope'] });
+    expect(r.status).toBe(201);
+    expect(((await r.json()) as { filed: unknown[]; ignored: string[] })).toMatchObject({ ignored: ['nope'] });
+    expect((await fs.readdir(path.join(root, 'approvals', 'pending'))).length).toBe(before + 1);
+    expect((await post('bot-audit/pick', { ids: ['empty:x1'] }, { 'x-msg-confirm': 'no' })).status).toBe(428);
+  });
+
   it('바로 시키기: one line becomes a job in its tab; the same line again within 10 minutes is refused (one job)', async () => {
     const r = await post('ask', { text: '쇼츠 썸네일 문구 3개 만들어 줘' });
     expect(r.status).toBe(201);

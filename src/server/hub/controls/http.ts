@@ -8,6 +8,7 @@
  * Nothing secret is ever in a response or a log line: briefs are logged by length and hash, never verbatim.
  */
 import { createStateCache } from './stateCache';
+import { pickBotAudit, readBotAudit } from './botAuditStore';
 import { execFile } from 'node:child_process';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -322,7 +323,7 @@ export function createControls(deps: ControlsDeps) {
   }
 
   async function state() {
-    const [approvalsRaw, held, eng, bots, allRuns, weekly] = await Promise.all([deps.approvals.list().then(markSettled).then(humanCards), readHeld(deps.root), engines(), deps.tasks.bots(), deps.jobs.list(Number.MAX_SAFE_INTEGER).catch(() => undefined), deps.weekly ? deps.weekly().catch(() => null) : null]);
+    const [approvalsRaw, held, eng, bots, allRuns, weekly, botAudit] = await Promise.all([deps.approvals.list().then(markSettled).then(humanCards), readHeld(deps.root), engines(), deps.tasks.bots(), deps.jobs.list(Number.MAX_SAFE_INTEGER).catch(() => undefined), deps.weekly ? deps.weekly().catch(() => null) : null, readBotAudit(deps.root).catch(() => null)]);
     // 루프 reads the newest 80 as before; 봇 레벨 (doneTotal) counts every finished run the server can see
     const loop = deps.loop ? await deps.loop.status(allRuns?.slice(0, 80)).catch(() => null) : null;
     const done = allRuns ? doneTotals(allRuns) : null;
@@ -332,7 +333,7 @@ export function createControls(deps: ControlsDeps) {
     const waits = openWaits(await readHold(deps.root), new Set(approvals.pending.map((a) => a.id)), now());
     const modes = Object.fromEntries(deps.modes.map((m) => [m, { locked: isLockedMode(m), cwd: deps.jobs.defaultCwd(m), bot: MODE_BOT[m] ?? null, pending: approvals.pending.filter((a) => a.mode === m).length, ...(done && hubModeOf(m) === m ? { doneTotal: done[m as HubModeId] ?? 0 } : {}) }]));
     const glance = { loop: await glanceLoop().catch(() => null), tgSync: deps.tgSync?.() ?? null, health: await readHealth(deps.home, now()) };
-    return { csrf, home: deps.home, lockedLabel: LOCKED_LABEL, lockedModes: LOCKED_MODES, approvals, engines: eng, suggested: suggestEngine(eng), modes, bots, loop, weekly, cards: cardView, waits, glance };
+    return { csrf, home: deps.home, lockedLabel: LOCKED_LABEL, lockedModes: LOCKED_MODES, approvals, engines: eng, suggested: suggestEngine(eng), modes, bots, loop, weekly, botAudit, cards: cardView, waits, glance };
   }
 
   // GET state: 2 s cache; past that a rebuild slower than 0.8 s answers with the last screen marked stale (stateCache.ts).
@@ -381,6 +382,18 @@ export function createControls(deps: ControlsDeps) {
         await setHeld(deps.root, [id], false, 'owner(hub)').catch(() => undefined);
         deps.onApprovalChange?.();
         return { body: { item }, log: { id, decision, kind: item.kind, mode: item.mode } };
+      });
+    }
+    // 봇 감사 > 고르기: the picked findings become 승인함 cards (the existing flow decides). Nothing is applied from here.
+    if (rest === 'bot-audit/pick') {
+      if (!post) return json(res, 405, { error: 'method not allowed' });
+      return mutate(req, res, 'botAudit.pick', async (b) => {
+        const ids = Array.isArray(b.ids) ? b.ids.map((x) => s(x, 160)).filter(Boolean) : [];
+        if (!ids.length) throw new JobError(400, '고른 항목이 없어요');
+        const out = await pickBotAudit(deps.root, ids, deps.approvals);
+        if (!out.filed.length) throw new JobError(404, '고른 항목이 이번 감사 목록에 없어요 — 새로고침해 주세요');
+        deps.onApprovalChange?.();
+        return { status: 201, body: { ...out, say: `승인함에 ${out.filed.length}건 올렸어요` }, log: { filed: out.filed.length, ignored: out.ignored.length } };
       });
     }
     // 한눈에 「머지 승인」: msg-autopilot's 「머지 승인 필요」 card only. The hold moves to `released` for the head the

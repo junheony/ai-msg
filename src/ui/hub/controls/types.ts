@@ -50,6 +50,8 @@ export interface ControlsState {
   loop?: LoopStatus | null;
   /** 보스·사용량 감사의 주간 한 줄; absent/null on an older server or before the first Friday. */
   weekly?: WeeklyHeadlines | null;
+  /** 주간 봇 감사의 고를 목록 (botAuditStore.ts); absent/null on an older server or before the first run. */
+  botAudit?: BotAuditView | null;
   /** 개요 카드 버튼: recent presses, muted alerts, tidied cards; absent/null on an older server. */
   cards?: CardsView | null;
   /** 새는 곳 rows waiting on an open owner decision or a set time (hold.ts); absent on an older server. */
@@ -85,3 +87,7 @@ export interface CrosspostResult { ok: true; id: string; op: CrosspostBody['op']
 
 export interface FactoryBody { id: string; op: 'done' | 'retry' | 'decide'; choice?: string }
 export interface FactoryResult { ok: true; id: string; op: FactoryBody['op']; result: 'ok' | 'noop'; choice?: string; counts?: { bot: number; owner: number; decision: number; total: number } }
+
+/** 봇 감사 한 건 — the same shape botAudit.ts writes; `id` is only for picking and is never shown. */
+export interface BotAuditItem { id: string; kind: string; problem: string; evidence: string; saving: string; action: string; weight: number }
+export interface BotAuditView { at: string; items: BotAuditItem[] }
