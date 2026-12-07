@@ -58,6 +58,28 @@ export interface QrCard {
   /** 정밀도 표 제목. 없으면 「정밀도」. */
   precision_title: string;
   events: QrEvent[];
+  /** 게임판 자료. 없으면 null (예전 카드). */
+  game: QrGame | null;
+}
+
+export type QrLight = 'green' | 'yellow' | 'red' | 'off';
+export interface QrGauge { label: string; value: number; max: number; text: string }
+export interface QrStage { n: number; label: string; state: 'done' | 'now' | 'next'; note: string }
+export interface QrMission { label: string; done: boolean }
+export interface QrLamp { label: string; state: QrLight; note: string; main: boolean }
+export type QrGameKind = 'live' | 'done' | 'roadmap' | 'lights' | 'missions' | 'research' | 'none';
+/** 카드 하나의 게임판. 값은 Quant 가 계산해 적은 것만. */
+export interface QrGame {
+  kind: QrGameKind;
+  pnl: { value: number; delta: number | null; unit: string } | null;
+  winrate: { wins: number; losses: number } | null;
+  streak: { cur: number; best: number } | null;
+  gauges: QrGauge[];
+  countdown: QrEvent | null;
+  level: number | null;
+  stages: QrStage[];
+  missions: QrMission[];
+  lights: QrLamp[];
 }
 
 export interface QuantResearchView {
