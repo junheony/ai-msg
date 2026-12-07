@@ -1,60 +1,85 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_EVENTS, parseEventProposal, parseEventRanking } from './event-proposals';
+import { BOOK_STALE_MS, buildEventsView, eventWarnings, idMatchRate, parseBooks, parseEventProposal, parseEventsFile, rankEvents } from './event-proposals';
 
-const NOW = Date.parse('2026-12-04T21:00:00+09:00');
-const full = {
-  id: 'liq_flush:LDO:1', sym: 'LDOUSDT', dir: 'LONG', family: 'liq_flush', familyVer: 1, kind: 'liq_flush', trigger: 'event',
-  createdAt: NOW - 3_600_000, entry: 0.842, status: 'triggered', holdH: 72, exitRule: 'T+72h 5분 봉 시가', stop: null,
-  prereg: { id: 'p1', sha256: '826e4214c0ffee' }, triggerCtx: { z1: -4.2, r1: -0.064, atrPct: 5.8, oiChg1h: -0.031, oiNow: 1, oiPrev: 2 },
-  context: { regime: { trend: '하락장', volTercile: 3, btc4h: -1.4, marketFlush: true }, funding: { rate: -0.0002, z: -1.2 }, basisZ: -0.4, lsTopZ: 0.3, owner: { nearestSupport: 0.82, nearestResistance: null, distAtr: 0.8, src: '오너 지지선' }, flags: ['시장 동반 급락', 7] },
-  score: { expNetPct: 3.6, lo95Pct: 1.2, maePctP80: 4.1, rr: 0.88, rank: 1, nHist: 1722, bucket: '하락장' }, reasons: ['a', 'b', 'c', 'd'], verify: 'shadow',
-};
+const T = Date.parse('2026-12-07T16:00:00+09:00');
+const NOW = T + 40 * 60_000;
+// 계약 02c8938 의 EventProposal 모양 그대로 (테스트용 값)
+const ev = (o: Record<string, unknown> = {}) => ({
+  id: 'LDOUSDT:LONG:1796626800000', family: 'ev_e1a_btc_down_v1', familyVer: 1, kind: 'liq_flush', trigger: 'event', sym: 'LDOUSDT', dir: 'LONG', tf: '1h',
+  prereg: { id: 'ev_e1a_btc_down_v1', sha256: 'aa11' }, createdAt: T, entry: 0.842, holdH: 72, exitRule: 'T+72h 5분 봉 시가', exitAt: T + 72 * 3_600_000, stop: null, status: 'triggered',
+  triggerCtx: { trend: 'down', btcR4: -0.012, z1: -3.4, z4: -2.1, oi1: -0.03, oi4: -0.05, atrPct: 4.2 },
+  score: { expNetPct: 3.58, lo95Pct: 1.89, maePctP80: -11.44, rr: 0.31, nHist: 1722, bucket: 'ev_e1a_btc_down_v1' }, reasons: ['하나', '둘', '셋'], verify: 'shadow', ...o,
+});
+const book = (id: string, o: Record<string, unknown> = {}) => ({ id, label: id, paperOnly: true, sha256: 'aa11', frozenKst: '2026-12-07 17:00 KST', state: 'collecting', stateText: '표본 수집 중', closed: 0, open: 0, meanNetPct: null, lo95Pct: null, hi95Pct: null, winRate: null, pnlUsd: null, gate: { rule: '규칙', checks: {} }, ok: true, lastRun: '2026-12-07 16:39 KST', lastRunMs: NOW - 60_000, error: null, universe: 375, histStats: { nHist: 1722, meanNetPct: 3.58, lo95Pct: 1.89, maeP80Pct: -11.44, winPct: 67, worstPct: -91.8, period: '2025-08~2026-11' }, ...o });
+const statusFile = (o: Record<string, unknown> = {}) => ({ liqDip: book('liq_dip_buy_v1'), eventBooks: { books: { ev_e1a_btc_down_v1: book('ev_e1a_btc_down_v1'), ev_e2_cascade4h_v1: book('ev_e2_cascade4h_v1') }, errors: {}, updated: 'x' }, ...o });
+const view = (events: unknown, status: unknown = statusFile(), preregSha: Record<string, string> = { ev_e1a_btc_down_v1: 'aa11' }) => buildEventsView({ events, fileAt: NOW - 60_000, status: [{ from: 'fusion/status.json', raw: status }], preregSha, now: NOW });
 
-describe('parseEventProposal', () => {
-  it('reads the draft schema as is: score and reasons come through untouched, exit time is only creation + hold', () => {
-    const p = parseEventProposal(full)!;
-    expect(p.sym).toBe('LDOUSDT'); expect(p.family).toBe('liq_flush'); expect(p.status).toBe('holding');
-    expect(p.score).toEqual({ expNetPct: 3.6, lo95Pct: 1.2, maePctP80: 4.1, rr: 0.88, rank: 1, nHist: 1722, bucket: '하락장' });
-    expect(p.reasons).toEqual(['a', 'b', 'c']); expect(p.verify).toBe('shadow');
-    expect(p.exitAt).toBe(NOW - 3_600_000 + 72 * 3_600_000);
-    expect(p.context!.flags).toEqual(['시장 동반 급락']); expect(p.context!.fundingZ).toBe(-1.2); expect(p.context!.owner!.distAtr).toBe(0.8);
-    expect(p.prereg!.sha256).toBe('826e4214c0ffee'); expect(p.stop).toBeNull();
+describe('수용 시험 1 — events.json 의 모든 이벤트가 타입에 맞게 파싱됨 (빈 목록도 정상)', () => {
+  it('reads the contract shape field by field and keeps reasons verbatim', () => {
+    const p = parseEventProposal(ev())!;
+    expect(p).toMatchObject({ sym: 'LDOUSDT', dir: 'LONG', family: 'ev_e1a_btc_down_v1', entry: 0.842, holdH: 72, stopNone: true, status: 'triggered', verify: 'shadow', exitAt: T + 72 * 3_600_000 });
+    expect(p.score).toEqual({ expNetPct: 3.58, lo95Pct: 1.89, maePctP80: -11.44, rr: 0.31, nHist: 1722, bucket: 'ev_e1a_btc_down_v1' });
+    expect(p.triggerCtx).toMatchObject({ trend: 'down', btcR4: -0.012, z1: -3.4, oi4: -0.05, atrPct: 4.2 });
+    expect(p.reasons).toEqual(['하나', '둘', '셋']);
   });
-  it('does not make a score up: missing score stays null', () => {
-    const p = parseEventProposal({ sym: 'X', dir: 'LONG', family: 'f' })!;
-    expect(p.score).toBeNull(); expect(p.verify).toBeNull(); expect(p.reasons).toEqual([]); expect(p.exitAt).toBeNull();
+  it('an empty list is fine (ready, no events); a missing or wrong-shaped file is "missing" and is never made up', () => {
+    expect(parseEventsFile({ updated: '2026-12-07 16:39 KST', schema: 's', events: [] })).toEqual({ updated: '2026-12-07 16:39 KST', schema: 's', events: [] });
+    expect(view({ updated: 'u', schema: 's', events: [] }).state).toBe('ready');
+    expect(view(null).state).toBe('missing'); expect(view('x').state).toBe('missing'); expect(view({ events: 'no' }).state).toBe('missing');
+    expect(view(null).events).toEqual([]); expect(view(null).fileAt).toBeNull();
   });
-  it('skips what is not a proposal and what has the wrong shape; an unknown verify word is null', () => {
-    expect(parseEventProposal(null)).toBeNull(); expect(parseEventProposal({ sym: 'X', dir: 'UP', family: 'f' })).toBeNull(); expect(parseEventProposal({ sym: 'X', dir: 'LONG' })).toBeNull();
-    const p = parseEventProposal({ ...full, verify: 'bogus', score: { rr: 'x', lo95Pct: 1 }, entry: '1', createdAt: 'now' })!;
-    expect(p.verify).toBeNull(); expect(p.score!.rr).toBeNull(); expect(p.score!.lo95Pct).toBe(1); expect(p.entry).toBeNull(); expect(p.createdAt).toBeNull();
+  it('null score, missing result, unknown fields, bad types: parsed without throwing, nothing invented', () => {
+    const p = parseEventProposal(ev({ score: null, triggerCtx: null, reasons: 'x', extra: { a: 1 }, entry: '1', status: 'weird' }))!;
+    expect(p.score).toBeNull(); expect(p.triggerCtx).toBeNull(); expect(p.reasons).toEqual([]); expect(p.entry).toBeNull(); expect(p.status).toBe('unknown'); expect(p.result).toBeNull();
+    expect(parseEventProposal(ev({ score: { rr: null, expNetPct: 1 } }))!.score!.rr).toBeNull();
+    expect(parseEventProposal({ sym: 'X', dir: 'UP', family: 'f' })).toBeNull(); expect(parseEventProposal(null)).toBeNull();
   });
-  it('seconds are taken as seconds; unknown extra fields are ignored', () => {
-    const p = parseEventProposal({ ...full, createdAt: 1_796_000_000, newField: { deep: 1 } })!;
-    expect(p.createdAt).toBe(1_796_000_000_000);
+  it('closed trades carry result.netPct / fundingPct / btcPct as the file says', () => {
+    const p = parseEventProposal(ev({ status: 'closed', result: { exit: 0.9, grossPct: 7, netPct: 6.84, fundingPct: -0.1, btcPct: 1.2, closedAt: T + 1 } }))!;
+    expect(p.result).toEqual({ exit: 0.9, grossPct: 7, netPct: 6.84, fundingPct: -0.1, btcPct: 1.2, closedAt: T + 1 });
+  });
+  it('book summaries: liqDip first, then eventBooks.books; checks become booleans; histStats kept', () => {
+    const b = parseBooks(statusFile({ liqDip: book('liq_dip_buy_v1', { gate: { rule: 'r', checks: { mean: true, boot: false } } }) }));
+    expect(b.map((x) => x.id)).toEqual(['liq_dip_buy_v1', 'ev_e1a_btc_down_v1', 'ev_e2_cascade4h_v1']);
+    expect(b[0]!.checks).toEqual([{ key: 'mean', ok: true }, { key: 'boot', ok: false }]); expect(b[1]!.hist!.worstPct).toBe(-91.8); expect(b[1]!.state).toBe('collecting');
+    expect(parseBooks(null)).toEqual([]);
   });
 });
 
-describe('parseEventRanking', () => {
-  it('reads a bare array, or proposals / rows / events; missing or junk = empty', () => {
-    expect(parseEventRanking([full], NOW).rows).toHaveLength(1);
-    for (const k of ['proposals', 'rows', 'events']) expect(parseEventRanking({ [k]: [full] }, NOW).rows).toHaveLength(1);
-    expect(parseEventRanking(null, NOW)).toBe(EMPTY_EVENTS); expect(parseEventRanking('x', NOW)).toBe(EMPTY_EVENTS);
-    expect(parseEventRanking({}, NOW).rows).toEqual([]);
+describe('랭킹 §3 — verify → lo95Pct → rr → createdAt, 같은 id 는 한 번만', () => {
+  it('orders by the contract and drops the duplicate id+family', () => {
+    const mk = (id: string, verify: string, lo: number | null, rr: number | null, createdAt = T) => parseEventProposal(ev({ id, sym: id, verify, createdAt, score: { lo95Pct: lo, rr } }))!;
+    const out = rankEvents([mk('B', 'shadow', 1, 1), mk('A', 'validated', -1, 0), mk('C', 'shadow', 2, 0), mk('D', 'failed', 9, 9), mk('E', 'shadow', 2, 3), mk('F', 'prereg', 5, 5), mk('G', 'shadow', 2, 3, T + 5), mk('B', 'shadow', 1, 1)]).map((r) => r.id);
+    expect(out).toEqual(['A', 'G', 'E', 'C', 'B', 'F', 'D']);
   });
-  it('the file\'s own rank wins; without it: verify state, then lower bound, then R:R', () => {
-    const mk = (id: string, verify: string, lo: number | null, rr: number | null, rank?: number) => ({ ...full, id, sym: id, verify, score: { lo95Pct: lo, rr, rank } });
-    const noRank = parseEventRanking({ rows: [mk('B', 'shadow', 1, 1), mk('A', 'validated', -1, 0), mk('C', 'shadow', 2, 0), mk('D', 'failed', 9, 9), mk('E', 'shadow', 2, 3)] }, NOW).rows.map((r) => r.id);
-    expect(noRank).toEqual(['A', 'E', 'C', 'B', 'D']);
-    const ranked = parseEventRanking({ rows: [mk('B', 'shadow', 1, 1, 2), mk('A', 'failed', -1, 0, 1)] }, NOW).rows.map((r) => r.id);
-    expect(ranked).toEqual(['A', 'B']);
+  it('the same id under two families (two books at once) shows once per book', () => {
+    expect(rankEvents([parseEventProposal(ev())!, parseEventProposal(ev({ family: 'ev_e2_cascade4h_v1' }))!])).toHaveLength(2);
   });
-  it('stale after two hours; forward paper by family is passed through', () => {
-    expect(parseEventRanking({ at: NOW - 3 * 3_600_000, rows: [] }, NOW).state).toBe('stale');
-    const r = parseEventRanking({ at: NOW, forward: { liq_flush: { n: 12, meanPct: 0.8, lo95Pct: -0.4 }, bad: 3 }, rows: [] }, NOW);
-    expect(r.state).toBe('ready'); expect(r.forward).toEqual({ liq_flush: { n: 12, meanPct: 0.8, lo95Pct: -0.4 } });
+});
+
+describe('수용 시험 2 — id 일치율 ≥ 95% (MSG 자체 계산분이 있을 때)', () => {
+  it('computes the match rate; nothing to compare = null (해당 없음)', () => {
+    expect(idMatchRate([], [])).toBeNull();
+    expect(idMatchRate(['a'], [])).toBe(0);
+    const ids = Array.from({ length: 40 }, (_, i) => `S${i}:LONG:${i}`);
+    expect(idMatchRate(ids, ids)).toBe(1);
+    expect(idMatchRate(ids.slice(0, 39), ids)).toBeCloseTo(39 / 40);
+    expect(idMatchRate(ids.slice(0, 39), ids)!).toBeGreaterThanOrEqual(0.95);
   });
-  it('caps the list at 60 rows', () => {
-    expect(parseEventRanking({ rows: Array.from({ length: 80 }, (_, i) => ({ ...full, id: `i${i}` })) }, NOW).rows).toHaveLength(60);
+});
+
+describe('수용 시험 4 — 해시 불일치·ok:false·지연 시 경고', () => {
+  it('hash differs from the frozen contentSha256 → warning on that card only; same hash → none; unknown truth → none', () => {
+    const bad = view({ updated: 'u', schema: 's', events: [ev(), ev({ id: 'X:LONG:2', sym: 'X', prereg: { id: 'ev_e1a_btc_down_v1', sha256: 'ff00' } })] });
+    const w = eventWarnings(bad, NOW);
+    expect(w.hash['LDOUSDT:LONG:1796626800000|ev_e1a_btc_down_v1']).toBe(false); expect(w.hash['X:LONG:2|ev_e1a_btc_down_v1']).toBe(true);
+    expect(eventWarnings(view({ updated: 'u', schema: 's', events: [ev({ prereg: { id: 'zzz', sha256: 'q' }, family: 'zzz' })] }, { }, {}), NOW).hash).toEqual({ 'LDOUSDT:LONG:1796626800000|zzz': false });
+  });
+  it('ok:false → 수집 중단; lastRunMs older than 15 min → 지연; file older than 15 min → 지연', () => {
+    const v = view({ updated: 'u', schema: 's', events: [] }, statusFile({ liqDip: book('liq_dip_buy_v1', { ok: false, error: 'API 오류' }), eventBooks: { books: { ev_e1a_btc_down_v1: book('ev_e1a_btc_down_v1', { lastRunMs: NOW - BOOK_STALE_MS - 1 }), ev_e2_cascade4h_v1: book('ev_e2_cascade4h_v1', { lastRunMs: NOW - BOOK_STALE_MS + 60_000 }) } } }));
+    const w = eventWarnings(v, NOW);
+    expect(w.books['liq_dip_buy_v1']!.stopped).toBe(true); expect(w.books['ev_e1a_btc_down_v1']).toEqual({ stopped: false, late: true }); expect(w.books['ev_e2_cascade4h_v1']).toEqual({ stopped: false, late: false });
+    expect(w.anyStopped).toBe(true); expect(w.anyLate).toBe(true);
+    expect(eventWarnings({ ...v, fileAt: NOW - BOOK_STALE_MS - 1 }, NOW).fileStale).toBe(true); expect(eventWarnings(v, NOW).fileStale).toBe(false);
   });
 });

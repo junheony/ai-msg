@@ -4,7 +4,6 @@
  */
 import type { FusionRanking } from '../../../shared/fusion-ranking';
 import { saidError } from '../plain';
-import { FamilyTag } from './EventRankingPanel';
 import { precisionOf } from '../replay/ReplayChart';
 
 const DIR_KO = { LONG: '롱', SHORT: '숏' } as const;
@@ -20,7 +19,7 @@ export function FusionRankingPanel({ data, error }: { data: FusionRanking | null
   const head = data.state === 'missing' ? '아직 랭킹 파일 없음' : `${data.atKst ?? '—'}${data.state === 'stale' ? ' · 2시간 넘게 갱신 없음' : ''} · 가상 NAV $${data.nav?.toLocaleString('en-US', { maximumFractionDigits: 0 }) ?? '—'} · 열린 위험 ${f(data.openRiskPct)}% · 관망 ${data.watchCount}건`;
   return (
     <section className="en-props" aria-label="융합 제안 랭킹 (추정)" data-testid="fusion-ranking">
-      <div className="en-props-h"><b>융합 제안 랭킹</b> <FamilyTag kind="sr" /> <span className="tr-dim">점수=기대 순R · 페이퍼 · 추정 · {head}</span></div>
+      <div className="en-props-h"><b>융합 제안 랭킹</b> <span className="tr-dim">점수=기대 순R · 페이퍼 · 추정 · {head}</span></div>
       {data.rows.length === 0 ? <div className="tr-dim" data-testid="fusion-empty">지금 기대값이 0보다 큰 제안 없음</div> : (
         <div className="en-fusion-wrap" role="region" aria-label="융합 제안 랭킹 표" tabIndex={0}>
         <table className="en-fusion" data-testid="fusion-table">

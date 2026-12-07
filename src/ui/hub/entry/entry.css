@@ -398,3 +398,19 @@
 .en-sec > .sh .sec-title { flex: none; white-space: nowrap; }
 .ev-more > summary, .ev-closed > summary { font-size: var(--td-fs-label); }
 .ev-more > summary .sr-fold-note { margin-left: var(--td-s2); }
+
+/* 이벤트 제안 — 확정 계약(02c8938) 추가분: 북 요약 · 경고 배지 · 위험 문구 */
+.ev-books { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--td-s1); }
+.ev-bk { display: flex; flex-wrap: wrap; align-items: center; gap: var(--td-s1) var(--td-s3); padding: var(--td-s2) var(--td-s3); border-radius: var(--td-r2, 8px); background: var(--bg-raised, var(--glass)); font-size: var(--td-fs-label); color: var(--muted); }
+.ev-bk b { color: var(--fg-strong); }
+.ev-bk .ev-bk-name { font-size: var(--td-fs-body); }
+.ev-bk .ev-bk-state { color: var(--hub-warn); }
+.ev-chk { display: inline-flex; flex-wrap: wrap; gap: var(--td-s1); }
+.ev-badge { display: inline-flex; align-items: center; padding: 0 var(--td-s2); border-radius: 999px; font-size: var(--td-fs-label); font-weight: 600; border: 1px solid currentColor; }
+.ev-badge.late { color: var(--hub-warn); } .ev-badge.bad { color: var(--hub-bad); }
+.ev-warn { margin: 0; padding: var(--td-s2) var(--td-s3); border-radius: var(--td-r2, 8px); border: 1px solid var(--hub-bad); color: var(--hub-bad); font-size: var(--td-fs-body); }
+.ev-risk { margin: 0; font-size: var(--td-fs-label); color: var(--hub-warn); }
+.ev-risk b { color: var(--hub-bad); }
+.ev-missing b { color: var(--hub-bad); }
+.en-vf.gate { color: var(--muted); }
+.ev-chk .en-chip.ok { color: var(--hub-ok); }

@@ -7,7 +7,7 @@ import type { CycleResponse } from '../../../shared/entry-plan';
 import type { PaperbookResponse } from '../../../shared/paperbook';
 import type { ProposalsResponse } from '../../../shared/proposal-types';
 import type { FusionRanking } from '../../../shared/fusion-ranking';
-import type { EventRanking } from '../../../shared/event-proposals';
+import type { EventsView } from '../../../shared/event-proposals';
 import type { EntriesResponse, EntryTf, FcvResponse, WvpResponse } from './entryModel';
 
 export interface EntryApi {
@@ -26,7 +26,7 @@ export interface EntryApi {
   /** 융합 제안 랭킹 (tr-fusion ranking.json, paper only). Optional like proposals. */
   fusion?(): Promise<FusionRanking>;
   /** 이벤트 제안 (tr-fusion events.json, paper only). 점수는 tr-fusion 이 계산한 값 그대로. Optional like proposals. */
-  events?(): Promise<EventRanking>;
+  events?(): Promise<EventsView>;
 }
 
 export const ENTRY_POLL_MS = 60_000;
@@ -49,5 +49,5 @@ export const liveEntryApi: EntryApi = {
   proposals: () => getJson<ProposalsResponse>('/api/hub/entry/proposals'),
   paper: () => getJson<PaperbookResponse>('/api/hub/entry/paper'),
   fusion: () => getJson<FusionRanking>('/api/hub/entry/fusion'),
-  events: () => getJson<EventRanking>('/api/hub/entry/events'),
+  events: () => getJson<EventsView>('/api/hub/entry/events'),
 };

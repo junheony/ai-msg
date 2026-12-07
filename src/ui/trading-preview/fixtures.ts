@@ -6,8 +6,6 @@ import type { NexusPanel } from '../../shared/hub-types';
 import type { FrozenMeta } from '../../shared/entry-plan';
 import { netR } from '../../shared/entry-plan';
 import type { EntriesResponse, EntryCoin, EntryRow, EntryScenario } from '../hub/entry/entryModel';
-import type { EventRanking } from '../../shared/event-proposals';
-import type { FusionRanking } from '../../shared/fusion-ranking';
 import { ENTRY_CFG, fcvFixture, wvpFixture } from '../../test/entryFixture';
 
 export const PREVIEW_NOW = Date.parse('2026-12-04T21:11:00+09:00');
@@ -66,27 +64,4 @@ export const previewNexus = (): NexusPanel => ({
   signalFirst: [{ sym: 'BROCCOLIF3B', label: '우리 신호 먼저', ret1h: 2.1, ret24h: 4.4, why: '미결제약정이 1시간 사이 급증', firstOnAt: new Date(PREVIEW_NOW - 3 * H).toISOString(), kinds: ['미결제약정 급증'] }],
   small: [{ sym: 'BROCCOLIF3B', stage: '매매 금지', card: '소형주 점수 71', ret1h: 2.1, ret24h: 4.4, score: 71, band: 'B' }],
   asof: { signalFirst: new Date(PREVIEW_NOW - 60_000).toISOString(), board: new Date(PREVIEW_NOW - 60_000).toISOString(), small: new Date(PREVIEW_NOW - 120_000).toISOString(), book: null },
-});
-
-/** 이벤트 제안 (M2 초안 스키마, 예시): 파일이 주는 값 그대로 — 점수는 tr-fusion 이 계산한 것으로 가정한 가짜 숫자다. */
-export const previewEvents = (): EventRanking => ({
-  state: 'ready', schema: 'tr_fusion_events_v0_draft', at: PREVIEW_NOW - 5 * 60_000, atKst: '2026-12-04 21:06 KST', forward: { liq_flush: { n: 0, meanPct: null, lo95Pct: null } },
-  rows: [
-    { id: 'ev-1', sym: 'LDOUSDT', dir: 'LONG', family: 'liq_flush', familyVer: '1', kind: 'liq_flush', createdAt: PREVIEW_NOW - 3 * H, firedAt: PREVIEW_NOW - 3 * H, entry: 0.842, status: 'holding', rawStatus: 'holding', holdH: 72, exitRule: 'T+72h 5분 봉 시가', exitAt: PREVIEW_NOW + 69 * H, stop: null,
-      prereg: { id: 'liq_flush_v1', sha256: '826e4214c0ffee00' }, triggerCtx: { z1: -4.2, r1: -0.064, atrPct: 5.8, oiChg1h: -0.031 },
-      context: { regime: { trend: '하락장', volTercile: 3, btc4h: -1.4, marketFlush: true }, fundingRate: -0.0002, fundingZ: -1.2, basisZ: -0.4, lsTopZ: 0.3, owner: { nearestSupport: 0.82, nearestResistance: 0.93, distAtr: 0.8, src: '오너 지지선' }, flags: ['시장 동반 급락'] },
-      score: { expNetPct: 3.6, lo95Pct: 1.2, maePctP80: 4.1, rr: 0.88, rank: 1, nHist: 1722, bucket: 'BTC 하락장' }, reasons: ['1h −4.2 ATR 급락 + OI −3.1% → 강제 청산성', 'BTC 하락장 버킷 과거 +3.6%/건 (1,722건)', '오너 지지선 0.8 ATR 아래'], verify: 'shadow', result: null, forward: null },
-    { id: 'ev-2', sym: 'ARBUSDT', dir: 'LONG', family: 'liq_cascade_4h', familyVer: '1', kind: 'liq_cascade_4h', createdAt: PREVIEW_NOW - 1 * H, firedAt: null, entry: 0.512, status: 'pending', rawStatus: 'pending', holdH: 72, exitRule: 'T+72h 5분 봉 시가', exitAt: PREVIEW_NOW + 71 * H, stop: null,
-      prereg: { id: 'liq_cascade_4h_v1', sha256: '4a1b9c3d77aa11bb' }, triggerCtx: { z1: -2.1, r1: -0.031, atrPct: 4.4, oiChg1h: -0.012 },
-      context: { regime: null, fundingRate: null, fundingZ: 0.2, basisZ: null, lsTopZ: null, owner: null, flags: [] },
-      score: { expNetPct: 2.4, lo95Pct: -3.0, maePctP80: 6.2, rr: 0.39, rank: 2, nHist: 668, bucket: '전체' }, reasons: ['4h −3.4 z 급락 + OI 4h −9% → 연쇄 청산', '과거 +2.4%/건이나 후반 −0.05%로 일관성 약함'], verify: 'prereg', result: null, forward: null },
-    { id: 'ev-3', sym: 'WLDUSDT', dir: 'LONG', family: 'liq_flush', familyVer: '1', kind: 'liq_flush', createdAt: PREVIEW_NOW - 80 * H, firedAt: PREVIEW_NOW - 80 * H, entry: 1.31, status: 'closed', rawStatus: 'closed', holdH: 72, exitRule: 'T+72h 5분 봉 시가', exitAt: PREVIEW_NOW - 8 * H, stop: null,
-      prereg: { id: 'liq_flush_v1', sha256: '826e4214c0ffee00' }, triggerCtx: null, context: null,
-      score: { expNetPct: 1.2, lo95Pct: 0.3, maePctP80: 3.9, rr: 0.31, rank: 3, nHist: 3400, bucket: '게이트 없음' }, reasons: ['1h −3.6 z 급락 + OI −2.4%'], verify: 'shadow', result: { exit: 1.36, grossPct: 4.2, netPct: 3.9, fundingPct: -0.04, btcPct: 0.6, maePct: 2.8, mfePct: 6.1 }, forward: null },
-  ],
-});
-/** S/R 쪽 융합 랭킹 한 줄 (기존 패널이 가족 표시와 함께 나란히 보이도록). */
-export const previewFusion = (): FusionRanking => ({
-  state: 'ready', at: PREVIEW_NOW - 600_000, atKst: '2026-12-04 21:01 KST', nav: 40000, navStart: 40000, openRiskPct: 1.2, watchCount: 7,
-  rows: [{ rank: 1, coin: 'SKYAI', dir: 'LONG', setup: 'zone_touch', status: 'pending', score: 0.21, evLo: -0.05, pWin: 0.41, rr1: 2.05, rr2: 4.39, kelly: 0.02, riskUsd: 180, entry: 0.07242, stop: 0.07034, t1: 0.07681, t2: 0.08167, ageMin: 95, validUntil: null, createdKst: '12/04 19:40', ownerLevel: false, validated: false, why: ['지지 반등', 'OI 감소', '추세 역행'] }],
 });

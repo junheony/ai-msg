@@ -6,7 +6,6 @@
 import type { ImprovementCard, PropStatus, Proposal, ProposalsResponse, VersionStat } from '../../../shared/proposal-types';
 import { saidError } from '../plain';
 import { precisionOf } from '../replay/ReplayChart';
-import { FamilyTag } from './EventRankingPanel';
 
 export const PROPOSAL_ESTIMATE = '추정';
 export const PROPOSAL_NOT_PASSED = '백테스트 미통과 · 연구용';
@@ -119,7 +118,6 @@ export function ProposalsPanel({ data, error, notice }: { data: ProposalsRespons
       <h2 className="ep-verdict" data-testid="ep-verdict">{verdictOf(c)}</h2>
       <div className="ep-head">
         <span className="ep-count" data-testid="ep-count"><span>진행 <b>{c.live}</b> <small>(대기 {c.pending} · 발동 {c.triggered})</small></span><span>종결 <b>{s.n}</b></span><span>적중 <b>{pc(s.hitRate)}</b></span><span>평균 <b className={s.avgR !== null && s.avgR < 0 ? 'neg' : ''}>{rr(s.avgR)}</b></span></span>
-        <FamilyTag kind="sr" />
         <span className="hs-badge" data-testid="ep-badge">{PROPOSAL_ESTIMATE} · {PROPOSAL_NOT_PASSED}</span>
       </div>
       <p className="ep-note tr-dim">5분봉이 마감될 때 조건이 맞으면 값을 고정합니다. 비용 반영 추정이며 주문은 없습니다.{data.scan.lastError ? ` 스캔 오류 · ${saidError(data.scan.lastError)}` : ''}{notice ? ` · ${notice}` : ''}</p>

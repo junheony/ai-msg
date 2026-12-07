@@ -577,8 +577,8 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
       proposals,
       // 융합 제안 랭킹: tr-fusion's ranking.json under <entryStateDir>/fusion (written by its own timer, read only here).
       fusion: createFusionRanking({ file: path.join(entryStateDir, 'fusion', 'ranking.json') }),
-      // 이벤트 제안 (M2): tr-fusion's events.json next to it — score, reasons and verify state are tr-fusion's own, MSG only shows them.
-      events: createEventProposals({ file: path.join(entryStateDir, 'fusion', 'events.json') }),
+      // 이벤트 제안 (M2): tr-fusion's fusion-ev/events.json + the books in fusion/status.json (contract 02c8938) — score, reasons and verify state are tr-fusion's own, MSG only shows them.
+      events: createEventProposals({ evDir: path.join(entryStateDir, 'fusion-ev'), fusionDir: path.join(entryStateDir, 'fusion'), preregDir: path.join(cfg.home, 'tr-fusion', 'prereg') }),
       entryCycle,
       // 실시간 플로우 감시: public streams through the same egress pool; the symbol list + levels live in <configDir>/flow-watch.json.
       flow: flowWatch,

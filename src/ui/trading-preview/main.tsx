@@ -30,7 +30,7 @@ import { applyPrefs, loadPrefs } from '../prefs';
 import { EntryView } from '../hub/entry/EntryView';
 import type { EntryApi } from '../hub/entry/api';
 import type { SrApi } from '../hub/sr/api';
-import { fcvFixture, previewEntries, previewEvents, previewFusion, previewNexus, PREVIEW_NOW, SELECTED, wvpFixture } from './fixtures';
+import { fcvFixture, previewEntries, previewNexus, PREVIEW_NOW, SELECTED, wvpFixture } from './fixtures';
 
 applyPrefs(loadPrefs());
 const priceOf = async (sym: string): Promise<number> => (previewEntries().data.find((r) => r.sym === sym && 'price' in r) as { price: number } | undefined)?.price ?? 1;
@@ -39,8 +39,6 @@ const api: EntryApi = {
   fcv: async (sym, tf) => fcvFixture(sym, tf, await priceOf(sym)),
   wvp: async (sym) => wvpFixture(sym, await priceOf(sym)),
   cycle: async (sym) => ({ symbol: sym, cycle: null, reason: '없음' }),
-  events: async () => previewEvents(),
-  fusion: async () => previewFusion(),
 };
 const srApi: SrApi = { sr: async () => { throw new Error('구간 없음'); }, klines: async () => [] };
 const nexus = previewNexus();
