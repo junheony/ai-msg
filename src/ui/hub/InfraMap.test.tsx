@@ -164,6 +164,10 @@ describe('InfraMap (screen)', () => {
     expect(screen.getByRole('alert').textContent).toContain('실측을 읽지 못했어요');
     expect(screen.getByTestId('im-node-linux')).toBeTruthy();
     expect(screen.getByTestId('infra-map').getAttribute('data-read')).toBe('error');
+    const linux = screen.getByTestId('im-node-linux').textContent ?? '';
+    expect(linux).toContain('못 읽음');
+    expect(linux).not.toContain('아래는 문서 기준이에요');
+    expect(linux).not.toContain('실측을 읽지 못했어요');
   });
   it('stale: a banner that says not to trust the numbers', () => {
     const old = buildInfraView({ doc: doc({ generated_at: iso(60) }), mtimeIso: iso(60), error: null }, none, NOW);

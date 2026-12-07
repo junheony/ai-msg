@@ -9,7 +9,7 @@
 .qr-badge.warn { color: var(--q-warn); background: var(--hub-warn-soft); } /* 진행 중 */
 .qr-badge.bad { color: var(--q-down); background: var(--hub-bad-soft); }
 .qr-period { margin: 6px 0 0; font-size: 14px; font-weight: 500; line-height: 20px; color: var(--fg); }
-.qr-meta { margin: 2px 0 0; font-size: 13px; line-height: 18px; color: var(--muted); overflow-wrap: anywhere; }
+.qr-meta { margin: 2px 0 0; font-size: 13px; font-weight: 400; line-height: 18px; color: #9DB2DE; overflow-wrap: anywhere; cursor: default; }
 .qr-conclusion { margin: 14px 0 0; font-size: 18px; font-weight: 600; color: var(--fg-strong); line-height: 28px; overflow-wrap: anywhere; word-break: keep-all; }
 
 .qr-metrics { list-style: none; margin: 16px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -17,13 +17,13 @@
   .qr-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 .qr-metric { min-width: 0; padding: 16px; border: 0; border-radius: 12px; background: var(--bg-raised); display: grid; align-content: start; gap: 8px; }
-.qr-metric-lab { margin: 0; font-size: 13px; font-weight: 600; line-height: 18px; color: var(--muted); }
+.qr-metric-lab { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; line-height: 18px; color: var(--muted); }
+.qr-metric-lab .qr-badge { margin: 0; height: 20px; padding: 0 8px; font-size: 12px; }
 .qr-metric-val { margin: 0; font-size: 24px; font-weight: 700; line-height: 30px; color: var(--fg-strong); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .qr-metric.key { grid-column: span 2; order: -1; }
 .qr-metric.key .qr-metric-val { font-size: 32px; line-height: 40px; letter-spacing: -.01em; }
-.qr-metric-val.ok { color: var(--q-up); }
-.qr-metric-val.warn { color: var(--q-warn); }
-.qr-metric-val.bad { color: var(--q-down); }
+.qr-metric-val.up { color: var(--q-up); }
+.qr-metric-val.down { color: var(--q-down); }
 .qr-metric-cmp { margin: 0; font-size: 13px; line-height: 18px; color: var(--fg); }
 .qr-metric-note { margin: 0; font-size: 13px; line-height: 18px; color: var(--fg); overflow-wrap: anywhere; word-break: keep-all; }
 

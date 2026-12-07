@@ -84,8 +84,9 @@
 }
 /* 탭 개편 2차 (디자이너 ALL-TABS NEXUS P0): 핵심 숫자 하나만 #5B9DFF, 나머지 #C9D6F2 — 모두 18/700.
    확인·추정 배지는 배경 칩 없이 숫자·글 뒤 12px 회색 글자. '그래서' 는 파랑이 아니라 600 본문색. 주 버튼은 첫 카드 하나. */
-.nxr .nx-ov .hnw-v, .nxr .nx-ov .hnw-v.neg, .nxr .nx-ov .hnw-v.pos { font-size: 18px; font-weight: 700; color: #C9D6F2; }
-.nxr .nx-ov .hnw-v.core { color: #5B9DFF; }
+.nxr .nx-ov .hnw-v, .nxr .nx-ov .hnw-v.core { font-size: 18px; font-weight: 700; color: #F4F7FF; }
+.nxr .nx-ov .hnw-v.pos, .nxr .nx-ov .hnw-v.core.pos { color: #34D399; }
+.nxr .nx-ov .hnw-v.neg, .nxr .nx-ov .hnw-v.core.neg { color: #FF6B6B; }
 .nxr .nx-ov .nxh-ev, .nxr .nx-ov .nxh-ev.ev-ok, .nxr .nx-ov .nxh-ev.ev-est, .nxr .nx-ov .nxh-ev.ev-un { padding: 0; border: 0; border-radius: 0; background: none; color: #9DB2DE; font-size: 12px; font-weight: 500; }
 .nxr .nx-ov .hnw-so { color: #C9D6F2; font-weight: 600; }
 .nxr .nx-ov .hnw-vl { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }

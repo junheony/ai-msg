@@ -133,7 +133,7 @@ function Head({ model, now, onPick }: { model: InfraMapModel; now: number; onPic
     <header className="im-head">
       <div className="im-say" data-tone={head.tone} role="status">
         <h2 className="im-h">인프라 구조도</h2>
-        <p className="im-lead">
+        <p className="im-lead" {...(model.read === 'error' ? { role: 'alert' as const } : {})}>
           {top ? <button type="button" className="im-lead-b" onClick={() => onPick(head.leadId ?? 'linux')}>{head.lead}</button> : head.lead}
         </p>
         {head.rest.length > 0 && (
@@ -160,7 +160,6 @@ function Head({ model, now, onPick }: { model: InfraMapModel; now: number; onPic
           <li><i data-t="none" aria-hidden="true" />측정 안 됨</li>
         </ul>
       </div>
-      {model.read === 'error' && <p className="im-banner" data-tone="bad" role="alert">실측을 읽지 못했어요 (허브가 수집기 파일을 못 읽음). 아래 장비와 흐름은 문서 기준 구성만이에요.</p>}
       {model.stale && <p className="im-banner" data-tone="warn" role="alert">마지막 실측이 {relTime(model.liveAt, now)} 값이에요. 수집기가 멈췄을 수 있으니 숫자를 지금 상태로 믿지 마세요.</p>}
     </header>
   );

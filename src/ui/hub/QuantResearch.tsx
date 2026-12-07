@@ -3,6 +3,7 @@
  * 숫자는 카드 자료에 적힌 값만 보여 준다. 코드명(규칙 번호는 쉬운 말로 이미 바뀐 채)은 자료에서 걸러 둔다.
  */
 import type { QrBar, QrCard, QrEvent, QrMetric, QrPrec, QrTone, QuantResearchView } from '../../shared/quant-research';
+import { pnlSign } from '../../shared/pnlSign';
 import { kst } from './QuantCollect';
 import './quant-research.css';
 
@@ -41,10 +42,11 @@ function Metrics({ metrics }: { metrics: QrMetric[] }) {
     <ul className="qr-metrics">
       {metrics.map((m) => {
         const tone = metricTone(m);
+        const sign = pnlSign(m.value);
         return (
-          <li key={m.label} className={`qr-metric${tone !== 'none' ? ` ${tone}` : ''}${keys.has(m.label) ? ' key' : ''}`}>
-            <p className="qr-metric-lab">{m.label}</p>
-            <p className={`qr-metric-val num${tone !== 'none' ? ` ${tone}` : ''}`}>{m.value}</p>
+          <li key={m.label} className={`qr-metric${keys.has(m.label) ? ' key' : ''}`}>
+            <p className="qr-metric-lab">{m.label}{tone === 'warn' && <span className="qr-badge warn">주의</span>}</p>
+            <p className={`qr-metric-val num${sign !== 'zero' ? ` ${sign}` : ''}`}>{m.value}</p>
             {m.compare && <p className="qr-metric-cmp">{m.compare}</p>}
             {m.note && <p className="qr-metric-note">{m.note}</p>}
           </li>

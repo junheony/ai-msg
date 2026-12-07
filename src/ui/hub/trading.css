@@ -276,7 +276,7 @@ a.sf-tab[aria-current="page"] { color: var(--fg-strong); border-bottom-color: va
 
 /* 탭 개편 2차: 요약 첫 화면의 읽기 실패는 한 줄 (TradingFetchErrors) — 14px 본문, 저절로 다시 읽는다는 말은 흐린 글자 */
 /* 2026-11-15 P0 2차: 결론 줄(.tr-say) 바로 아래에 13px 한 줄로 */
-.tr-fetch-err { margin: 0 0 12px; padding: 6px 12px; border-radius: 6px; background: #111A2E; color: #C9D6F2; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.tr-fetch-err { margin: 0 0 12px; padding: 6px 12px; border-radius: 6px; background: #111A2E; color: #C9D6F2; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 
 /* 목업 2차 머리: 서버 생성 시각 + 새로고침 아이콘 (1440 32px · 390 44px, 첫 줄 오른쪽 끝) */
 .ph .tr-stamp { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -333,7 +333,7 @@ a.sf-tab[aria-current="page"] { color: var(--fg-strong); border-bottom-color: va
 .tr-ask { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; min-width: 0; font-size: 15px; font-weight: 600; line-height: 1.5; color: var(--fg-strong); overflow-wrap: anywhere; }
 .tr-ask-k { padding: 1px 10px; border: 1px solid var(--warn); border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--warn); white-space: nowrap; }
 .tr-ask-stall.bad { color: var(--danger); }
-.tr-ro-strip { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; min-width: 0; font-size: 13px; line-height: 20px; color: var(--muted); }
+.tr-ro-strip { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; min-width: 0; font-size: 14px; line-height: 20px; color: var(--fg); }
 .tr-ro-mark { display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px; border: 1px solid rgba(92, 157, 255, .55); border-radius: 999px; color: var(--accent); font-weight: 700; white-space: nowrap; }
 .tr-ro-mark::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
 .tr-ro-strip.warn .tr-ro-mark { border-color: var(--warn); color: var(--warn); }

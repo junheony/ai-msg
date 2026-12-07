@@ -74,3 +74,30 @@ describe('QUANT 칸 크기', () => {
     expect([...keyMetrics([m('a'), m('b'), m('c'), m('d'), m('e')])]).toEqual(['a']);
   });
 });
+
+describe('손익 색은 파랑을 쓰지 않는다', () => {
+  it('트레이딩 첫 화면이 --ok 를 파랑으로 덮지 않는다', () => {
+    const css = readFileSync(join(__dirname, 'trading-glance.css'), 'utf8');
+    expect(css).not.toMatch(/--ok:\s*#5[Bb]9[Dd][Ff]{2}/);
+    expect(css).not.toMatch(/--tc-ok:\s*#5[Bb]9[Dd][Ff]{2}/);
+  });
+  it('#5A6E9C · #4A5F8F 는 차트 선·면만, 글자색(color)에는 안 쓴다', () => {
+    const ui = join(__dirname, '..');
+    const walk = (dir: string, out: string[] = []): string[] => {
+      for (const f of readdirSync(dir)) {
+        const p = join(dir, f);
+        if (statSync(p).isDirectory()) { if (f !== 'node_modules' && f !== 'dist') walk(p, out); }
+        else if (/\.(css|tsx?)$/.test(f) && !/\.test\.tsx?$/.test(f)) out.push(p);
+      }
+      return out;
+    };
+    const bad: string[] = [];
+    for (const file of walk(ui)) {
+      const text = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+      for (const m of text.matchAll(/(?:^|[;{\s])color\s*:\s*([^;]+)/g)) {
+        if (/#5A6E9C|#4A5F8F/i.test(m[1]!)) bad.push(`${relative(ui, file)}: ${m[1]!.trim()}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+});

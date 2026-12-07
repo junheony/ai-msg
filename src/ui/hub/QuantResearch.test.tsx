@@ -95,14 +95,24 @@ describe('QuantResearchCards', () => {
     expect(card.querySelector('.qr-prec .qr-track')).toBeNull();
   });
 
-  it('colors number cards from the tone written in the file', () => {
-    const v = researchView(example);
-    render(<QuantResearchCards v={v} now={NOW} />);
+  it('colors money numbers by sign only; a warn tone becomes a chip, not an amber number', () => {
+    const cardData = { ...baseCard(), metrics: [
+      { label: '실현 손익', value: '+12,866원', compare: '', note: '', tone: 'ok' as const },
+      { label: 'ERA', value: '−1,805원', compare: '', note: '중간값', tone: 'warn' as const },
+      { label: '체결율', value: '34%', compare: '', note: '', tone: 'none' as const },
+    ] };
+    render(<QuantResearchCards v={{ ok: true, why: null, cards: [cardData] }} now={NOW} />);
     const card = screen.getByTestId('quant-research-card');
-    const ok = [...card.querySelectorAll('.qr-metric-val.ok')].map((el) => el.textContent ?? '');
-    const warn = [...card.querySelectorAll('.qr-metric-val.warn')].map((el) => el.textContent ?? '');
-    expect(ok.some((t) => t.includes('32.9%'))).toBe(true);
-    expect(warn.some((t) => t.includes('0.56%'))).toBe(true);
+    expect(card.querySelectorAll('.qr-metric-val.warn, .qr-metric-val.ok, .qr-metric-val.bad').length).toBe(0);
+    const era = [...card.querySelectorAll('.qr-metric')].find((el) => (el.textContent ?? '').includes('ERA'))!;
+    expect(era.querySelector('.qr-metric-val')?.className).toMatch(/\bdown\b/);
+    expect(era.querySelector('.qr-metric-val')?.textContent).toContain('1,805원');
+    expect(era.querySelector('.qr-badge.warn')?.textContent).toBe('주의');
+    const gain = [...card.querySelectorAll('.qr-metric')].find((el) => (el.textContent ?? '').includes('실현 손익'))!;
+    expect(gain.querySelector('.qr-metric-val')?.className).toMatch(/\bup\b/);
+    const rate = [...card.querySelectorAll('.qr-metric')].find((el) => (el.textContent ?? '').includes('체결율'))!;
+    expect(rate.querySelector('.qr-metric-val')?.className).not.toMatch(/\b(up|down|warn|ok|bad)\b/);
+    expect(rate.querySelector('.qr-badge')).toBeFalsy();
   });
 
   it('draws a horizontal timeline with past, now, and next', () => {
