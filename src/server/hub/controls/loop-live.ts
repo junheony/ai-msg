@@ -12,7 +12,8 @@ import { createLoop, kstDay, loopPaths, type Pick } from './loop';
 import { createSeatQueue } from './seats';
 import { createLearn } from './loop-learn';
 import { createBoss, type WeeklyHeadlines } from './boss';
-import { createRouter, cheapJudge, quotaFromDeck } from './router';
+import { createRouter, cheapJudge, judgeShape, quotaFromDeck } from './router';
+import { viaLocalEx } from './localLlm';
 import { createPrecheck } from './precheck';
 import { createRsiLog } from './rsi-log';
 import { createUsageAudit } from './usageAudit';
@@ -50,7 +51,12 @@ export function createRouterLive(o: { home: string; root: string; judge?: boolea
   return createRouter({
     home: o.home, root: o.root,
     quota: async () => quotaFromDeck(JSON.parse(await fs.readFile(path.join(o.home, '.local', 'state', 'usage-deck', 'state.json'), 'utf8'))),
-    judge: o.judge === false ? null : { by: 'haiku', run: cheapJudge({ home: o.home, timeoutMs: 60_000 }) },
+    // the EVO box first (localLlm.ts); a reply that is not a usable verdict, or no reply in time, goes to Haiku as before. The verdict says who answered.
+    judge: o.judge === false ? null : { by: 'haiku', run: async (prompt) => {
+      const cheap = cheapJudge({ home: o.home, timeoutMs: 60_000 });
+      const r = await viaLocalEx('route', prompt, judgeShape, () => cheap(prompt), { root: o.root });
+      return r.by === 'local' ? { text: r.text, by: 'local' as const } : r.text;
+    } },
   });
 }
 

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { isAgentText, SCREEN_BAN } from '../../../shared/human-text';
 import { OWNER_EXAMPLES } from '../../../shared/human-text.fixtures';
-import { createHumanizer, parseAnswer, promptOf, ruleText, type HumanInput } from './human';
+import { createHumanizer, localAnswerOk, parseAnswer, promptOf, ruleText, type HumanInput } from './human';
 
 const card = (title: string, o: Partial<HumanInput> = {}): HumanInput => ({ kind: 'approval', tab: 'NEXUS', title, state: 'generic · 승인은 기록만 됨', ...o });
 const tmp = () => fs.mkdtemp(path.join(os.tmpdir(), 'human-'));
@@ -70,4 +70,12 @@ describe('human.ts', () => {
     const got = parseAnswer('앞말 [{"id":"x1","title":"좋은 제목","summary":"해요."},{"id":"x2","title":"watch.timer"},{"id":"x3","title":"english only"}] 뒷말');
     expect([...got.keys()]).toEqual(['x1']);
   });
+});
+
+describe('localAnswerOk (the EVO box\'s sanity check)', () => {
+  const rows = (n: number, end: string) => JSON.stringify(Array.from({ length: n }, (_, i) => ({ id: `c${i}`, title: `제목 ${i}번 작업`, summary: `이 작업을 마쳤${end}` })));
+  it('takes a full 해요체 batch', () => expect(localAnswerOk(rows(10, '어요'), 10)).toBe(true));
+  it('refuses 합쇼체 (the box defaults to it)', () => expect(localAnswerOk(rows(10, '습니다'), 10)).toBe(false));
+  it('refuses a batch that dropped more than 20% of its cards', () => { expect(localAnswerOk(rows(7, '어요'), 10)).toBe(false); expect(localAnswerOk(rows(8, '어요'), 10)).toBe(true); });
+  it('refuses prose or broken json', () => expect(localAnswerOk('죄송합니다, 알겠어요 [{"id":', 3)).toBe(false));
 });

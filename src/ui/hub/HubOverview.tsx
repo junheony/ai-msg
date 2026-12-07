@@ -30,6 +30,7 @@ import { NextTask } from './controls/NextTask';
 import { CardButtons, GroupButtons, isHidden } from './controls/CardButtons';
 import { StallRegrade } from './controls/StallRegrade';
 import { BotAudit, botAuditLine } from './BotAudit';
+import { LocalLlm, localLlmLine } from './LocalLlm';
 import type { CardAction, CardBody, ControlsState } from './controls/types';
 import type { HoldWait } from '../../server/hub/hold';
 import { ownerText, sessionName } from '../../shared/devtext';
@@ -444,6 +445,14 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
               <details className="sec ov-fold" id="ov-fold-botaudit" data-testid="ov-botaudit">
                 <summary><span className="sec-title">봇 감사</span><span className="n">{botAuditLine(st.botAudit)}</span></summary>
                 <div className="b"><BotAudit view={st.botAudit} api={ctl!.feed.api} onFiled={ctl!.feed.refresh} /></div>
+              </details>
+            </div>
+          )}
+          {st?.localLlm && (st.localLlm.calls > 0 || !st.localLlm.enabled) && (
+            <div className="ov-folds ov-folds-audit">
+              <details className="sec ov-fold" id="ov-fold-localllm" data-testid="ov-localllm">
+                <summary><span className="sec-title">로컬 LLM</span><span className="n">{localLlmLine(st.localLlm)}</span></summary>
+                <div className="b"><LocalLlm view={st.localLlm} /></div>
               </details>
             </div>
           )}
