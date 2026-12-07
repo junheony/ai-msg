@@ -52,6 +52,8 @@ export interface ControlsState {
   weekly?: WeeklyHeadlines | null;
   /** 주간 봇 감사의 고를 목록 (botAuditStore.ts); absent/null on an older server or before the first run. */
   botAudit?: BotAuditView | null;
+  /** 로컬 LLM 카운터 (localLlm.ts, last 7 days); absent/null on an older server. */
+  localLlm?: LocalLlmView | null;
   /** 개요 카드 버튼: recent presses, muted alerts, tidied cards; absent/null on an older server. */
   cards?: CardsView | null;
   /** 새는 곳 rows waiting on an open owner decision or a set time (hold.ts); absent on an older server. */
@@ -90,4 +92,9 @@ export interface FactoryResult { ok: true; id: string; op: FactoryBody['op']; re
 
 /** 봇 감사 한 건 — the same shape botAudit.ts writes; `id` is only for picking and is never shown. */
 export interface BotAuditItem { id: string; kind: string; problem: string; evidence: string; saving: string; action: string; weight: number }
+/** 로컬 LLM — what the EVO box answered instead of Claude, and how often it had to hand back. */
+export interface LocalLlmView {
+  days: number; calls: number; ok: number; fallback: number; tokensSaved: number; breaker: boolean; enabled: boolean;
+  jobs: { job: string; calls: number; ok: number; fallback: number; avgMs: number; tokens: number }[];
+}
 export interface BotAuditView { at: string; items: BotAuditItem[] }

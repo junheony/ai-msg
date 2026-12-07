@@ -8,7 +8,9 @@ import { createApprovals } from './approvals';
 import { liveCrosspostRunner } from './crosspost';
 import { liveFactoryRunner } from './factory';
 import { claudeOnce, MODEL_TIER, type SeatUsage } from './engines';
-import { createHumanizer } from './human';
+import { LOCAL_STYLE, LOCAL_STYLE_REC, viaLocal } from './localLlm';
+import { recAnswerOk } from './tabnext';
+import { createHumanizer, localAnswerOk } from './human';
 import { liveDeployQueue } from './deployQueue';
 import { createControls } from './http';
 import { createBotTasks, createJobs } from './jobs';
@@ -46,14 +48,17 @@ export function createHubControlsLive(o: { home: string; token: string; usage: (
   // the owner's words for every run and card: Haiku (MODEL_TIER), a batch at a time, cached by content
   const human = createHumanizer({
     file: path.join(root, 'human-text.json'),
-    model: async (prompt) => (await claudeOnce({ home: o.home, prompt, model: MODEL_TIER.human, timeoutMs: 180_000, maxBuffer: 512 * 1024 })).text,
+    // the EVO box first (localLlm.ts): its answer must carry most of the batch's cards in 해요체, else Haiku writes it as before
+    model: (prompt) => viaLocal('human', prompt + LOCAL_STYLE, (t) => localAnswerOk(t, prompt.match(/"id": "/g)?.length ?? 1),
+      async () => (await claudeOnce({ home: o.home, prompt, model: MODEL_TIER.human, timeoutMs: 180_000, maxBuffer: 512 * 1024 })).text, { root }),
     log: (m) => console.error(`deck: ${m}`),
   });
   return createControls({
     root, home: o.home, token: o.token, modes: HUB_MODE_IDS,
     // 탭 다음 할 일: the tab's facts from the hub status pass; cards ranked by Haiku (MODEL_TIER.human — never Fable)
     ...(o.hubStatus ? { tabFacts: async (mode: string) => tabFactsOf(await o.hubStatus!(), mode) } : {}),
-    recModel: async (prompt) => (await claudeOnce({ home: o.home, prompt, model: MODEL_TIER.human, timeoutMs: 120_000, maxBuffer: 256 * 1024 })).text,
+    recModel: (prompt) => viaLocal('tabnext', prompt + LOCAL_STYLE_REC, recAnswerOk,
+      async () => (await claudeOnce({ home: o.home, prompt, model: MODEL_TIER.human, timeoutMs: 120_000, maxBuffer: 256 * 1024 })).text, { root }),
     approvals, jobs, router, human,
     ...(o.sessionOf ? { sessionOf: o.sessionOf } : {}),
     ...(o.tgSync ? { tgSync: o.tgSync } : {}),

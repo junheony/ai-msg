@@ -208,6 +208,18 @@ export function parseRecs(text: string, rules: TabRec[], byRisk = false): TabRec
   return out;
 }
 
+/** A next-step title that reads as already done ("…했어요"): a to-do card must not say that. */
+export const PAST_TITLE = /(?:했|았|었|랐|렸|쳤|웠|췄|냈|왔|갔)(?:어요|습니다)[.!]?$/;
+
+/**
+ * Sanity check for the local box's picks (localLlm.ts): at least one usable pick, and no title written in the past tense — the box
+ * tends to report "…돌렸어요" for work that is still to do. Anything else goes to Haiku.
+ */
+export function recAnswerOk(text: string): boolean {
+  const got = parseRecs(text, []);
+  return got.length > 0 && got.every((r) => !PAST_TITLE.test(r.title.trim()));
+}
+
 /* ───────── loop records → timeline ───────── */
 
 async function readJsonl(file: string, maxBytes = 2_000_000): Promise<Record<string, unknown>[]> {

@@ -35,7 +35,7 @@ export interface RouteVerdict {
   risk: { needsApproval: boolean; reasons: Risk[] };
   /** One line: why this verdict. */
   why: string;
-  by: 'rules' | 'haiku' | 'fable' | 'sonnet' | 'hermes';
+  by: 'rules' | 'haiku' | 'fable' | 'sonnet' | 'hermes' | 'local';
   /** 0..1, how sure the rules were (a model's answer keeps the rules' number). */
   confidence: number;
 }
@@ -210,7 +210,7 @@ export function parseJudge(reply: string, registry: RegistryRow[]): Partial<Pick
 }
 
 /** Rules first; below the threshold, the model's fields on top. Risks only ever grow. */
-export function mergeJudge(base: RouteVerdict, j: ReturnType<typeof parseJudge>, registry: RegistryRow[], by: 'haiku' | 'fable' | 'sonnet' | 'hermes'): RouteVerdict {
+export function mergeJudge(base: RouteVerdict, j: ReturnType<typeof parseJudge>, registry: RegistryRow[], by: 'haiku' | 'fable' | 'sonnet' | 'hermes' | 'local'): RouteVerdict {
   if (!Object.keys(j).length) return base;
   const row = j.project ? registry.find((r) => r.project === j.project) : null;
   const reasons = [...new Set([...base.risk.reasons, ...(j.risks ?? [])])];
@@ -228,6 +228,18 @@ export function mergeJudge(base: RouteVerdict, j: ReturnType<typeof parseJudge>,
 }
 
 export type Judge = (prompt: string) => Promise<string>;
+/** A router judge's answer: the text, or the text with who really answered (the local box answers first, Haiku after it). */
+export type JudgeOut = string | { text: string; by: 'haiku' | 'fable' | 'sonnet' | 'hermes' | 'local' };
+
+/** True when a reply is a JSON object the router can use: a known kind, an urgency 1..3 and a why (the local box's sanity check). */
+export function judgeShape(reply: string): boolean {
+  const m = /\{[\s\S]*\}/.exec(reply);
+  if (!m) return false;
+  try {
+    const o = JSON.parse(m[0]) as Record<string, unknown>;
+    return (ROUTE_KINDS as readonly string[]).includes(String(o.kind)) && (o.urgency === 1 || o.urgency === 2 || o.urgency === 3) && typeof o.why === 'string';
+  } catch { return false; }
+}
 
 /** `claude -p` on Haiku (MODEL_TIER.route) with no tools, one answer, no saved session. Rejects on timeout. */
 export const cheapJudge = (o: { home: string; account?: ClaudeAccount; timeoutMs?: number }): Judge => async (prompt) =>
@@ -246,7 +258,7 @@ export interface RouterDeps {
   registry?: () => Promise<string | null>;
   quota?: () => Promise<RouteQuota>;
   /** The cheap model; none = rules only. */
-  judge?: { by: 'haiku' | 'fable' | 'sonnet' | 'hermes'; run: Judge } | null;
+  judge?: { by: 'haiku' | 'fable' | 'sonnet' | 'hermes'; run: (prompt: string) => Promise<JudgeOut> } | null;
   now?: () => number;
 }
 
@@ -291,7 +303,8 @@ export function createRouter(d: RouterDeps) {
         if (cache[k]) v = { ...cache[k]!, risk: { needsApproval: [...new Set([...cache[k]!.risk.reasons, ...v.risk.reasons])].length > 0, reasons: [...new Set([...cache[k]!.risk.reasons, ...v.risk.reasons])] } };
         else {
           try {
-            v = mergeJudge(v, parseJudge(await d.judge.run(judgePrompt(input, rows)), rows), rows, d.judge.by);
+            const out = await d.judge.run(judgePrompt(input, rows));
+            v = mergeJudge(v, parseJudge(typeof out === 'string' ? out : out.text, rows), rows, typeof out === 'string' ? d.judge.by : out.by);
             cache[k] = v;
             const keep = Object.fromEntries(Object.entries(cache).slice(-300));
             await fs.mkdir(p.dir, { recursive: true, mode: 0o700 });

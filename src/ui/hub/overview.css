@@ -285,3 +285,7 @@
 .ba-foot .ba-more { margin: 0; }
 .ba-say { font-size: var(--fs-sm, 13px); color: var(--muted); }
 .ba-say.bad { color: var(--bad, var(--fg)); }
+
+/* 로컬 LLM fold: rows reuse the bot-audit list; only the row layout differs */
+.ll-row { display: grid; grid-template-columns: 9em 1fr; gap: 2px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.ll-row .ba-evi { grid-column: 2; }

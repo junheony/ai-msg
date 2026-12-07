@@ -100,6 +100,17 @@ export function parseAnswer(text: string): Map<string, { title: string; summary:
   return out;
 }
 
+/**
+ * Sanity check for the local box's answer (localLlm.ts): it must carry at least 80% of the batch's cards through parseAnswer's own
+ * rules, and those summaries must be 해요체 (the box defaults to 합쇼체). Anything less goes to Haiku instead.
+ */
+export function localAnswerOk(text: string, expected: number): boolean {
+  const got = parseAnswer(text);
+  if (got.size < Math.ceil(0.8 * Math.max(1, expected))) return false;
+  const withSummary = [...got.values()].filter((g) => g.summary);
+  return withSummary.filter((g) => /(?:요|죠)[.!]?$/.test(g.summary!)).length >= Math.ceil(0.8 * withSummary.length);
+}
+
 interface Entry { t: string; s: string | null; at: number }
 
 export function createHumanizer(o: { file: string; model?: HumanModel | null; now?: () => number; batch?: number; log?: (msg: string) => void }) {

@@ -6,6 +6,7 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import type { LocalStats } from './localLlm';
 import { reportNoChange } from './token-gate';
 import { touchesUiWork } from './verify';
 
@@ -97,7 +98,7 @@ export const fmtTok = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n 
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)}%` : '—');
 const cell = (s: string) => s.replace(/\|/g, '/');
 
-export async function ledgerMarkdown(f: LedgerFacts, day: string): Promise<string> {
+export async function ledgerMarkdown(f: LedgerFacts, day: string, local?: LocalStats | null): Promise<string> {
   const gs = groups(f.jobs);
   const tpm = tokensPerMinute(f.jobs);
   const top = rank(gs, tpm).slice(0, 10);
@@ -148,6 +149,12 @@ export async function ledgerMarkdown(f: LedgerFacts, day: string): Promise<strin
       ];
     })(),
     '',
+    ...(local ? [
+      `## 로컬 LLM (EVO) — 최근 ${local.days}일`,
+      local.enabled ? `로컬이 대신 답한 호출 ${local.ok}건, 로컬이 못 받아 Claude 로 돌아간 호출 ${local.fallback}건. 로컬이 처리한 토큰(상자가 센 입력+출력) ${fmtTok(local.tokensSaved)} = Claude 에 안 간 양.${local.breaker ? ' 지금은 EVO 가 응답이 없어 잠시 건너뛰는 중.' : ''}` : '꺼져 있음 (MSG_LOCAL_LLM=0).',
+      ...(local.jobs.length ? ['| 일 | 호출 | 로컬 성공 | 되돌림 | 평균 지연 | 토큰 |', '|---|---:|---:|---:|---:|---:|', ...local.jobs.map((j) => `| ${j.job} | ${j.calls} | ${j.ok} | ${j.fallback} | ${j.avgMs}ms | ${fmtTok(j.tokens)} |`)] : []),
+      '',
+    ] : []),
     '## 같은 입력을 다시 돌린 것 (제목이 3번 이상)',
     ...(rep.length ? ['| 제목 | 횟수 | 2번째부터의 토큰 | 분 |', '|---|---:|---:|---:|', ...rep.map((r) => `| ${cell(r.title)} | ${r.n} | ${r.tokens ? fmtTok(r.tokens) : '—'} | ${r.minutes} |`)] : ['없음']),
     '',

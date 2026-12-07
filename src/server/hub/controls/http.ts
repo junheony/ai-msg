@@ -9,6 +9,7 @@
  */
 import { createStateCache } from './stateCache';
 import { pickBotAudit, readBotAudit } from './botAuditStore';
+import { readLocalStats } from './localLlm';
 import { execFile } from 'node:child_process';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -333,7 +334,8 @@ export function createControls(deps: ControlsDeps) {
     const waits = openWaits(await readHold(deps.root), new Set(approvals.pending.map((a) => a.id)), now());
     const modes = Object.fromEntries(deps.modes.map((m) => [m, { locked: isLockedMode(m), cwd: deps.jobs.defaultCwd(m), bot: MODE_BOT[m] ?? null, pending: approvals.pending.filter((a) => a.mode === m).length, ...(done && hubModeOf(m) === m ? { doneTotal: done[m as HubModeId] ?? 0 } : {}) }]));
     const glance = { loop: await glanceLoop().catch(() => null), tgSync: deps.tgSync?.() ?? null, health: await readHealth(deps.home, now()) };
-    return { csrf, home: deps.home, lockedLabel: LOCKED_LABEL, lockedModes: LOCKED_MODES, approvals, engines: eng, suggested: suggestEngine(eng), modes, bots, loop, weekly, botAudit, cards: cardView, waits, glance };
+    const localLlm = await readLocalStats(deps.root, 7, now()).catch(() => null);
+    return { csrf, home: deps.home, lockedLabel: LOCKED_LABEL, lockedModes: LOCKED_MODES, approvals, engines: eng, suggested: suggestEngine(eng), modes, bots, loop, weekly, botAudit, localLlm, cards: cardView, waits, glance };
   }
 
   // GET state: 2 s cache; past that a rebuild slower than 0.8 s answers with the last screen marked stale (stateCache.ts).

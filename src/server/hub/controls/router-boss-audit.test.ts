@@ -9,7 +9,7 @@ import {
 } from './boss';
 import type { RunItem } from './jobs';
 import { risksOf } from './next';
-import { createRouter, focusText, launchFor, mergeJudge, parseJudge, parseRegistry, quotaFromDeck, routeLine, routeRules } from './router';
+import { createRouter, focusText, judgeShape, launchFor, mergeJudge, parseJudge, parseRegistry, quotaFromDeck, routeLine, routeRules } from './router';
 import { auditItems, parseShow, parseSpan, PROTECTED_UNIT, type AuditFacts } from './usageAudit';
 
 const REG = [
@@ -113,6 +113,18 @@ describe('router: the cheap model', () => {
     expect(calls).toBe(1);
     const log = (await fs.readFile(r.paths.verdicts, 'utf8')).trim().split('\n');
     expect(log).toHaveLength(3);
+  });
+  it('a judge may say who really answered (the local box) and the verdict carries it', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'router-'));
+    const r = createRouter({ home: root, root, registry: async () => REG, judge: { by: 'haiku', run: async () => ({ text: '{"project":"아비트라지 NEXUS","kind":"research","urgency":2,"why":"지갑 분석"}', by: 'local' as const }) } });
+    expect(await r.route({ title: '이거 봐줘', text: '' })).toMatchObject({ by: 'local', kind: 'research' });
+  });
+  it('judgeShape: only a JSON object with a known kind, an urgency and a why is usable', () => {
+    expect(judgeShape('{"kind":"code","urgency":2,"why":"버그"}')).toBe(true);
+    expect(judgeShape('네, 결과는 {"kind":"code","urgency":3,"why":"x"} 입니다')).toBe(true);
+    expect(judgeShape('{"kind":"magic","urgency":2,"why":"x"}')).toBe(false);
+    expect(judgeShape('{"kind":"code","urgency":7,"why":"x"}')).toBe(false);
+    expect(judgeShape('no json')).toBe(false);
   });
   it('a model error keeps the rules verdict', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'router-'));
