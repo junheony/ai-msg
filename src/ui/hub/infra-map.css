@@ -676,7 +676,7 @@
       "L  g1 B  B  B";
     grid-template-rows: auto auto 1fr;
   }
-  .im-board-c:has(> .im-bottom) > .im-col-l { grid-row: 2 / 4; align-self: stretch; justify-content: flex-start; }
+  .im-board-c:has(> .im-bottom) > .im-col-l { grid-row: 2 / 4; align-self: stretch; justify-content: space-between; }
   .im-board-c > .im-bottom { grid-area: B; align-self: end; display: grid; grid-template-columns: minmax(0, 1.15fr) 56px minmax(0, 0.95fr); align-items: stretch; margin-top: 24px; }
   .im-board-c > .im-bottom > .im-chips { grid-column: 1; align-content: center; }
   .im-board-c > .im-bottom > .im-shelf { grid-column: 1 / -1; align-self: stretch; }
