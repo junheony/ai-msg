@@ -85,16 +85,10 @@ button.chip.gl-flow-chip:focus-visible { outline: 2px solid var(--accent); outli
 /* ── 3 퀘스트 1장 + 나머지 칸 ── */
 .hud-quests { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 24px; align-items: stretch; }
 .quest { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto 1fr; column-gap: 24px; row-gap: 8px; padding: 16px 16px 16px 20px; background: var(--panel); border: 1px solid var(--hud-primary); border-radius: 8px;
-  box-shadow: var(--hud-glow-card); /* HUD 예외: 고정 퀘스트 1장 */
+  box-shadow: 0 0 16px rgba(91, 157, 255, .20); /* 5th review P2: 1px #5B9DFF border + 20% glow, no corner brackets */
   animation: hud-quest-in 220ms var(--hud-ease); transition: opacity 320ms var(--hud-ease), transform 320ms var(--hud-ease); }
 .quest.q-leave { opacity: 0; transform: translateY(-12px) scale(.98); }
 @keyframes hud-quest-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-.quest::before, .quest::after, .quest .br::before, .quest .br::after { /* HUD 예외: 코너 브래킷 */ content: ""; position: absolute; width: 12px; height: 12px; border: 0 solid var(--hud-primary); pointer-events: none; }
-.quest::before { top: -6px; left: -6px; border-top-width: 1.5px; border-left-width: 1.5px; }
-.quest::after { top: -6px; right: -6px; border-top-width: 1.5px; border-right-width: 1.5px; }
-.quest .br { position: absolute; inset: 0; pointer-events: none; }
-.quest .br::before { bottom: -6px; left: -6px; border-bottom-width: 1.5px; border-left-width: 1.5px; }
-.quest .br::after { bottom: -6px; right: -6px; border-bottom-width: 1.5px; border-right-width: 1.5px; }
 .q-risk-bar { position: absolute; left: 0; top: 16px; bottom: 16px; width: 3px; border-radius: 0 2px 2px 0; background: var(--muted); }
 .quest.r-high .q-risk-bar { background: var(--danger); }
 .quest.r-mid .q-risk-bar { background: var(--warn); }
@@ -369,3 +363,6 @@ button.chip.gl-flow-chip:focus-visible { outline: 2px solid var(--accent); outli
 .hud-frame::before { left: -6px; border-top-width: 1.5px; border-left-width: 1.5px; }
 .hud-frame::after { right: -6px; border-top-width: 1.5px; border-right-width: 1.5px; }
 .qn-pin .tn-title .hud-why, .qn-pin .hud-why { margin-left: 4px; }
+
+/* 5th review: the closed 나머지 sheet left the right third of the decision row empty at 1440 — let the quest fill the row */
+.hud-quests:not(:has(> .hud-sheet[open])) { grid-template-columns: minmax(0, 1fr); }

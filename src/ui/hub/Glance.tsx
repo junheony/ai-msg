@@ -187,7 +187,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
     const c = thenOf(d);
     return (
       <article key={d.item.id} className={`quest r-${u.risk}${leaving === d.item.id ? ' q-leave' : ''}`} data-decide={d.item.id} data-testid="hud-quest" data-locked={locked ? '1' : '0'}>
-        <span className="br" aria-hidden="true" /><span className="q-risk-bar" aria-hidden="true" />
+        <span className="q-risk-bar" aria-hidden="true" />
         <p className="q-top">
           <span className={`chip r-${u.risk}`}><Ic n={SHARE_ICON[d.share]} />{d.share} {RISK_WORD[u.risk]}</span>
           <span className="q-meta"><BotGlyph bot={askBot} /><span>{BOT_LOOK[askBot].label}</span><span>{relTime(d.item.createdAt, now)}</span></span>

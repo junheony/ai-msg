@@ -29,10 +29,10 @@ export function InfraMap({ view, now, onOpenCards, onRetry, attemptAt }: { view:
   const lines = useWires(box, model, sel);
   const phone = usePhoneMap();
   const [sheet, setSheet] = useState(false);
-  const fitOn = useFitOn() && !phone && !sheet;
-  const scale = useFitBoard(fitOn, top, box);
+  // 5th review P0-1: no transform scaling. Desktop (≥761) draws a real 3-column reduced map; the phone sheet keeps the full board.
+  const compact = !phone;
   const detail = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { if (sel && !fitOn) detail.current?.scrollIntoView?.({ block: 'nearest', behavior: motion ? 'smooth' : 'auto' }); }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (sel && (phone || sheet)) detail.current?.scrollIntoView?.({ block: 'nearest', behavior: motion ? 'smooth' : 'auto' }); }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!sheet) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSheet(false); };
@@ -53,8 +53,7 @@ export function InfraMap({ view, now, onOpenCards, onRetry, attemptAt }: { view:
   };
   const P = { sel, onPick: openFromMap, now };
 
-  const board = (
-    <div className="im-board" ref={box} data-sel={sel ?? ''}>
+  const wires = (
         <svg className="im-wires" aria-hidden="true" width={lines.w} height={lines.h}>
           {lines.paths.map((p) => (
             <g key={p.id} data-flow={p.id} data-kind={p.kind} data-motion={p.motion} data-on={p.on ? '1' : '0'} data-moving={p.moving ? '1' : '0'}>
@@ -82,6 +81,10 @@ export function InfraMap({ view, now, onOpenCards, onRetry, attemptAt }: { view:
             </g>
           ))}
         </svg>
+  );
+
+  const fullCols = (
+    <>
         <h3 className="im-zh im-zh-home">집<span>리눅스 서버에 거의 모든 일이 몰려 있어요</span></h3>
         <h3 className="im-zh im-zh-aws">서울 AWS<span>수집·감시, 옮겨 가는 서버</span></h3>
         <div className="im-col im-col-l">
@@ -112,17 +115,20 @@ export function InfraMap({ view, now, onOpenCards, onRetry, attemptAt }: { view:
             <Rack n={node('watch')} {...P} />
           </div>
         </div>
-      </div>
+          </>
+  );
+
+  const board = (
+    <div className={`im-board${compact ? ' im-board-c' : ''}`} ref={box} data-sel={sel ?? ''} data-compact={compact ? '1' : '0'}>
+      {wires}
+      {compact ? <CompactCols model={model} node={node} linked={linked} P={P} sel={sel} onPickVercel={pick} /> : fullCols}
+    </div>
   );
 
   const diagram = (
-    <div className="im-top" ref={top} data-testid="im-top">
+    <div className="im-stage" ref={top} data-testid="im-top">
       <Head model={model} now={now} onRetry={onRetry} attemptAt={attemptAt ?? null} onPick={(id) => openFromMap(id.startsWith('flow:') ? 'hdd' : id)} />
-      <div className="im-board-fit" style={scale < 1 ? { height: (box.current?.offsetHeight ?? 0) * scale } : undefined}>
-        <div className="im-board-zoom" style={scale < 1 ? { transform: `scale(${scale})`, transformOrigin: 'top left', width: `${100 / scale}%` } : undefined}>
-          {board}
-        </div>
-      </div>
+      {board}
     </div>
   );
 
@@ -182,9 +188,113 @@ export function InfraMap({ view, now, onOpenCards, onRetry, attemptAt }: { view:
   );
 }
 
+/* ───────── 5th review P0-1: the desktop reduced-column map (no transform) ─────────
+   Three columns 집 / 리눅스 / 서울 AWS fill the width with a lane between each pair for the buses. Only the Linux server and
+   the devices in trouble are drawn as cards; every other device is a name chip in one row under its column. */
+
+type PlatePP = { sel: string | null; onPick: (id: string) => void; now: number };
+
+const isTrouble = (lamp: Lamp) => lamp === 'warn' || lamp === 'bad';
+
+/** A device that is not expanded: its silhouette, name and lamp, as one chip. Keeps data-node so the buses still find it. */
+function NodeChip({ n, sel, onPick }: { n: NodeLive; sel: string | null; onPick: (id: string) => void }) {
+  return (
+    <li>
+      <button className="im-chip" {...plateProps(n, sel, onPick)}>
+        <Glyph shape={n.def.shape} lamp={n.lamp} size={22} />
+        <span className="im-chip-n">{n.def.name}</span>
+        {isTrouble(n.lamp) && n.word && <span className="im-w" data-lamp={n.lamp}>{n.word}</span>}
+      </button>
+    </li>
+  );
+}
+
+function VercelChip({ v, sel, onPick }: { v: VercelDef; sel: string | null; onPick: (id: string) => void }) {
+  const id = `vercel:${v.id}`;
+  return (
+    <li>
+      <button type="button" className="im-chip" data-node={id} data-dep={v.dep} data-broken={v.broken ? '1' : '0'} aria-pressed={sel === id} onClick={() => onPick(id)} data-testid={`im-node-${id}`} title={v.what}>
+        <Glyph shape="web" lamp={v.broken ? 'warn' : 'none'} size={22} />
+        <span className="im-chip-n">{v.name}</span>
+        {v.broken && <span className="im-w" data-lamp="warn">끊김?</span>}
+      </button>
+    </li>
+  );
+}
+
+/** Vercel as one chip: the site names inside it each carry data-node, so a bus to one site still ends on that name. */
+function VercelGroup({ model, sel, onPick }: { model: InfraMapModel; sel: string | null; onPick: (id: string) => void }) {
+  const broken = model.vercel.filter((v) => v.broken).length;
+  return (
+    <li className="im-vgroup" aria-label="Vercel">
+      <span className="im-vgroup-h"><Glyph shape="web" lamp={broken ? 'warn' : 'none'} size={22} />Vercel <span className="num">{model.vercel.length}</span>개{broken > 0 && <span className="im-w" data-lamp="warn">끊김? {broken}</span>}</span>
+      <span className="im-vgroup-l">
+        {model.vercel.map((v) => {
+          const id = `vercel:${v.id}`;
+          return (
+            <button key={v.id} type="button" className="im-vsite" data-node={id} data-dep={v.dep} data-broken={v.broken ? '1' : '0'} aria-pressed={sel === id} onClick={() => onPick(id)} data-testid={`im-node-${id}`} title={v.what}>
+              {v.name}
+            </button>
+          );
+        })}
+      </span>
+    </li>
+  );
+}
+
+function CompactCols({ model, node, linked, P, sel, onPickVercel }: {
+  model: InfraMapModel; node: (id: string) => NodeLive; linked: Set<string>; P: PlatePP; sel: string | null; onPickVercel: (id: string) => void;
+}) {
+  // the conclusion's own devices count as warnings too (a failing backup names 백업 HDD through its flow)
+  const named = new Set<string>([model.head.leadId ?? '', ...model.head.rest.map((r) => r.id)].map((id) => (id.startsWith('flow:') ? 'hdd' : id)));
+  const big = (id: string) => id === 'linux' || isTrouble(node(id).lamp) || named.has(id);
+  const home = ['macbook', 'macmini'];
+  const mid = ['linux', 'hdd', 'nas', 'evo'];
+  const aws = ['quanthub', 'ttari', 'obcollector', 's3', 'obxcollector', 'han', 'bswife', 'watch'];
+  const card = (id: string) => {
+    if (id === 'linux') return <Linux key={id} n={node(id)} {...P} />;
+    if (id === 'hdd') return <Shelf key={id} n={node(id)} {...P} />;
+    if (id === 'nas') return <NasPlate key={id} n={node(id)} {...P} />;
+    if (id === 'evo') return <LlmPlate key={id} n={node(id)} {...P} />;
+    if (id === 'watch') return <Rack key={id} n={node(id)} {...P} />;
+    const tag = id === 'quanthub' || id === 'ttari' ? '병행' : undefined;
+    return <Node key={id} n={node(id)} {...P} tag={tag} quiet={!linked.has(id)} />;
+  };
+  const chips = (ids: string[], vercel = false) => {
+    const rest = ids.filter((id) => !big(id));
+    if (!rest.length && !vercel) return null;
+    return (
+      <ul className="im-chips" aria-label="접은 장비">
+        {rest.map((id) => <NodeChip key={id} n={node(id)} sel={sel} onPick={P.onPick} />)}
+        {vercel && <VercelGroup model={model} sel={sel} onPick={onPickVercel} />}
+      </ul>
+    );
+  };
+  return (
+    <>
+      <h3 className="im-zh im-zh-home">집<span>맥북·맥미니·Vercel</span></h3>
+      <h3 className="im-zh im-zh-linux">리눅스<span>리눅스 서버에 거의 모든 일이 몰려 있어요</span></h3>
+      <h3 className="im-zh im-zh-aws">서울 AWS<span>수집·감시, 옮겨 가는 서버</span></h3>
+      <div className="im-col im-col-l">
+        {home.filter(big).map(card)}
+        {chips(home, true)}
+        {chips(mid)}
+      </div>
+      <div className="im-lane im-lane-l" aria-hidden="true" />
+      <div className="im-col im-col-c">
+        {mid.filter((id) => id !== 'hdd' && big(id)).map(card)}
+      </div>
+      <div className="im-lane im-lane-r" aria-hidden="true" />
+      <div className="im-col im-col-r">
+        {aws.filter(big).map(card)}
+        {chips(aws)}
+      </div>
+      {mid.includes('hdd') && big('hdd') && <Shelf n={node('hdd')} {...P} />}
+    </>
+  );
+}
+
 const PHONE_MAP_Q = '(max-width: 760px)';
-const FIT_Q = '(min-width: 1280px)';
-const FIT_MAX = 620;
 
 function mq(q: string): MediaQueryList | null {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(q) : null;
@@ -200,41 +310,6 @@ function usePhoneMap(): boolean {
     return () => m.removeEventListener('change', f);
   }, []);
   return on;
-}
-
-function useFitOn(): boolean {
-  const [on, setOn] = useState(() => !!mq(FIT_Q)?.matches);
-  useEffect(() => {
-    const m = mq(FIT_Q);
-    if (!m?.addEventListener) return;
-    const f = () => setOn(m.matches);
-    m.addEventListener('change', f);
-    return () => m.removeEventListener('change', f);
-  }, []);
-  return on;
-}
-
-function useFitBoard(enabled: boolean, top: RefObject<HTMLDivElement | null>, board: RefObject<HTMLDivElement | null>): number {
-  const [scale, setScale] = useState(1);
-  useLayoutEffect(() => {
-    if (!enabled) { setScale(1); return; }
-    const topEl = top.current;
-    const boardEl = board.current;
-    if (!topEl || !boardEl) return;
-    const measure = () => {
-      const head = topEl.querySelector('.im-head') as HTMLElement | null;
-      const budget = FIT_MAX - (head?.offsetHeight ?? 0) - 12;
-      const h = boardEl.offsetHeight || boardEl.scrollHeight;
-      setScale(h > budget && budget > 80 ? Math.max(0.5, budget / h) : 1);
-    };
-    measure();
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
-    ro?.observe(boardEl);
-    ro?.observe(topEl);
-    window.addEventListener('resize', measure);
-    return () => { ro?.disconnect(); window.removeEventListener('resize', measure); };
-  }, [enabled, top, board]);
-  return scale;
 }
 
 function warnChips(model: InfraMapModel): { id: string; name: string; tone: string }[] {
@@ -323,8 +398,8 @@ function Head({ model, now, onPick, onRetry, attemptAt }: { model: InfraMapModel
           <li><i data-t="spec" aria-hidden="true" />사양 (문서)</li>
           <li><i data-t="none" aria-hidden="true" />측정 안 됨</li>
         </ul>
+        {model.stale && <p className="im-chipline" data-tone="warn" role="status"><span>마지막 실측이 {relTime(model.liveAt, now)} 값이에요 · 수집기가 멈췄을 수 있어요</span></p>}
       </div>
-      {model.stale && <p className="im-chipline" data-tone="warn" role="status"><span>마지막 실측이 {relTime(model.liveAt, now)} 값이에요 · 수집기가 멈췄을 수 있어요</span></p>}
     </header>
   );
 }
@@ -978,7 +1053,13 @@ function useWires(box: RefObject<HTMLDivElement | null>, model: InfraMapModel, s
       const lr = laneEl('l'), rr = laneEl('r');
       if (!lr || !rr || lr.width < 8 || rr.width < 8) { setOut({ w: 0, h: 0, paths: [] }); return; }
       const LL = rel(lr), LR = rel(rr);
-      const find = (id: string) => el.querySelector(`[data-node="${CSS.escape(id)}"]`);
+      const compactBoard = el.classList.contains('im-board-c');
+      const find = (id: string) => {
+        const n = el.querySelector(`[data-node="${CSS.escape(id)}"]`);
+        // reduced map: the Vercel site names have no chip of their own, so a bus to one site meets the Vercel group
+        if (n && compactBoard && n.classList.contains('im-vsite')) return n.closest('.im-vgroup') ?? n;
+        return n;
+      };
       const rect = (id: string): Box | null => { const n = find(id); return n ? rel(n.getBoundingClientRect()) : null; };
       /** where a line meets a machine on the map's edge: at its silhouette */
       const port = (id: string): Box | null => { const g = find(id)?.querySelector(':scope > .im-g'); return g ? rel(g.getBoundingClientRect()) : null; };

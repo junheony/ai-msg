@@ -1,6 +1,6 @@
 import type { HubModeKey } from './modes';
 import type { Seats } from './board';
-import { ACT_WORD, atText, DRIVE_WORD, type ActCounts, type ActRow, type ActState, type Unblocker } from './tabActivity';
+import { ACT_WORD, atText, DRIVE_WORD, NO_FEED, type ActCounts, type ActRow, type ActState, type Unblocker } from './tabActivity';
 import './board.css';
 import './activity.css';
 
@@ -49,6 +49,19 @@ function Row({ r, now, onOpen }: { r: ActRow; now: number; onOpen: (id: HubModeK
   );
 }
 
+/** A folded row, 36px: the tab name and when it last moved. Nothing is repeated per row (the fold line says the state). */
+function CompactRow({ r, now, onOpen, silent }: { r: ActRow; now: number; onOpen: (id: HubModeKey) => void; silent?: boolean }) {
+  const at = atText(r.at, now);
+  return (
+    <li className="ta-row ta-crow" data-state={r.state} data-testid={`ta-row-${r.key}`}>
+      <button type="button" className="ta-btn ta-cbtn" onClick={() => onOpen(r.open)} aria-label={`${r.name}, ${silent ? ACT_WORD.none : r.word}${at ? `, ${at.rel}` : ''}. ${r.name} 탭 열기`}>
+        <span className="ta-tab">{r.name}</span>
+        <span className="ta-cat">{at ? <time dateTime={r.at!} title={at.abs}>{at.rel}</time> : '시각 기록 없음'}</span>
+      </button>
+    </li>
+  );
+}
+
 /**
  * 개요 「탭마다 지금 하는 일」 (evolved from the 경보판 tiles, 2026-12-04): one row per rail tab and per background worker
  * (loop · autopilot · 그록봇·서버 작업), what waits on the owner first. The counts above are the rows counted
@@ -56,14 +69,20 @@ function Row({ r, now, onOpen }: { r: ActRow; now: number; onOpen: (id: HubModeK
  * The worker seats stay as the footer line.
  */
 export function OverviewBoard({ rows, counts, seats, now, onOpenMode }: { rows: readonly ActRow[]; counts: ActCounts; seats: Seats; now: number; onOpenMode: (m: HubModeKey) => void }) {
-  const shown = rows.filter((r) => r.state !== 'none');
-  const silent = rows.filter((r) => r.state === 'none');
+  // 5th review P0-2: open only 오너 확인 대기 · 막힘 · 주의 (and 실행 중); 대기 folds into one line; rows whose tab has no
+  // status feed join the 데이터 없음 fold even when their state reads 대기.
+  const noFeed = (r: ActRow) => r.state === 'none' || r.noData === NO_FEED;
+  const shown = rows.filter((r) => !noFeed(r) && r.state !== 'idle');
+  const idle = rows.filter((r) => !noFeed(r) && r.state === 'idle');
+  const silent = rows.filter(noFeed);
+  // the header counts the same groups the table shows (a 대기 row whose tab has no status feed is counted as 데이터 없음)
+  const shownCounts: ActCounts = { ...counts, idle: idle.length, none: silent.length };
   return (
     <section className="ob ta" data-testid="ov-board" aria-labelledby="ta-h">
       <div className="ta-head">
         <h2 id="ta-h" className="ta-h">탭마다 지금 하는 일</h2>
         <p className="ta-counts" data-testid="ta-counts">
-          {COUNT_ORDER.filter((k) => counts[k] > 0).map((k) => <span key={k} data-state={k}><i className="ta-mark" aria-hidden="true" />{ACT_WORD[k]} <b className="num">{counts[k]}</b>{k === 'owner' ? '곳' : ''}{k === 'owner' && counts.ownerItems > 0 ? <> · <b className="num">{counts.ownerItems}</b>건</> : null}</span>)}
+          {COUNT_ORDER.filter((k) => shownCounts[k] > 0).map((k) => <span key={k} data-state={k}><i className="ta-mark" aria-hidden="true" />{ACT_WORD[k]} <b className="num">{shownCounts[k]}</b>{k === 'owner' ? '곳' : ''}{k === 'owner' && counts.ownerItems > 0 ? <> · <b className="num">{counts.ownerItems}</b>건</> : null}</span>)}
         </p>
       </div>
       {rows.length === 0
@@ -72,10 +91,16 @@ export function OverviewBoard({ rows, counts, seats, now, onOpenMode }: { rows: 
           <div className="ta-table">
             <div className="ta-cols" aria-hidden="true"><span>상태</span><span>탭</span><span>지금 하는 일</span><span>엔진</span><span>시각</span><span>지난 결과</span></div>
             <ul className="ta-list" data-testid="ta-list">{shown.map((r) => <Row key={r.key} r={r} now={now} onOpen={onOpenMode} />)}</ul>
+            {idle.length > 0 && (
+              <details className="ta-silent ta-fold" data-testid="ta-idle">
+                <summary><span>{ACT_WORD.idle} <b className="num">{idle.length}</b>곳</span><span className="ta-fold-x"><span className="ta-fold-w">펼치기</span> <i aria-hidden="true">▸</i></span></summary>
+                <ul className="ta-list ta-compact">{idle.map((r) => <CompactRow key={r.key} r={r} now={now} onOpen={onOpenMode} />)}</ul>
+              </details>
+            )}
             {silent.length > 0 && (
               <details className="ta-silent" data-testid="ta-silent">
                 <summary>{ACT_WORD.none} <b className="num">{silent.length}</b>곳 · {silent.map((r) => r.name).join(', ')}</summary>
-                <ul className="ta-list">{silent.map((r) => <Row key={r.key} r={r} now={now} onOpen={onOpenMode} />)}</ul>
+                <ul className="ta-list ta-compact">{silent.map((r) => <CompactRow key={r.key} r={r} now={now} onOpen={onOpenMode} silent />)}</ul>
               </details>
             )}
           </div>

@@ -96,3 +96,19 @@
   .ta-last { display: flex; align-items: baseline; }
   .ta-last .ta-line { -webkit-line-clamp: 1; line-clamp: 1; }
 }
+
+/* 5th review P0-2: 대기 folds into one line; folded rows are 36px, name + time only */
+.ta-fold > summary { justify-content: flex-start; gap: 0 12px; }
+.ta-fold-x { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: var(--fs-xs); }
+.ta-fold-x i { font-style: normal; transition: transform 160ms ease; }
+.ta-fold[open] .ta-fold-x i { transform: rotate(90deg); }
+.ta-fold[open] .ta-fold-x { font-size: 0; }
+.ta-fold[open] .ta-fold-x i { font-size: 13px; }
+.ta-cbtn {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  min-height: 36px; padding: 0 16px 0 40px; font-size: var(--fs-sm);
+}
+.ta-cbtn .ta-tab { font-weight: 600; }
+.ta-cat { flex: none; color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.ta-fold[open] .ta-fold-x { font-size: var(--fs-xs); }
+.ta-fold[open] .ta-fold-x > span.ta-fold-w { display: none; }

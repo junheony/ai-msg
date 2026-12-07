@@ -12,6 +12,7 @@ import { DAY_MS, modeLabel, isLive, LEAK_SHOWN, leaksOf, markSeen, readDecideHel
 import { Glance } from './Glance';
 import { TodayRings } from './game/TodayRings';
 import { StreakStrip } from './game/StreakStrip';
+import { TodayMid } from './game/TodayMid';
 import { DoneHeatmap } from './game/DoneHeatmap';
 import { RecordCard } from './game/RecordCard';
 import { OpsHealth } from './game/OpsHealth';
@@ -431,6 +432,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
             stamp={<span className="gl-stamp" title={`${KST.format(now)} 기준${ctl ? '' : ' · 읽기 전용'}`}><time className="num">{HM.format(now)}</time><button type="button" className="gl-reload" onClick={onRefresh} disabled={loading} aria-busy={loading} aria-label="지금 새로고침" title="새로고침"><ReloadIcon /></button></span>} />
           <div className="gm-today-row" data-testid="gm-today-row">
             <TodayRings game={game ?? undefined} decided={st?.approvals.decided ?? null} now={now} />
+            {game && <TodayMid game={game} />}
             {game && <StreakStrip game={game} />}
           </div>
           {act && <OverviewBoard rows={act.rows} counts={act.counts} seats={seats} now={now} onOpenMode={onOpenMode} />}

@@ -32,8 +32,12 @@ export function StreakStrip({ game }: { game: HubGame }) {
         ))}
       </ol>
       <p className="gm-streak-s">
-        {frozen ? `얼림 1회 사용 · ${md(frozen)} 기록이 없어 얼렸어요, ${FREEZE_GAP_DAYS}일에 한 번만 돼요` : `기록이 없는 하루는 ${FREEZE_GAP_DAYS}일에 한 번 얼려요, 장애 난 날은 얼릴 수 없어요`}
-        {first ? ' · 오늘부터 기록' : ` · ${md(game.since)}부터 기록`}
+        <span>
+          {frozen ? `얼림 1회 사용 · ${md(frozen)}` : `${FREEZE_GAP_DAYS}일에 한 번 얼려요`}
+          {first ? ' · 오늘부터 기록' : ` · ${md(game.since)}부터`}
+        </span>
+        <span className="gm-info" tabIndex={0} role="note" aria-label={frozen ? `얼림 1회 사용 · ${md(frozen)} 기록이 없어 얼렸어요, ${FREEZE_GAP_DAYS}일에 한 번만 돼요` : `기록이 없는 하루는 ${FREEZE_GAP_DAYS}일에 한 번 얼려요, 장애 난 날은 얼릴 수 없어요`}
+          title={frozen ? `얼림 1회 사용 · ${md(frozen)} 기록이 없어 얼렸어요, ${FREEZE_GAP_DAYS}일에 한 번만 돼요` : `기록이 없는 하루는 ${FREEZE_GAP_DAYS}일에 한 번 얼려요, 장애 난 날은 얼릴 수 없어요`}>ⓘ</span>
       </p>
     </section>
   );

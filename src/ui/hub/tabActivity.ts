@@ -147,7 +147,7 @@ export interface ActInput {
 }
 
 const SKIP = new Set<string>(['home', 'attn']);
-const NO_FEED = '이 탭은 상태 피드가 없어요';
+export const NO_FEED = '이 탭은 상태 피드가 없어요';
 
 interface Base { key: string; name: string; open: HubModeKey }
 const row = (b: Base, x: Partial<ActRow> & { state: ActState }): ActRow => ({

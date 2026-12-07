@@ -5,8 +5,9 @@
    on the loop and the log. Nothing moves on its own. Loaded after lacquer.css. */
 
 .om {
-  --tray: #0f0a09; --plaque: #1b1412; --plaque-hi: #111A2E; --groove: rgba(91, 157, 255, .08);
-  --ink: #F4F7FF; --ink-2: #e0d6cc; --muted-ink: #9DB2DE; --faint-ink: #9DB2DE;
+  /* 5th review P1-2: the lacquer brown (#0f0a09 tray, #1b1412 plaque) is gone — the section is the panel token #111A2E */
+  --tray: var(--panel); --plaque: var(--bg-raised); --plaque-hi: var(--bg-raised); --groove: rgba(91, 157, 255, .08);
+  --ink: #F4F7FF; --ink-2: var(--fg); --muted-ink: #9DB2DE; --faint-ink: #9DB2DE;
   --nacre: #5B9DFF; --pearl: #cfe5f5; --amber: #FFB020; --cinnabar: #ff7a5c;
   container: opsmap / inline-size;
   display: grid; gap: 30px; padding: 28px 30px 26px; border-radius: 22px; background: var(--tray); color: var(--ink);
@@ -110,7 +111,7 @@
 .om-card-v.warn, .om-card-v.info { background: var(--amber); }
 .om-track { grid-area: track; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 8px 0 0; padding: 0; list-style: none; }
 .om-track li { position: relative; display: flex; align-items: center; gap: 7px; font-size: var(--fs-xs); color: var(--faint-ink); }
-.om-track li::after { content: ""; flex: 1; height: 2px; margin-right: 6px; background: #3a2e2a; }
+.om-track li::after { content: ""; flex: 1; height: 2px; margin-right: 6px; background: var(--line-strong); }
 .om-track li:last-child::after { display: none; }
 .om-track i { flex: none; width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 2px #2A3C66; }
 .om-track li.past { color: var(--muted-ink); }
@@ -158,7 +159,7 @@
 .om-step-more { font-size: var(--fs-xs); color: var(--faint-ink); margin-right: 2px; }
 .om-step { display: inline-flex; align-items: center; gap: 2px; padding: 1px 8px; border-radius: 999px; font-size: var(--fs-xs); line-height: 1.6; white-space: nowrap; color: var(--faint-ink); }
 .om-step small { font-size: var(--fs-2xs); color: inherit; opacity: .8; }
-.om-step.last { color: var(--ink-2); box-shadow: inset 0 0 0 1px #3a2e2a; }
+.om-step.last { color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .om-step.last.ok { color: var(--pearl); box-shadow: inset 0 0 0 1px rgba(207, 229, 245, .4); }
 .om-step.last.warn { color: var(--amber); box-shadow: inset 0 0 0 1px rgba(240, 176, 74, .45); }
 .om-step.last.bad { color: var(--cinnabar); box-shadow: inset 0 0 0 1px rgba(255, 122, 92, .5); }
@@ -246,3 +247,8 @@
 .om-bot.problem.bad .om-assign { box-shadow: inset 3px 0 0 var(--cinnabar); }
 .hub-page[data-mode="ops"] .hs-rows:not(.stack) > div { flex-wrap: wrap; }
 .hub-page[data-mode="ops"] .hs-rows:not(.stack) dd { margin-left: auto; max-width: 100%; overflow-wrap: break-word; text-wrap: balance; }
+
+/* 5th review P1-2: inside the overview fold the outer summary already says 「운영 고리 · 조직 기록과 허브 기록, 현장별 상태」 */
+#ov-fold-ops .om-head h2, #ov-fold-ops .om-head-n { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+#ov-fold-ops .om-head:not(:has(.om-act-msg)) { display: none; }
+#ov-fold-ops .om { padding: 20px 24px; gap: 20px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); }
