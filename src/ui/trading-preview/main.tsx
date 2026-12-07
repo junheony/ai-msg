@@ -23,6 +23,7 @@ import '../hub/antislop.css';
 import '../hub/compact3.css';
 import '../hub/cardbuttons.css';
 import '../hub/ink.css';
+import '../hub/nogray.css';
 import '../hub/terminal-r2.css';
 import '../hub/terminal-r4.css';
 import './frame.css';

@@ -57,7 +57,7 @@ ${R} .tbl{font-size:13px}
 ${R} .tbl th{background:var(--bg-1);color:var(--tx-3);font-size:12px;font-weight:500;padding:10px 12px;border-bottom:1px solid var(--line)}
 ${R} .tbl td{padding:10px 12px;border-bottom:1px solid var(--line)}
 ${R} .tbl :is(th,td):first-child{padding-left:16px}${R} .tbl :is(th,td):last-child{padding-right:16px}
-${R} .tbl tbody tr:hover td{background:var(--hover,rgba(255,255,255,.04))}
+${R} .tbl tbody tr:hover td{background:var(--hover,rgba(91,157,255,.06))}
 ${R} .tbl :is(.pin,th.pin){background:var(--bg-1)}
 ${R} .tbl th[aria-sort]{color:var(--acc)}
 ${R} .b{height:22px;padding:0 8px;border-radius:6px;font-size:12px}
@@ -65,7 +65,7 @@ ${R} .chip{height:24px;padding:0 8px;border-radius:6px;border-color:var(--line);
 ${R} .btn{height:36px;padding:0 16px;border:1px solid transparent;border-radius:8px;background:var(--acc);color:var(--acc-ink);font-weight:600}
 ${R} .btn:hover{background:var(--acc);filter:brightness(1.08)}
 ${R} .btn.sub{background:none;color:var(--tx-1);border-color:var(--line-2)}
-${R} .btn.sub:hover{background:var(--hover,rgba(255,255,255,.06));filter:none}
+${R} .btn.sub:hover{background:var(--hover,rgba(91,157,255,.08));filter:none}
 ${R} .seg{gap:2px;padding:3px;border:1px solid var(--line);border-radius:8px;background:none}
 ${R} .seg button{height:28px;padding:0 10px;border:0!important;border-radius:6px}
 ${R} .seg button.on{background:var(--acc-w);color:var(--fg-strong,var(--tx-1))}

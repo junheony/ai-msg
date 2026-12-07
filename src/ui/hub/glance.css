@@ -7,21 +7,21 @@
 .gl-own { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
 .gl-own:first-child { border-top: 0; padding-top: 2px; }
 .gl-share { min-width: 40px; font-size: 13px; font-weight: 600; color: var(--muted); }
-.gl-share[data-share='실거래'] { color: #f0646a; }
+.gl-share[data-share='실거래'] { color: #FF6B6B; }
 /* the one decision with the primary button (ALL-TABS 개요 P0-2) */
-.gl-own.pinned { padding: 10px 12px; border: 1px solid #5c9dff; border-radius: 8px; }
+.gl-own.pinned { padding: 10px 12px; border: 1px solid #5B9DFF; border-radius: 8px; }
 .gl-own.pinned + .gl-own { border-top: 0; }
 .gl-acts.start { justify-content: flex-start; margin-top: 4px; }
-.gl-link.quiet { font-size: 13px; color: #a6b0bd; text-decoration: none; }
+.gl-link.quiet { font-size: 13px; color: #9DB2DE; text-decoration: none; }
 .gl-link.quiet:hover { text-decoration: underline; }
 /* 1440 (2026-11-15 P0 2차): the decision's 이유 줄 is body text (14/400, 1.5) and 보류 · 다시 보기 are ghost buttons (14/600, 32px).
    390 keeps its own sizes (owner: 390 개요 글자는 그대로). --muted on --panel is 9:1, above 7:1. */
 @media (min-width: 761px) {
   .gl-own .gl-why { font-size: 14px; font-weight: 400; line-height: 1.5; }
-  .gl-acts .gl-link.quiet { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 6px; box-shadow: inset 0 0 0 1px rgba(232, 237, 243, .14); font-size: 14px; font-weight: 600; line-height: 1; color: var(--fg); text-decoration: none; }
+  .gl-acts .gl-link.quiet { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 14px; font-weight: 600; line-height: 1; color: var(--fg); text-decoration: none; }
   .gl-acts .gl-link.quiet:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); text-decoration: none; }
 }
-.gl-sure { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; font-weight: 600; color: #f0646a; }
+.gl-sure { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; font-weight: 600; color: #FF6B6B; }
 .gl-own-t { margin: 0; min-width: 0; font-size: 14px; line-height: 1.5; color: var(--fg); overflow-wrap: anywhere; }
 .gl-why { display: block; margin-top: 2px; font-size: 13px; line-height: 1.45; color: var(--muted); }
 .gl-tg { margin: 2px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }

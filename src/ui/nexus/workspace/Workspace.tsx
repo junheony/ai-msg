@@ -85,7 +85,7 @@ function useNow(everyMs = 30_000) {
 }
 
 const GRADES = ['A', 'B', 'C', 'D', 'E', 'F'];
-const GRADE_COL: Record<string, string> = { A: '#f85149', B: '#f0883e', C: '#d29922', D: '#9aa6b4', E: '#6e7681', F: '#484f58' };
+const GRADE_COL: Record<string, string> = { A: '#f85149', B: '#f0883e', C: '#d29922', D: '#9DB2DE', E: '#5A6E9C', F: '#3A4B73' };
 const SEV_KO: Record<string, string> = { critical: '치명', high: '높음', warn: '주의', info: '알림' };
 const sevTone = (s: string | null) => (s === 'critical' || s === 'high' ? 'bad' : s === 'warn' ? 'warn' : 'mut');
 const gradeTone = (g: string | null) => (g === 'A' || g === 'B' ? 'bad' : g === 'C' || g === 'D' ? 'warn' : 'mut');
@@ -478,7 +478,7 @@ function TeamPanel({ d, tc, teamTs, teamMeta, row, now, t7, t30, t90, setSel, ex
     <div className="ws-box" data-testid="team-panel">
       <h3>팀 물량 · 보유 구성 <span className="q">누가 쥐고, 7일간 어디로 갔나</span><span className="cnt">{tc ? `팀 요약 ${teamTs ? ageTxt(teamTs, now) : '시각 미기록'} · ${tc.status || ''}` : '팀 물량 추적 밖(미관측)'}</span></h3>
       {d ? (<>
-        <div className="ws-stack" title="보유자 지도 칩(공급 %)">{stack.map(([k, ko, v]) => isNum(v) && v > 0 ? <i key={k} style={{ width: `${Math.max(1, (v / Math.max(stackSum, 1)) * 100)}%`, background: KIND_COL[k] }} title={`${ko} ${v.toFixed(2)}%`} /> : null)}{isNum(c.dormant) && c.dormant > 0 ? <i style={{ width: `${Math.min(30, c.dormant)}%`, background: 'repeating-linear-gradient(45deg,#6e7681 0 4px,transparent 4px 8px)' }} title={`잠자는 ${c.dormant.toFixed(1)}%`} /> : null}</div>
+        <div className="ws-stack" title="보유자 지도 칩(공급 %)">{stack.map(([k, ko, v]) => isNum(v) && v > 0 ? <i key={k} style={{ width: `${Math.max(1, (v / Math.max(stackSum, 1)) * 100)}%`, background: KIND_COL[k] }} title={`${ko} ${v.toFixed(2)}%`} /> : null)}{isNum(c.dormant) && c.dormant > 0 ? <i style={{ width: `${Math.min(30, c.dormant)}%`, background: 'repeating-linear-gradient(45deg,#5A6E9C 0 4px,transparent 4px 8px)' }} title={`잠자는 ${c.dormant.toFixed(1)}%`} /> : null}</div>
         <div className="ws-chips">{stack.map(([k, ko, v]) => <span key={k} className="ws-chip sm" style={{ borderColor: KIND_COL[k] }}>{ko} {pz(v, k === 'team' || k === 'cex' ? 1 : 2)}</span>)}<span className="ws-chip sm t-dim">총공급 기준 · 0 = 미측정</span><span className="ws-chip sm">잠자는 {p2(c.dormant, 1)}</span></div>
       </>) : null}
       <div className="ws-two">
@@ -504,7 +504,7 @@ function TeamPanel({ d, tc, teamTs, teamMeta, row, now, t7, t30, t90, setSel, ex
               <Tile k="7일 확인 스왑" v={kr(tc.dex_sell || 0)} s={`${obs.nSwap7}건 · ${usdKo(obs.usdSwap7)}`} />
               <Tile k="DEX 이동·미확인" v={kr((tc.dex_move || 0) + (tc.dex_unk || 0))} s={`브리지·그 밖 ${kr((tc.bridge || 0) + (tc.other || 0))}`} />
             </div>
-            {cov.denom ? <div className="ws-stack" title={cov.denomKo}>{cov.segs.map((s) => s.share && s.share > 0 ? <i key={s.k} style={{ width: `${s.share * 100}%`, background: { held: '#58a6ff', cex: '#f85149', swap: '#f0883e', dexmove: '#d29922', other: '#6e7681' }[s.k] }} title={`${s.ko} ${kr(s.amt)} (${(s.share * 100).toFixed(1)}%)`} /> : null)}</div> : null}
+            {cov.denom ? <div className="ws-stack" title={cov.denomKo}>{cov.segs.map((s) => s.share && s.share > 0 ? <i key={s.k} style={{ width: `${s.share * 100}%`, background: { held: '#58a6ff', cex: '#f85149', swap: '#f0883e', dexmove: '#d29922', other: '#5A6E9C' }[s.k] }} title={`${s.ko} ${kr(s.amt)} (${(s.share * 100).toFixed(1)}%)`} /> : null)}</div> : null}
             <div className="ws-sub">{cov.denomKo}{cov.note ? ` · ${cov.note}` : ''}{cov.remainingNote ? ` · ${cov.remainingNote}` : ''} · 관찰 <span className={'ws-chip sm t-' + obs.tone}>{obs.chip}</span> 48h {obs.n48}건</div>
             {tc.dormant ? <div className="ws-sub">잠자는 물량(팀 원장): {tc.dormant.n}곳 중 {tc.dormant.still}곳 아직 · {kr(tc.dormant.amt)} ({isNum(tc.dormant.pct) ? `공급 ${tc.dormant.pct.toFixed(1)}% · 분모 = 총공급` : '비율 미측정'})</div> : null}
             {groups.map((gp) => (
@@ -573,7 +573,7 @@ function EventsPanel({ d, tc, watchRow, row, now, explorer, chain, sym }: { d: a
   );
 }
 const CAT_KO: Record<string, string> = { cex: '거래소', team: '팀', lock: '락·베스팅', mm: 'MM', insider: '내부자·관련', infra: 'LP·브리지·라우터', contract: '컨트랙트(미상)', unknown: '미분류', unmeasured: '미측정', burn: '소각' };
-const CAT_COL: Record<string, string> = { cex: '#f85149', team: '#58a6ff', lock: '#2f81f7', mm: '#a371f7', insider: '#d29922', infra: '#9aa6b4', contract: '#6e7681', unknown: '#484f58', unmeasured: 'transparent', burn: '#30363d' };
+const CAT_COL: Record<string, string> = { cex: '#f85149', team: '#58a6ff', lock: '#2f81f7', mm: '#a371f7', insider: '#d29922', infra: '#9DB2DE', contract: '#5A6E9C', unknown: '#3A4B73', unmeasured: 'transparent', burn: '#2A3C66' };
 function BasketDetail({ b, now }: { b: any; now: number }) {
   const c = b?.coin; if (!c) return <div className="ws-na">바스켓 상세 없음</div>;
   const fv = c.fverdict || {};
@@ -583,7 +583,7 @@ function BasketDetail({ b, now }: { b: any; now: number }) {
       <div className="ws-sub">{c.status ? <>엔진 상태 <b>{c.status}</b> · </> : null}체인 {Array.isArray(c.chains) && c.chains.length ? c.chains.join(', ') : '미기록'}{Array.isArray(c.hold_src) && c.hold_src.length ? ` · 홀더 원천 ${c.hold_src.join(', ')}` : ''}{c.tier ? ` · ${c.tier === 'secondary' ? '보조' : '주'} 바스켓` : ''}</div>
       <div className="ws-mid"><span className={'ws-vd v-' + (fv.big || '미측정')}>{fv.big || c.verdict || '미측정'}</span>{fv.sub ? ` · ${fv.sub}` : ''}{fv.why ? <div className="ws-sub">{fv.why}</div> : null}{fv.act ? <div className="ws-sub"><b>할 일</b> {fv.act}</div> : null}{fv.confirm ? <div className="ws-sub"><b>바뀌는 신호</b> {fv.confirm}</div> : null}</div>
       <div className="ws-sub">보유 구성 — <b>총공급 기준</b>(유통량 아님) · 홀더 스냅샷 {c.hold_age != null ? hours(c.hold_age) + ' 전' : '없음'}{c.stale || (c.hold_age != null && c.hold_age > STALE_S) ? <span className="ws-chip sm t-warn">낡음(7일+ 또는 미사용)</span> : null} · 미측정 칸은 빗금(0 아님)</div>
-      {c.comp?.length ? (<><div className="ws-stack">{c.comp.map((x: any) => isNum(x.pct) && x.pct > 0 ? <i key={x.k} style={{ width: `${x.pct}%`, background: CAT_COL[x.k] || '#6e7681', outline: x.k === 'unmeasured' ? '1px dashed #6e7681' : undefined }} title={`${CAT_KO[x.k] || x.k} ${x.pct.toFixed(1)}%`} /> : null)}</div>
+      {c.comp?.length ? (<><div className="ws-stack">{c.comp.map((x: any) => isNum(x.pct) && x.pct > 0 ? <i key={x.k} style={{ width: `${x.pct}%`, background: CAT_COL[x.k] || '#5A6E9C', outline: x.k === 'unmeasured' ? '1px dashed #5A6E9C' : undefined }} title={`${CAT_KO[x.k] || x.k} ${x.pct.toFixed(1)}%`} /> : null)}</div>
         <div className="ws-chips">{c.comp.map((x: any) => <span key={x.k} className="ws-chip sm" style={{ borderColor: CAT_COL[x.k] }}>{CAT_KO[x.k] || x.k} {fmtPct(x.pct)}</span>)}</div></>) : null}
       <div className="ws-cells">
         <Tile k="상위 10 · 20" v={`${fmtPct(c.top10)} · ${fmtPct(c.top20)}`} s={c.top20_cov != null ? `덮개 ${fmtPct(c.top20_cov)}` : undefined} />

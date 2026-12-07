@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
  * #1f1e19 처럼 토큰 밖 색이 됐던 일을 다시 막는다.
  *  1) 공통 블록·스테이블·X·Telegram 의 CSS 는 색 글자(#hex · rgb() · hsl() …)를 쓰지 않고 var(--토큰) 만 쓴다.
  *  2) 이 파일들은 배경을 color-mix 로 섞지 않는다 (섞은 배경은 토큰 밖 색).
- *  3) 앱 전체 CSS·TSX 어디에도 #1f1e19 가 없다. 4) 패널 토큰은 #121821.
+ *  3) 앱 전체 CSS·TSX 어디에도 #1f1e19 가 없다. 4) 패널 토큰은 #111A2E.
  */
 const here = __dirname;
 const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -32,9 +32,9 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 
 describe('색은 토큰에서만 (P0-3)', () => {
-  it('패널 토큰은 #121821', () => {
-    expect(tokens().get('--panel')).toBe('#121821');
-    expect(tokens().get('--bg-raised')).toBe('#121821');
+  it('패널 토큰은 #111A2E', () => {
+    expect(tokens().get('--panel')).toBe('#111a2e');
+    expect(tokens().get('--bg-raised')).toBe('#16213a'); // 칸 = 카드보다 한 단계 밝은 바탕
   });
   for (const f of TOKEN_ONLY) {
     it(`${f}: 색 글자 없이 var(--토큰) 만`, () => {

@@ -171,7 +171,7 @@ describe('products r3: 기준 시각 once, short Season Pass lines, logo, thumb,
     expect(metricLine({ ...AIPET[2]!, value: '7건 / 69.93 USDT' })).toMatchObject({ label: 'Season Pass 판매', value: '7건 · 69.93\u00a0USDT' });
     expect(metricLine(AIPET[1]!)).toEqual({ label: '최근 활성 (7일)', value: '2,172명', labelFirst: false });
   });
-  it('the row: one 기준 line under 「지표」 (12px #8b95a3), a line keeps its own time only when it differs', async () => {
+  it('the row: one 기준 line under 「지표」 (12px #9DB2DE), a line keeps its own time only when it differs', async () => {
     render(<ProductsPage api={{ get: async () => res([product('aipet', { metrics: AIPET })]) }} />);
     const row = await screen.findByTestId('product-row-aipet');
     const all = within(row).getByTestId('product-asof-aipet');
@@ -184,7 +184,7 @@ describe('products r3: 기준 시각 once, short Season Pass lines, logo, thumb,
     ].map((t) => (new Date().getFullYear() === 2026 ? t : t.replace('11.20', '2026.11.20'))));
     expect((row.textContent ?? '').match(/08:30 기준/g)).toHaveLength(1);
     const css = readFileSync('src/ui/hub/products.css', 'utf8');
-    expect(css).toMatch(/\.pr-asof \{ color: #8b95a3; font.size: 12px; \}/);
+    expect(css).toMatch(/\.pr-asof \{ color: #9DB2DE; font.size: 12px; \}/);
   });
   it('no metric → only the 지표 연결 안 됨 chip, no 기준 line', async () => {
     render(<ProductsPage api={{ get: async () => res([product('bbai')]) }} />);

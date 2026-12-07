@@ -3,7 +3,7 @@
    row's right 16px inset sits inside the 112 score track (same look as padding 12 16) so the text column keeps 560px at
    1024: 942 sheet − 48 − 16 − 304 = 574 (with the inset outside the grid it would be 558). */
 .ll {
-  /* 디자이너 색 = ink.css 토큰 (#adb7c3 · #1c2633 · #3ecf8e · #ff5c5c · #f5b544 · 원문 #686f7d 그대로, hover #111821 → frame-raised #121821) */
+  /* 디자이너 색 = ink.css 토큰 (#C9D6F2 · #1E2B4A · #34D399 · #FF6B6B · #FFB020 · 원문 #686f7d 그대로, hover #111821 → frame-raised #111A2E) */
   --ll-time: var(--frame-muted); --ll-line: var(--gauge-track); --ll-hover: var(--frame-raised); --ll-raw: var(--log-raw); --ll-up: var(--gauge-ok); --ll-down: var(--gauge-bad); --ll-warn: var(--gauge-warn);
   --ll-pad: 24px;
   box-sizing: border-box; width: auto; max-width: 1200px; min-width: 0;
@@ -33,7 +33,7 @@
 .ll-dot.warn { background: var(--ll-warn); }
 
 /* 칩: 높이 22 · 12/600, 두 색 (기본 · 돌려보냄 주황), 증감 칩은 초록/빨강 */
-.ll-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 11px; font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); background: rgba(173, 183, 195, .12); }
+.ll-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 11px; font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--muted); background: rgba(91, 157, 255, .14); }
 .ll-chip.warn { color: var(--ll-warn); background: rgba(245, 181, 68, .12); }
 .ll-chip.up { color: var(--ll-up); background: rgba(62, 207, 142, .12); }
 .ll-chip.down { color: var(--ll-down); background: rgba(255, 92, 92, .12); }
@@ -70,7 +70,7 @@
 .ll-toggle:hover, .ll-toggle[aria-expanded="true"] { color: var(--fg); }
 .ll-toggle:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 4px; }
 .ll-raw.agent-detail { margin-top: 6px; font-size: 12px; color: var(--muted); }
-.ll-rawtext { margin: 4px 0 0; padding: 8px 10px; border-radius: 6px; background: rgba(255, 255, 255, .03); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.6; color: var(--ll-raw); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-all; }
+.ll-rawtext { margin: 4px 0 0; padding: 8px 10px; border-radius: 6px; background: rgba(91, 157, 255, .05); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.6; color: var(--ll-raw); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-all; }
 .ll-report { margin-top: 6px; padding: 0; border: 0; font: inherit; font-size: 12px; font-weight: 600; color: var(--accent); background: none; cursor: pointer; }
 .ll-report:hover { text-decoration: underline; text-underline-offset: 3px; }
 .ll-more { display: block; width: 100%; height: 40px; margin: 0; border: 0; border-top: 1px solid var(--ll-line); font: inherit; font-size: 13px; font-weight: 600; color: var(--muted); background: none; cursor: pointer; }

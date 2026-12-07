@@ -20,7 +20,7 @@
 .hud-btn:active:not(:disabled) { transform: scale(.98); }
 .hud-btn.primary { background: var(--hud-primary); color: var(--hud-on-primary); }
 .hud-btn.primary:hover { filter: brightness(1.1); }
-.hud-btn.ghost { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 1px var(--line-strong, rgba(232, 237, 243, .14)); font-weight: 500; }
+.hud-btn.ghost { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 1px var(--line-strong, #2A3C66); font-weight: 500; }
 .hud-btn.ghost:hover, .hud-btn.text:hover { background: var(--bubble); }
 .hud-btn.text { background: transparent; color: var(--muted); font-weight: 500; }
 .gl .icon-btn { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 6px; border: 0; background: transparent; color: var(--faint); cursor: pointer; }
@@ -115,7 +115,7 @@ button.chip.gl-flow-chip:focus-visible { outline: 2px solid var(--accent); outli
 .quest-none { margin: 0; display: grid; place-items: center; min-height: 112px; border: 1px dashed var(--line); border-radius: 8px; font-size: 14px; color: var(--muted); }
 
 .hud-rest { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.hud-rest:hover { border-color: var(--line-strong, rgba(232, 237, 243, .14)); }
+.hud-rest:hover { border-color: var(--line-strong, #2A3C66); }
 .rest-h { display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--muted); }
 .rest-h b { font-size: 13px; color: var(--fg); }
 .rest-h .ic { margin-left: auto; color: var(--faint); }
@@ -125,13 +125,13 @@ button.chip.gl-flow-chip:focus-visible { outline: 2px solid var(--accent); outli
 .tile.r-mid .ic { color: var(--warn); }
 .tile.r-low .ic { color: var(--muted); }
 .tile-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 4px; }
-.tile .k { font-size: 13px; line-height: 18px; color: var(--muted); /* #adb7c3, 7:1 이상 (P1-2) */ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile .k { font-size: 13px; line-height: 18px; color: var(--muted); /* #C9D6F2, 7:1 이상 (P1-2) */ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tile .n { font-size: 18px; line-height: 24px; font-weight: 700; color: var(--fg); }
 .tile-none { grid-column: 1 / -1; align-self: center; font-size: 13px; color: var(--faint); }
 
 .hud-sheet:not([open]) { display: none; }
 .hud-sheet { grid-column: 1 / -1; }
-.hud-sheet[open] { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line-strong, rgba(232, 237, 243, .14)); border-radius: 12px; background: var(--bubble); animation: hud-sheet-in 250ms var(--hud-ease); }
+.hud-sheet[open] { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line-strong, #2A3C66); border-radius: 12px; background: var(--bubble); animation: hud-sheet-in 250ms var(--hud-ease); }
 @keyframes hud-sheet-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 .hud-sheet .gl-own .gl-why { font-size: 14px; line-height: 1.5; }
 .hud-toast { justify-self: start; display: inline-flex; align-items: center; gap: 6px; margin: -4px 0 0; padding: 6px 12px; border-radius: 6px; background: rgba(92, 157, 255, .12); font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg); animation: hud-quest-in 220ms var(--hud-ease); }
@@ -145,7 +145,7 @@ button.chip.gl-flow-chip:focus-visible { outline: 2px solid var(--accent); outli
 .hud-loop { display: flex; align-items: center; gap: 20px; }
 .ringbox { position: relative; width: 148px; height: 148px; flex: none; }
 .ringbox svg { width: 100%; height: 100%; display: block; }
-.ringbox .arc { fill: none; stroke-width: 8; stroke: var(--line-strong, rgba(232, 237, 243, .14)); }
+.ringbox .arc { fill: none; stroke-width: 8; stroke: var(--line-strong, #2A3C66); }
 .ringbox .arc.t-on { stroke: var(--hud-primary); }
 .ringbox .arc.t-ok { stroke: var(--ok); }
 .ringbox .arc.t-warn { stroke: var(--warn); }
@@ -157,7 +157,7 @@ button.chip.gl-flow-chip:focus-visible { outline: 2px solid var(--accent); outli
 .ring-in .sub b { color: var(--muted); }
 .stages { flex: 1; min-width: 0; display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .stages li { display: flex; align-items: center; gap: 10px; height: 28px; font-size: 13px; line-height: 18px; color: var(--muted); }
-.stages li i { width: 10px; height: 3px; border-radius: 2px; flex: none; background: var(--line-strong, rgba(232, 237, 243, .14)); }
+.stages li i { width: 10px; height: 3px; border-radius: 2px; flex: none; background: var(--line-strong, #2A3C66); }
 .stages li.t-on i { background: var(--hud-primary); } .stages li.t-ok i { background: var(--ok); } .stages li.t-warn i { background: var(--warn); }
 .stages li b { margin-left: auto; font-size: 18px; line-height: 24px; font-weight: 700; color: var(--fg); }
 .stages li.cur { color: var(--fg); }
@@ -181,7 +181,7 @@ button.chip.gl-flow-chip:focus-visible { outline: 2px solid var(--accent); outli
 .streak-v .best { margin-left: auto; font-size: 12px; line-height: 16px; color: var(--faint); }
 .hud-streak .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
 .hud-streak .day { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; color: var(--faint); }
-.hud-streak .day i { width: 100%; height: 22px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--line-strong, rgba(232, 237, 243, .14)); display: grid; place-items: center; }
+.hud-streak .day i { width: 100%; height: 22px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--line-strong, #2A3C66); display: grid; place-items: center; }
 .hud-streak .day i .ic { stroke-width: 2.25; }
 .hud-streak .day.ok i { background: rgba(63, 191, 135, .14); box-shadow: inset 0 0 0 1px rgba(63, 191, 135, .5); color: var(--ok); }
 .hud-streak .day.down i { background: rgba(240, 100, 106, .14); box-shadow: inset 0 0 0 1px rgba(240, 100, 106, .5); color: var(--danger); }

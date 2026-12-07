@@ -10,7 +10,7 @@
 .ar-nil { color: var(--faint, var(--muted)); font-family: var(--font); font-size: .875em; font-weight: 500; letter-spacing: 0; white-space: nowrap; }
 .ar-empty { margin: 0; color: var(--muted); font-size: var(--fs-md, 15px); line-height: 1.6; }
 .ar-empty .ar-nil { margin-right: 6px; }
-.ar-error { margin: 0; color: var(--warn, #f0b04a); font-size: var(--fs-md, 15px); }
+.ar-error { margin: 0; color: var(--warn, #FFB020); font-size: var(--fs-md, 15px); }
 .ar-note { margin: 0; color: var(--fg); font-size: var(--fs-md, 15px); }
 .ar-reload { appearance: none; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; margin-left: 8px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: var(--r-full, 999px); background: transparent; color: var(--fg); font: inherit; font-size: var(--fs-md, 15px); cursor: pointer; }
 .ar-reload:hover { border-color: var(--muted); color: var(--fg-strong); }
@@ -33,7 +33,7 @@
 .ar-step-state { font-size: var(--fs-sm, 13px); color: var(--faint, var(--muted)); }
 .ar-step[data-state="done"] .ar-step-n { background: var(--fg); box-shadow: none; color: var(--bg); }
 .ar-step[data-state="done"] .ar-step-name { color: var(--fg); }
-.ar-step[data-state="now"] .ar-step-n { background: var(--nacre-sheen, var(--accent)); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); color: #1d1614; }
+.ar-step[data-state="now"] .ar-step-n { background: var(--nacre-sheen, var(--accent)); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); color: #0A0F1C; }
 .ar-step[data-state="now"] .ar-step-name { color: var(--fg-strong); }
 .ar-step[data-state="now"] .ar-step-state { color: var(--accent); font-weight: 600; }
 
@@ -117,7 +117,7 @@
 .ar-md hr { margin: 28px 0; border: 0; border-top: 1px solid var(--line); }
 .ar-md blockquote { margin: 0 0 14px; padding: 2px 0 2px 16px; border-left: 2px solid var(--line-strong); color: var(--muted); }
 .ar-md code { padding: 1px 5px; border-radius: 5px; background: var(--pill-bg, var(--hover)); font-size: .92em; }
-.ar-md pre { margin: 0 0 16px; padding: 14px 16px; border-radius: var(--r-row, 8px); background: var(--frame, #140e0c); color: var(--frame-ink, #f3ece4); overflow-x: auto; font-size: 13.5px; line-height: 1.6; white-space: pre; overflow-wrap: normal; }
+.ar-md pre { margin: 0 0 16px; padding: 14px 16px; border-radius: var(--r-row, 8px); background: var(--frame, #0D1424); color: var(--frame-ink, #F4F7FF); overflow-x: auto; font-size: 13.5px; line-height: 1.6; white-space: pre; overflow-wrap: normal; }
 .ar-md pre code { padding: 0; background: none; }
 .ar-md-scroll { margin: 0 0 16px; overflow-x: auto; }
 .ar-md table { border-collapse: collapse; font-size: var(--fs-sm, 14px); font-variant-numeric: tabular-nums; overflow-wrap: normal; }

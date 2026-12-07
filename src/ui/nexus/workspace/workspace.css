@@ -1,5 +1,5 @@
 /* 코인 작업대 — 종목·팀 물량·감시·보유자 지도 한 화면. bubble.css(.bb) 위에 얹는다. 글자 15px 기본·14px 최소. */
-.nxr .ws-legacy{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:0 auto 12px;max-width:1680px;padding:10px 14px;border:1px solid var(--msg-warn,#d29922);border-radius:10px;background:color-mix(in srgb,var(--msg-warn,#d29922) 10%,transparent);font-size:14px;color:var(--v2-tx,#e6edf3)}
+.nxr .ws-legacy{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:0 auto 12px;max-width:1680px;padding:10px 14px;border:1px solid var(--msg-warn,#d29922);border-radius:10px;background:color-mix(in srgb,var(--msg-warn,#d29922) 10%,transparent);font-size:14px;color:var(--v2-tx,#C9D6F2)}
 .nxr .ws-legacy a{color:var(--v2-acc,#58a6ff);font-weight:700;white-space:nowrap}
 .v2 .bb.ws{font-size:15px}
 .v2 .ws-head{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:baseline;margin:0 0 12px}
@@ -17,7 +17,7 @@
 .v2 button.ws-chip{font:inherit}
 .v2 .ws-chip.on{border-color:var(--v2-acc);background:color-mix(in srgb,var(--v2-acc) 18%,transparent);font-weight:700}
 .v2 .ws-chip.v-운전{color:#f0883e}.v2 .ws-chip.v-분배{color:var(--v2-bad)}.v2 .ws-chip.v-매집{color:var(--v2-ok)}.v2 .ws-chip.v-방치,.v2 .ws-chip.v-멈춤{color:var(--v2-mut)}.v2 .ws-chip.v-미측정{color:var(--v2-dim);border-style:dashed}
-.v2 .ws-chip.b-확정{color:#3fb950;border-color:#3fb950}.v2 .ws-chip.b-추정{color:#d29922;border-color:#d29922}.v2 .ws-chip.b-미확인{color:#8d99a8;border-style:dashed}
+.v2 .ws-chip.b-확정{color:#3fb950;border-color:#3fb950}.v2 .ws-chip.b-추정{color:#d29922;border-color:#d29922}.v2 .ws-chip.b-미확인{color:#9DB2DE;border-style:dashed}
 .v2 .ws-chip.t-bad{color:var(--v2-bad)}.v2 .ws-chip.t-warn{color:var(--v2-warn)}.v2 .ws-chip.t-ok{color:var(--v2-ok)}.v2 .ws-chip.t-mut{color:var(--v2-mut)}.v2 .ws-chip.t-dim{color:var(--v2-dim);border-style:dashed}
 .v2 .ws-chip.sm{font-size:13px;padding:2px 8px}
 .v2 .ws-box{background:var(--v2-panel);border:1px solid var(--v2-line);border-radius:12px;padding:14px 16px;margin:0 0 14px}

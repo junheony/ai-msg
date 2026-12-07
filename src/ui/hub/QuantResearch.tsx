@@ -26,14 +26,23 @@ function metricTone(m: QrMetric): QrTone {
   return m.tone ?? 'none';
 }
 
+/** More than four boxes: one or two key figures (실현 손익 · 체결율 first) get a wide, large box; the rest stay small. */
+const KEY_METRIC = /실현\s*손익|체결\s*[율률]|오늘\s*합/;
+export function keyMetrics(metrics: QrMetric[]): Set<string> {
+  if (metrics.length <= 4) return new Set();
+  const hits = metrics.filter((m) => KEY_METRIC.test(m.label)).slice(0, 2).map((m) => m.label);
+  return new Set(hits.length ? hits : [metrics[0]!.label]);
+}
+
 function Metrics({ metrics }: { metrics: QrMetric[] }) {
   if (!metrics?.length) return null;
+  const keys = keyMetrics(metrics);
   return (
     <ul className="qr-metrics">
       {metrics.map((m) => {
         const tone = metricTone(m);
         return (
-          <li key={m.label} className={`qr-metric${tone !== 'none' ? ` ${tone}` : ''}`}>
+          <li key={m.label} className={`qr-metric${tone !== 'none' ? ` ${tone}` : ''}${keys.has(m.label) ? ' key' : ''}`}>
             <p className="qr-metric-lab">{m.label}</p>
             <p className={`qr-metric-val num${tone !== 'none' ? ` ${tone}` : ''}`}>{m.value}</p>
             {m.compare && <p className="qr-metric-cmp">{m.compare}</p>}
@@ -197,7 +206,7 @@ function ResearchCard({ c, now }: { c: QrCard; now: number }) {
       {meta(c) && <p className="qr-meta">{meta(c)}</p>}
       {c.conclusion && (
         <p className="qr-conclusion">
-          {c.status && <span className={`qr-badge ${c.tone}`}><i aria-hidden="true" />{c.status}</span>}
+          {c.status && <span className={`qr-badge ${c.tone}`}>{c.status}</span>}
           {c.conclusion}
         </p>
       )}

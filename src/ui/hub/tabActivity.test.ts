@@ -175,14 +175,14 @@ describe('the tiles the board replaced', () => {
 
 describe('colour tokens', () => {
   const css = (p: string) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), p), 'utf8');
-  it('주의 is --warn and 오너 확인 대기 is --gauge-warn (#f5b544), two different colours', () => {
+  it('주의 is --warn and 오너 확인 대기 is --gauge-warn (#ffc247), two different colours', () => {
     const a = css('activity.css');
     expect(a).toMatch(/\[data-state="owner"\][^{]*\{[^}]*background: var\(--gauge-warn\)/);
     expect(a).toMatch(/\[data-state="warn"\][^{]*\{[^}]*background: var\(--warn\)/);
     expect(a).not.toMatch(/\[data-state="warn"\][^{]*\{[^}]*--gauge-warn/);
     const ink = css('ink.css');
     const v = (name: string) => new RegExp(`${name}:\\s*(#[0-9a-f]+)`, 'i').exec(ink)?.[1]?.toLowerCase();
-    expect(v('--gauge-warn')).toBe('#f5b544');
+    expect(v('--gauge-warn')).toBe('#ffc247');
     expect(v('--warn')).toBeTruthy();
     expect(v('--warn')).not.toBe(v('--gauge-warn'));
   });

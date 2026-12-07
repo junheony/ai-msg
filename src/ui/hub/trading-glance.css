@@ -1,6 +1,6 @@
 /* 트레이딩 탭 첫 화면 (목업 2차 적용, 2026-11-16 · 세 카드 분리 2026-11-22) — TradingGlance.tsx. 색은 ink.css 토큰만, 반투명은 rgba. 글자 12px 이상. */
 /* 초록 없음 (2026-11-22 분리 브리프): 이 화면 안에서만 「좋음」 색을 선 색(파랑)으로 */
-.tg { display: grid; gap: var(--td-s4, 16px); margin: 0; --ok: #5c9dff; --gauge-ok: #5c9dff; --hub-ok-soft: rgba(92, 157, 255, .14); }
+.tg { display: grid; gap: var(--td-s4, 16px); margin: 0; --ok: #5B9DFF; --gauge-ok: #5B9DFF; --hub-ok-soft: rgba(92, 157, 255, .14); }
 /* 간격: 결론 줄과 바이낸스 카드 16px, 카드 묶음과 「계좌·리스크 자세히」 24px — 쪽의 기본 간격(.hub-page gap)을 빼고 계산한 값 (1440 32px · 390 22px) */
 .hub-page[data-mode="trading"] .hud-tab { margin-bottom: 0; }
 .hub-page[data-mode="trading"] .hud-tab ~ .tg { margin-top: -27px; margin-bottom: -8px; }
@@ -9,7 +9,7 @@
 .tg-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-areas: "wallet entry" "paper paper"; gap: var(--td-s4, 16px); }
 .tg-wallet { grid-area: wallet; } .tg-entry { grid-area: entry; align-self: start; } /* 옆 지갑 카드 높이에 맞춰 늘리지 않음 — 카드 안 빈 띠 없음 */ .tg-paper { grid-area: paper; }
 @media (max-width: 1099px) { .tg-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "wallet" "entry" "paper"; } }
-.tg-hint { margin: 8px 0 0; font-size: 12px; color: #adb7c3; overflow-wrap: anywhere; }
+.tg-hint { margin: 8px 0 0; font-size: 12px; color: #C9D6F2; overflow-wrap: anywhere; }
 .tg-paper .tg-chips { flex-wrap: wrap; }
 .tg-feed { margin-top: 4px; border-top: 1px solid var(--td-line); padding-top: 12px; }
 .tg-feed h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 14px; font-weight: 700; color: var(--fg-strong); }
@@ -28,7 +28,7 @@
 .tg-gap { fill: none; stroke: rgba(92, 157, 255, .4); stroke-width: 1.5; stroke-dasharray: 2 3; }
 .tg-area { stroke: none; }
 .tg-pt { fill: none; stroke: var(--accent); stroke-width: 5; stroke-linecap: round; vector-effect: non-scaling-stroke; }
-.tg-cap { font-size: 12px; color: #adb7c3; }
+.tg-cap { font-size: 12px; color: #C9D6F2; }
 
 /* 칩 4개 한 줄 (1440) */
 .tg-chips { display: flex; flex-wrap: nowrap; gap: 8px; min-width: 0; }
@@ -53,8 +53,8 @@
 .tg-fill.bad { stroke: var(--gauge-bad); }
 @media (prefers-reduced-motion: reduce) { .tg-fill { transition: none; } }
 .tg-gk { font-size: 13px; font-weight: 600; color: var(--fg-strong); }
-.tg-lim { font-size: 12px; color: #adb7c3; overflow-wrap: anywhere; }
-.tg-used { margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--fg-strong); background: #1c2633; border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
+.tg-lim { font-size: 12px; color: #C9D6F2; overflow-wrap: anywhere; }
+.tg-used { margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--fg-strong); background: #1E2B4A; border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
 .tg-wallet .tg-hero + .tg-risk { border-top: 1px solid var(--td-line); padding-top: 16px; margin-top: 4px; }
 .tg-empty { margin: 0; font-size: 14px; color: var(--muted); }
 
@@ -78,7 +78,7 @@
 .tg-group > details > summary { display: grid; grid-template-columns: 96px minmax(0, 1fr) 120px; align-items: center; gap: 0 12px; padding: 10px 0 10px 12px; cursor: pointer; list-style: none; }
 .tg-group > details > summary::-webkit-details-marker { display: none; }
 .tg-gwhat { font-weight: 600; color: var(--fg-strong); }
-.tg-gwhat::after { content: ' ▾'; color: #adb7c3; font-weight: 400; }
+.tg-gwhat::after { content: ' ▾'; color: #C9D6F2; font-weight: 400; }
 .tg-group > details[open] .tg-gwhat::after { content: ' ▴'; }
 .tg-sub { list-style: none; margin: 0 0 6px; padding: 0; display: grid; }
 .tg-sub > li { display: grid; grid-template-columns: 96px 140px 64px minmax(0, 1fr) 120px; align-items: center; gap: 0 12px; padding: 8px 0 8px 12px; font-size: 14px; border-top: 1px solid var(--td-line); }
@@ -101,4 +101,4 @@
 .tg-stall { margin: 0 0 6px; padding: 8px 12px; border-radius: 8px; background: rgba(224, 82, 82, .14); color: var(--danger); font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
 .tg-retired { margin: 0; }
 .tg-retired .tg-hint { margin: 0; }
-.tg-rpos { margin: 4px 0 0; padding-left: 18px; font-size: 13px; color: #adb7c3; overflow-wrap: anywhere; }
+.tg-rpos { margin: 4px 0 0; padding-left: 18px; font-size: 13px; color: #C9D6F2; overflow-wrap: anywhere; }

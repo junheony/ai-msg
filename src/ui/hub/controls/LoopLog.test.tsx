@@ -109,7 +109,7 @@ describe('영상 루프 기록 (LoopLog)', () => {
     expect(css).toMatch(/--ll-pad: 24px;/);
     expect(css).not.toMatch(/--ll-pad: 20px/);
     expect(css).toMatch(/--ll-raw: var\(--log-raw\)/);
-    expect(fs.readFileSync('src/ui/hub/ink.css', 'utf8')).toMatch(/--log-raw: #8b95a3;/);
+    expect(fs.readFileSync('src/ui/hub/ink.css', 'utf8')).toMatch(/--log-raw: #9DB2DE;/);
     for (const m of css.matchAll(new RegExp(`${'font'}-size: (\\d+)px`, 'g'))) // 글자로 안 적음: fontScale 검사가 TSX 안 인라인 글자 크기로 오인
       expect(Number(m[1])).toBeGreaterThanOrEqual(12);
   });

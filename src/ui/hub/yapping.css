@@ -267,7 +267,7 @@ p.yp-quiet { margin: 0; line-height: 1.55; word-break: keep-all; }
 
 .yp-home .yp-heading h2 a { display: inline-flex; align-items: center; }
 /* the schedule jump is a nacre link like the rest of the hub, not the browser's default blue */
-.yp-home .yp-status a { color: var(--link, #a8d2ee); text-underline-offset: 4px; }
+.yp-home .yp-status a { color: var(--link, #5B9DFF); text-underline-offset: 4px; }
 /* Telegram 운영 · 품질: today's sends per channel × lane, unknowns as 미수집, fix status per quality issue. Read-only. */
 .yp-feeds-one { grid-template-columns: minmax(0, 1fr); }
 .tg .yp-card-body { gap: 22px; }

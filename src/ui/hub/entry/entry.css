@@ -259,7 +259,7 @@
 .pb-sc { display: flex; flex-direction: column; gap: var(--td-s2); min-width: 0; padding: var(--td-s2) var(--td-s3); border-radius: var(--td-r-in); background: var(--td-surface); }
 .pb-sc-verdict { margin: 0; font-size: var(--td-fs-key); font-weight: 700; line-height: 1.35; color: var(--fg-strong); overflow-wrap: anywhere; text-wrap: balance; }
 .pb-sc-grid { display: flex; flex-direction: column; gap: 2px; font-size: var(--td-fs-body); font-variant-numeric: tabular-nums; min-width: 0; }
-.pb-sc-row { display: grid; grid-template-columns: minmax(0, 2.4fr) repeat(4, minmax(0, 1fr)); gap: 2px var(--td-s3); align-items: baseline; padding: 3px 0; border-top: 1px solid var(--td-line, rgba(255,255,255,.08)); min-width: 0; }
+.pb-sc-row { display: grid; grid-template-columns: minmax(0, 2.4fr) repeat(4, minmax(0, 1fr)); gap: 2px var(--td-s3); align-items: baseline; padding: 3px 0; border-top: 1px solid var(--td-line, #1E2B4A); min-width: 0; }
 .pb-sc-row > span { min-width: 0; overflow-wrap: anywhere; }
 .pb-sc-row b { font-family: var(--hub-font); font-size: var(--td-fs-key); font-weight: 700; color: var(--fg-strong); }
 .pb-sc-row b.neg { color: var(--hub-bad); }
@@ -280,7 +280,7 @@
 .pb-cmp-notes { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: var(--td-s1); font-size: var(--td-fs-body); line-height: var(--td-lh-body); color: var(--td-label); overflow-wrap: anywhere; }
 /* 목표가 도달 시간 측정 줄 (2026-11-16): three ways side by side, then the N-hour rates */
 .pb-hit-pick { display: flex; flex-wrap: wrap; gap: var(--td-s1); }
-.pb-hit-pick button { font: inherit; font-size: var(--td-fs-label); padding: 2px var(--td-s2); border-radius: var(--td-r-in); border: 1px solid var(--td-line, rgba(255,255,255,.16)); background: transparent; color: var(--td-label); cursor: pointer; overflow-wrap: anywhere; text-align: left; }
+.pb-hit-pick button { font: inherit; font-size: var(--td-fs-label); padding: 2px var(--td-s2); border-radius: var(--td-r-in); border: 1px solid var(--td-line, #2A3C66); background: transparent; color: var(--td-label); cursor: pointer; overflow-wrap: anywhere; text-align: left; }
 .pb-hit-pick button[aria-pressed="true"] { border-color: var(--fg-strong); color: var(--fg-strong); font-weight: 600; }
 @media (max-width: 720px) { .pb-hit-pick button { min-height: 44px; } }
 .pb-sc-row.pb-hit-row { grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1.8fr)); }

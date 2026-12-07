@@ -181,7 +181,7 @@
    Designer R2 review 7.4/10. A fence with no language is prose (a draft to paste, a quote): it reads in the chat's
    font, wraps, and carries one blue rule and one copy button. Only real code is mono and scrolls, under an edge fade. */
 
-/* P0 · prose fence: sans 15/1.65, pre-wrap, #121821 ground (--bg-raised), a 3px accent rule, one copy button */
+/* P0 · prose fence: sans 15/1.65, pre-wrap, #111A2E ground (--bg-raised), a 3px accent rule, one copy button */
 :root:root .app .chat .code-block.prose-block {
   position: relative; margin: 8px 0 16px; border-radius: 0 8px 8px 0; background: var(--bg-raised); box-shadow: inset 3px 0 0 var(--accent);
 }

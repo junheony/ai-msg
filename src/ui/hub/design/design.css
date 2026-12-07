@@ -1,6 +1,6 @@
 /* 디자인 갤러리: compact reference cards. Flat tones only, one accent (the hub's), no shadows or gradients. */
 
-.dg { --dg-brick: #a5523b; --dg-teal: #2f7c79; --dg-olive: #75743a; --dg-steel: #476f9b; --dg-ochre: #9a7424; --dg-slate: #5b6573; --dg-clay: #8f6650; --dg-plain: #6b6560; display: flex; flex-direction: column; gap: 16px; margin-top: 8px; min-width: 0; }
+.dg { --dg-brick: #a5523b; --dg-teal: #2f7c79; --dg-olive: #75743a; --dg-steel: #476f9b; --dg-ochre: #9a7424; --dg-slate: #4A5F8F; --dg-clay: #8f6650; --dg-plain: #5A6E9C; display: flex; flex-direction: column; gap: 16px; margin-top: 8px; min-width: 0; }
 .dg a:focus-visible, .dg button:focus-visible, .dg input:focus-visible { outline: none; box-shadow: var(--focus); }
 .dg-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 

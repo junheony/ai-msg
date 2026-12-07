@@ -115,7 +115,7 @@ export function Spark({ points }: { points: readonly SparkPoint[] }) {
   return (
     <span className="tg-spark" data-testid="tg-spark" data-gaps={gaps.length}>
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`총 자산 ${cap}${gaps.length ? ` · 기록 없는 구간 ${gaps.length}곳은 점선` : ''}`}>
-        <defs><linearGradient id={gid} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#5c9dff" stopOpacity="0.12" /><stop offset="1" stopColor="#5c9dff" stopOpacity="0" /></linearGradient></defs>
+        <defs><linearGradient id={gid} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#5B9DFF" stopOpacity="0.12" /><stop offset="1" stopColor="#5B9DFF" stopOpacity="0" /></linearGradient></defs>
         {segs.map((s, i) => s.kind === 'solid'
           ? s.pts.length > 1 && <path key={`a${i}`} className="tg-area" d={area(s.pts)} fill={`url(#${gid})`} />
           : null)}

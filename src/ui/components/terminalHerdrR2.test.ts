@@ -19,20 +19,20 @@ describe('R2 P1-1 · the strip\'s shortcut', () => {
 
 describe('R2 P1-2 · 승인 대기 amber, 끝남 blue', () => {
   it('one amber token, used by the row dot, the strip\'s 승인 대기 dot and the permission card\'s band', () => {
-    expect(r4).toContain('--r4-wait: #f5b544;');
+    expect(r4).toContain('--r4-wait: #FFC247;');
     expect(r4).toContain(':root:root .app .sidebar .row-status.waiting::before { background: var(--r4-wait); }');
     expect(r4).toContain(':root:root .app .sidebar .attn-strip-part.waiting::before { background: var(--r4-wait); }');
     expect(r4).toContain('inset 3px 0 0 var(--r4-wait)');
     // 끝남 (안 읽음) keeps the accent blue
     expect(r4).toMatch(/\.attn-strip-part::before \{[^}]*background: var\(--r4-accent\);/);
-    expect(r4).toContain('--r4-accent: #5c9dff;');
+    expect(r4).toContain('--r4-accent: #5B9DFF;');
   });
 });
 
 describe('R2 P1-4 · the ask as one mono line', () => {
-  it('14px #e6edf3 on #0c1117, r8', () => {
-    expect(r4).toContain(':root:root .app .permission-card .permission-cmd { background: #0c1117; color: var(--r4-text); font-size: calc(14px * var(--r4-s)); border-radius: 8px; }');
-    expect(r4).toContain('--r4-text: #e6edf3;');
+  it('14px #C9D6F2 on #0A0F1C, r8', () => {
+    expect(r4).toContain(':root:root .app .permission-card .permission-cmd { background: #0A0F1C; color: var(--r4-text); font-size: calc(14px * var(--r4-s)); border-radius: 8px; }');
+    expect(r4).toContain('--r4-text: #C9D6F2;');
     expect(base).toMatch(/\.permission-cmd \{[^}]*white-space: pre-wrap; overflow-wrap: anywhere;/);
   });
   it('picks the line', () => {
@@ -46,7 +46,7 @@ describe('R2 P1-4 · the ask as one mono line', () => {
 describe('R2 P1-3 / P2', () => {
   it('the session note is 13px meta; the head is cut at 760; the skeleton waits 300ms', () => {
     expect(r4).toContain(':root:root .app .permission-card .permission-session-note { font-size: calc(13px * var(--r4-s)); color: var(--r4-meta); }');
-    expect(r4).toContain('--r4-meta: #8b95a3;');
+    expect(r4).toContain('--r4-meta: #9DB2DE;');
     expect(r4).toContain(':root:root .app .pane-head .head-chip-wrap { max-width: min(100%, 760px); }');
     expect(base).toContain('.chat-loading { animation: chat-loading-in .15s ease-out .3s both; }');
     expect(base).not.toContain('permission-session-rule');

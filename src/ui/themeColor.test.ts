@@ -18,8 +18,8 @@ describe('status-bar colour (PWA top inset)', () => {
   afterEach(() => { document.head.innerHTML = ''; document.documentElement.removeAttribute('data-theme'); });
 
   it('index.html ships one theme-color per scheme, each the top bar colour (--frame) of that theme', () => {
-    expect(html).toMatch(/<meta name="theme-color" content="#080b10" media="\(prefers-color-scheme: dark\)"/);
-    expect(html).toMatch(/<meta name="theme-color" content="#080b10" media="\(prefers-color-scheme: light\)"/);
+    expect(html).toMatch(/<meta name="theme-color" content="#0d1424" media="\(prefers-color-scheme: dark\)"/);
+    expect(html).toMatch(/<meta name="theme-color" content="#0d1424" media="\(prefers-color-scheme: light\)"/);
     expect(frameToken(/:root:root, :root:root body[^{]*\{([^}]*)\}/)).toBe(THEME_COLOR.dark);
     expect(THEME_COLOR.light).toBe(THEME_COLOR.dark);
   });

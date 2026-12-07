@@ -6,16 +6,16 @@
 
 :root {
   --r4-s: calc(var(--font-scale, 1.1) / 1.1);
-  --r4-text: #e6edf3; /* = --hl-fg */
-  --r4-strong: var(--fg-strong, #f4f7fa);
-  --r4-meta: #8b95a3;
-  --r4-raised: var(--panel, #121821);
-  --r4-line: #1c2633;
-  --r4-accent: #5c9dff;
+  --r4-text: #C9D6F2; /* = --hl-fg */
+  --r4-strong: var(--fg-strong, #F4F7FF);
+  --r4-meta: #9DB2DE;
+  --r4-raised: var(--panel, #111A2E);
+  --r4-line: #1E2B4A;
+  --r4-accent: #5B9DFF;
   --r4-accent-hover: color-mix(in srgb, var(--r4-accent) 82%, white);
   --r4-off: color-mix(in srgb, var(--r4-meta) 62%, var(--r4-line));
-  --r4-amber: var(--warn, #e8a93a);
-  --r4-wait: #f5b544; /* 승인 대기: the sidebar row's dot, the strip's dot and the permission card's left band (R2 P1-2) */
+  --r4-amber: var(--warn, #FFB020);
+  --r4-wait: #FFC247; /* 승인 대기: the sidebar row's dot, the strip's dot and the permission card's left band (R2 P1-2) */
 }
 
 /* ── P0-1 · the answer: plain text 16/1.65, paragraphs 12 apart; no box, no rule, no ground ── */
@@ -27,7 +27,7 @@
   margin: 12px 0 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--r4-text);
 }
 
-/* the one card: a draft to send as it is — #111821, 1px #1c2633, r12, 16/20; a 12/600 label and 복사 on its top line */
+/* the one card: a draft to send as it is — #111821, 1px #1E2B4A, r12, 16/20; a 12/600 label and 복사 on its top line */
 :root:root .app .chat .code-block.prose-block {
   margin: 12px 0 4px; padding: 12px 20px 16px; border: 1px solid var(--r4-line); border-radius: 12px; background: var(--r4-raised); box-shadow: none;
 }
@@ -43,7 +43,7 @@
 :root:root .app .chat .code-block.prose-block > .prose-text { padding: 0; font-size: calc(16px * var(--r4-s)); line-height: 1.65; color: var(--r4-text); }
 :root:root .app .chat .prose-block > .prose-text > p + p { margin-top: 12px; }
 
-/* ── P0-2 · the owner's words: one right-hand bubble #1c2633, r18, 10/16, ≤70%, 16px #f5f7fa ── */
+/* ── P0-2 · the owner's words: one right-hand bubble #1E2B4A, r18, 10/16, ≤70%, 16px #f5f7fa ── */
 :root:root .app .chat .msg.user { align-self: flex-end; align-items: flex-end; max-width: 70%; margin-left: auto; }
 :root:root .app .chat .msg.user pre {
   max-width: 100%; padding: 10px 16px; border: 0; border-radius: 18px; background: var(--r4-line); box-shadow: none;
@@ -148,7 +148,7 @@
 /* mic: a ghost like + */
 :root:root .app :is(.chat, .newchat) .composer .dictate { width: 36px; height: 36px; border-radius: 50%; background: transparent; color: var(--r4-meta); }
 
-/* ── P1-6 · send: off #1c2633 / #5c6b7a, on #5c9dff / white, 36 round (44 touch), hover #7ab0ff, press .96 in 120ms ── */
+/* ── P1-6 · send: off #1E2B4A / #5c6b7a, on #5B9DFF / white, 36 round (44 touch), hover #7ab0ff, press .96 in 120ms ── */
 :root:root .app :is(.chat, .newchat) .composer .send {
   width: 36px; height: 36px; min-width: 36px; margin: 0; border: 0; border-radius: 50%; background: var(--r4-accent); color: white;
   font-size: calc(17px * var(--r4-s)); filter: none; transition: background .12s ease-out, transform .12s ease-out;
@@ -164,7 +164,7 @@
   :root:root .app :is(.chat, .newchat) .composer :is(.send, .attach, .dictate) { width: 44px; height: 44px; min-width: 44px; }
 }
 
-/* ── P1-5 · the cache note: off by default; with a draft, one 12px #8b95a3 line over the box and a 6px amber dot ── */
+/* ── P1-5 · the cache note: off by default; with a draft, one 12px #9DB2DE line over the box and a 6px amber dot ── */
 :root:root .app .chat .composer-wrap > .composer-status { display: flex; align-items: center; margin: 0 auto 8px; padding: 0 16px; border: 0; background: none; }
 :root:root .app .chat .composer-status .ctx-hint { display: inline-flex; align-items: center; gap: 8px; font-size: calc(12px * var(--r4-s)); color: var(--r4-meta); }
 :root:root .app .chat .composer-status .ctx-hint::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--r4-amber); }
@@ -178,7 +178,7 @@
 .usage-low-chip:hover { background: color-mix(in srgb, var(--r4-amber) 18%, transparent); }
 .usage-low-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--r4-amber); }
 
-/* ── P0-3 · the session list: 288px; title 14/600 one line, preview 13px #8b95a3 one line ── */
+/* ── P0-3 · the session list: 288px; title 14/600 one line, preview 13px #9DB2DE one line ── */
 @media (min-width: 1101px) {
   :root:root .app[data-terminal] .sidebar-wrap:not(.drawer):not(.hidden) .sidebar { width: 288px; }
 }
@@ -186,7 +186,7 @@
 :root:root .app .sidebar .session-meta { font-size: calc(13px * var(--r4-s)); color: var(--r4-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 :root:root .app .sidebar li.session-item.active, :root:root .app .sidebar li.session-item[aria-current] { box-shadow: none; }
 
-/* P2-10 · avatars 20px round, quieter colour; every "look here" mark is one 6px #5c9dff dot (승인 대기: amber, R2) */
+/* P2-10 · avatars 20px round, quieter colour; every "look here" mark is one 6px #5B9DFF dot (승인 대기: amber, R2) */
 :root:root .app .sidebar .row-avatar { --av-size: 20px; width: 20px; height: 20px; font-size: calc(12px * var(--r4-s)); font-weight: 600; background: color-mix(in srgb, var(--av, var(--avatar-8)) 38%, var(--bubble)); color: var(--r4-text); }
 :root:root .app .sidebar .row-avatar.product { background: var(--r4-line); }
 :root:root .app .sidebar .row-avatar.product > svg, :root:root .app .sidebar .row-avatar .row-avatar-icon { width: 12px; height: 12px; }
@@ -288,7 +288,7 @@
 :root:root .app .sidebar .row-avatar { --av-size: 24px; width: 24px; height: 24px; border-radius: 50%; }
 :root:root .app .sidebar .row-avatar .avatar-mono { font-size: calc(12px * var(--r4-s)); font-weight: 600; letter-spacing: -.03em; }
 :root:root .app .sidebar .row-avatar .avatar-mono[data-len="2"] { font-size: calc(12px * var(--r4-s)); letter-spacing: -.08em; }
-/* the foot's letter reads: #e6edf3 on #1c2633 */
+/* the foot's letter reads: #C9D6F2 on #1E2B4A */
 :root:root .sidebar-avatar-row .sidebar-avatar { color: var(--r4-text); }
 /* the open row is already lit; its pane number is noise beside the one dot */
 :root:root .app .sidebar li.session-item:is(.active, [aria-current]) .row-status.open-mark { display: none; }
@@ -414,11 +414,11 @@
 :root:root .app .sidebar .attn-strip-go { flex: none; color: var(--r4-accent); font-weight: 500; }
 @media (pointer: coarse), (max-width: 640px) { :root:root .app .sidebar .attn-strip-btn { min-height: 44px; } }
 
-/* ── R2 (~/jobs/msg-terminal-herdr-orca-r2-20261124) · the permission card: the ask as one mono line (14px #e6edf3 on
-   #0c1117, r8), the raw input under 자세히, the scope as "ai-msg 폴더", the 승인 대기 amber on its band ── */
+/* ── R2 (~/jobs/msg-terminal-herdr-orca-r2-20261124) · the permission card: the ask as one mono line (14px #C9D6F2 on
+   #0A0F1C, r8), the raw input under 자세히, the scope as "ai-msg 폴더", the 승인 대기 amber on its band ── */
 :root:root .app .permission-card { box-shadow: var(--elev-2), inset 3px 0 0 var(--r4-wait); }
 :root:root .app .permission-card .permission-head .dot { background: var(--r4-wait); }
-:root:root .app .permission-card .permission-cmd { background: #0c1117; color: var(--r4-text); font-size: calc(14px * var(--r4-s)); border-radius: 8px; }
+:root:root .app .permission-card .permission-cmd { background: #0A0F1C; color: var(--r4-text); font-size: calc(14px * var(--r4-s)); border-radius: 8px; }
 :root:root .app .permission-card .permission-raw { color: var(--r4-meta); font-size: calc(13px * var(--r4-s)); }
 :root:root .app .permission-card .permission-raw > summary { width: max-content; padding: 2px 0; }
 :root:root .app .permission-card .permission-raw > summary:hover { color: var(--r4-text); }

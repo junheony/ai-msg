@@ -5,12 +5,12 @@
    on the loop and the log. Nothing moves on its own. Loaded after lacquer.css. */
 
 .om {
-  --tray: #0f0a09; --plaque: #1b1412; --plaque-hi: #241b18; --groove: rgba(243, 236, 228, .08);
-  --ink: #f3ece4; --ink-2: #e0d6cc; --muted-ink: #bcaea3; --faint-ink: #a39286;
-  --nacre: #a8d2ee; --pearl: #cfe5f5; --amber: #f0b04a; --cinnabar: #ff7a5c;
+  --tray: #0f0a09; --plaque: #1b1412; --plaque-hi: #111A2E; --groove: rgba(91, 157, 255, .08);
+  --ink: #F4F7FF; --ink-2: #e0d6cc; --muted-ink: #9DB2DE; --faint-ink: #9DB2DE;
+  --nacre: #5B9DFF; --pearl: #cfe5f5; --amber: #FFB020; --cinnabar: #ff7a5c;
   container: opsmap / inline-size;
   display: grid; gap: 30px; padding: 28px 30px 26px; border-radius: 22px; background: var(--tray); color: var(--ink);
-  box-shadow: inset 0 2px 14px rgb(0 0 0 / .75), inset 0 0 0 1px rgb(0 0 0 / .55), 0 1px 0 rgba(243, 236, 228, .05);
+  box-shadow: inset 0 2px 14px rgb(0 0 0 / .75), inset 0 0 0 1px rgb(0 0 0 / .55), 0 1px 0 rgba(91, 157, 255, .05);
 }
 .ov-lead + .om { margin-top: 30px; }
 .om :focus-visible { outline: 2px solid var(--nacre); outline-offset: 2px; }
@@ -97,10 +97,10 @@
 .om-none { margin: 0; font-size: var(--fs-sm); color: var(--muted-ink); word-break: keep-all; }
 
 .om-cards { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.om-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "t v" "w w" "track track"; gap: 4px 12px; padding: 14px 16px 14px; border-radius: 12px; background: var(--plaque); box-shadow: inset 0 1px 0 rgba(243, 236, 228, .05); }
-.om-card.at-work { box-shadow: inset 0 1px 0 rgba(243, 236, 228, .05), inset 0 0 0 1px rgba(207, 229, 245, .22); }
+.om-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "t v" "w w" "track track"; gap: 4px 12px; padding: 14px 16px 14px; border-radius: 12px; background: var(--plaque); box-shadow: inset 0 1px 0 rgba(91, 157, 255, .05); }
+.om-card.at-work { box-shadow: inset 0 1px 0 rgba(91, 157, 255, .05), inset 0 0 0 1px rgba(207, 229, 245, .22); }
 /* a card that only says it is moving: no worker outline, the reason in the warning colour, its step not lit */
-.om-card.stalled { box-shadow: inset 0 1px 0 rgba(243, 236, 228, .05); }
+.om-card.stalled { box-shadow: inset 0 1px 0 rgba(91, 157, 255, .05); }
 .om-card.stalled .om-card-w { color: var(--amber); }
 .om-card.stalled .om-track li.here i { background: var(--amber); box-shadow: none; }
 .om-card-t { grid-area: t; min-width: 0; font-size: var(--fs-base); font-weight: 620; line-height: 1.35; color: var(--ink); word-break: keep-all; overflow-wrap: anywhere; }
@@ -112,7 +112,7 @@
 .om-track li { position: relative; display: flex; align-items: center; gap: 7px; font-size: var(--fs-xs); color: var(--faint-ink); }
 .om-track li::after { content: ""; flex: 1; height: 2px; margin-right: 6px; background: #3a2e2a; }
 .om-track li:last-child::after { display: none; }
-.om-track i { flex: none; width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 2px #5a4a43; }
+.om-track i { flex: none; width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 2px #2A3C66; }
 .om-track li.past { color: var(--muted-ink); }
 .om-track li.past i { background: var(--muted-ink); box-shadow: none; }
 .om-track li.past::after { background: var(--nacre-sheen); }
@@ -125,7 +125,7 @@
 /* the owner's taps on a card or the PM station: start, take out, clean up, raise today's cap — and the answer under them */
 .om-acts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .om-act { height: 32px; padding: 0 14px; border: 0; border-radius: 999px; font: inherit; font-size: var(--fs-xs); font-weight: 650; white-space: nowrap; cursor: pointer;
-  color: var(--ink); background: transparent; box-shadow: inset 0 0 0 1px rgba(243, 236, 228, .3); }
+  color: var(--ink); background: transparent; box-shadow: inset 0 0 0 1px rgba(91, 157, 255, .3); }
 .om-act:hover:not(:disabled) { background: var(--plaque-hi); }
 .om-act.go { color: var(--tray); background: var(--pearl); box-shadow: none; }
 .om-act.go:hover:not(:disabled) { background: #e2effa; }

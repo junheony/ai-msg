@@ -276,7 +276,7 @@ a.sf-tab[aria-current="page"] { color: var(--fg-strong); border-bottom-color: va
 
 /* 탭 개편 2차: 요약 첫 화면의 읽기 실패는 한 줄 (TradingFetchErrors) — 14px 본문, 저절로 다시 읽는다는 말은 흐린 글자 */
 /* 2026-11-15 P0 2차: 결론 줄(.tr-say) 바로 아래에 13px 한 줄로 */
-.tr-fetch-err { margin: 0 0 12px; padding: 6px 12px; border-radius: 6px; background: #121821; color: #e8edf3; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.tr-fetch-err { margin: 0 0 12px; padding: 6px 12px; border-radius: 6px; background: #111A2E; color: #C9D6F2; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 
 /* 목업 2차 머리: 서버 생성 시각 + 새로고침 아이콘 (1440 32px · 390 44px, 첫 줄 오른쪽 끝) */
 .ph .tr-stamp { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -293,7 +293,7 @@ a.sf-tab[aria-current="page"] { color: var(--fg-strong); border-bottom-color: va
 .tr-more > summary { cursor: pointer; padding: 8px 0; font-size: 14px; font-weight: 600; color: var(--muted); }
 .tr-more[open] > summary { margin-bottom: 8px; }
 @media (max-width: 720px) { .tr-more > summary { min-height: 44px; padding: 12px 0; } }
-.tr-fetch-err .tr-fetch-n, .tr-fetch-err .tr-fetch-retry { color: #a6b0bd; }
+.tr-fetch-err .tr-fetch-n, .tr-fetch-err .tr-fetch-retry { color: #9DB2DE; }
 .tr-fetch-err .tr-fetch-retry { display: inline-flex; vertical-align: -2px; margin-left: 6px; cursor: help; }
 
 /* 연구소 ▾ 한 칸 (TradingLabMenu): 목록은 화면 기준으로 띄워 스크롤 줄에 잘리지 않는다. 열려 있는 동안만 오른쪽 끝 페이드를 끈다 */

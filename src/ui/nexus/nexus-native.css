@@ -17,7 +17,7 @@
 
 /* ══ MSG → 대시보드 토큰 다리 (2026-11-09, 오너: "톤이 다르잖아") ═══════════════════════════════════════════════
    대시보드 themes.css 는 `html[data-theme=dark]` 의 네이비 팔레트(--bg #0A0D12 · --panel #10141B · --tx #E7EBF1 …)를
-   `.nxr[data-theme=dark]` 로 가둬 가져온다. MSG 껍데기는 따뜻한 갈색(--bg #1d1614 · --panel #28201d · --fg-strong #f3ece4)이라
+   `.nxr[data-theme=dark]` 로 가둬 가져온다. MSG 껍데기는 따뜻한 갈색(--bg #0A0F1C · --panel #16213A · --fg-strong #F4F7FF)이라
    NEXUS 몸통만 다른 앱처럼 보였다. 이름이 같은 변수(--bg/--panel/--line/--muted/--mono…)가 .nxr 안에서 덮이므로 MSG 값을 먼저
    .hub-page 에서 `--msg-*` 로 잡아 두고(여기선 MSG 값이 계산돼 들어온다), 대시보드 선택자와 ★같은 특이도★로 뒤에서 다시 배정한다.
    !important 없음 · 의미색(--up/--accum 초록, --down/--loss/--kill 빨강, --warn/--armed 앰버, --series-*) 유지 · 밝은 벌은

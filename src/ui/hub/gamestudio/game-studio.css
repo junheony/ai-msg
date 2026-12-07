@@ -1,10 +1,10 @@
 /* Game studio: the lacquer sheet keeps one raised approval area, then compact work rows. */
 .gs {
-  --gs-acc: var(--link, #a8d2ee);
+  --gs-acc: var(--link, #5B9DFF);
   --gs-bad: var(--danger, #ff7a5c);
-  --gs-warn: var(--warn, #f0b04a);
-  --gs-face-ink: #140e0c;
-  --gs-line: var(--glass-line, #58483e);
+  --gs-warn: var(--warn, #FFB020);
+  --gs-face-ink: #0D1424;
+  --gs-line: var(--glass-line, #2A3C66);
   display: flex; flex-direction: column; gap: 40px; min-width: 0;
   font-size: 16px; line-height: 1.55;
 }
@@ -25,7 +25,7 @@
 .gs .gs-link-btn { align-self: flex-start; padding: 8px 4px; border: 0; background: none; color: var(--gs-acc); font-size: 15px; }
 .gs .gs-original { font-size: 14px; color: var(--muted); min-width: 0; }
 .gs .gs-original > p { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 12px; border-left: 2px solid var(--gs-line); }
-.gs .gs-approval { margin: 0; padding: 0 20px; list-style: none; background: var(--panel, #28201d); border-radius: 16px; }
+.gs .gs-approval { margin: 0; padding: 0 20px; list-style: none; background: var(--panel, #16213A); border-radius: 16px; }
 .gs .gs-approval > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; padding: 16px 0; border-bottom: 1px solid var(--gs-line); }
 .gs .gs-approval > li:last-child { border-bottom: 0; }
 .gs .gs-approval h3, .gs .gs-approval p { grid-column: 1; }
@@ -33,11 +33,11 @@
 .gs .gs-approval .gs-original { grid-column: 1 / -1; }
 .gs-filters { display: flex; flex-wrap: wrap; gap: 8px; }
 .gs-filters button { padding: 8px 14px; color: var(--muted); background: transparent; border: 1px solid var(--gs-line); border-radius: 999px; font-size: 15px; transition: background-color 160ms, color 160ms; }
-.gs-filters button[aria-pressed="true"] { background: var(--panel, #28201d); color: var(--gs-acc); border-color: var(--gs-acc); }
+.gs-filters button[aria-pressed="true"] { background: var(--panel, #16213A); color: var(--gs-acc); border-color: var(--gs-acc); }
 .gs-cart-grid { display: flex; flex-direction: column; }
 .gs .gs-cart { min-width: 0; border-bottom: 1px solid var(--gs-line); padding: 18px 0; }
 .gs-cart-row { display: flex; gap: 16px; align-items: flex-start; min-width: 0; }
-.gs-cart-thumb { width: 72px; flex: 0 0 72px; min-height: 48px; display: flex; align-items: center; justify-content: center; color: var(--muted); background: var(--panel, #28201d); border-radius: 8px; }
+.gs-cart-thumb { width: 72px; flex: 0 0 72px; min-height: 48px; display: flex; align-items: center; justify-content: center; color: var(--muted); background: var(--panel, #16213A); border-radius: 8px; }
 .gs-cart-thumb .gs-thumb { width: 72px; height: 48px; aspect-ratio: auto; }
 .gs-cart-thumb .gs-image-fallback { width: 100%; font-size: 14px; padding: 4px; }
 .gs-cart-thumb .gs-image-fallback b { overflow-wrap: anywhere; }
@@ -49,7 +49,7 @@
 .gs .gs-done { margin: 0; font-size: 14px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
 .gs-nextstep .cb { align-self: flex-start; max-width: 100%; }
 .gs .gs-more > summary { color: var(--gs-acc); font-size: 15px; }
-.gs .gs-cart-expanded { display: flex; flex-direction: column; gap: 14px; padding: 16px; background: var(--panel, #28201d); border-radius: 16px; }
+.gs .gs-cart-expanded { display: flex; flex-direction: column; gap: 14px; padding: 16px; background: var(--panel, #16213A); border-radius: 16px; }
 .gs-cart-art { width: min(100%, 560px); }
 .gs-cart-art .gs-thumb { width: 100%; aspect-ratio: 16 / 9; }
 .gs-cart-art > span { display: block; font-size: 14px; color: var(--muted); padding-top: 6px; }
@@ -74,7 +74,7 @@
 .gs-member.st-needs-owner .gs-member-state { color: var(--gs-bad); }
 .gs-member.st-blocked .gs-member-state, .gs-member.st-stopped .gs-member-state { color: var(--gs-warn); }
 .gs-member-detail { padding: 8px 0 12px; font-size: 14px; }
-.gs-ava { position: relative; display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 50%; color: var(--gs-acc); background: var(--panel, #28201d); }
+.gs-ava { position: relative; display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 50%; color: var(--gs-acc); background: var(--panel, #16213A); }
 .gs-ava-ring { position: absolute; inset: -2px; border: 2px solid var(--gs-line); border-radius: 50%; }
 .gs-ava.st-working .gs-ava-ring { border-color: var(--gs-acc); }
 .gs-ava.st-needs-owner .gs-ava-ring { border-color: var(--gs-bad); }
@@ -83,7 +83,7 @@
 .gs-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; }
 .gs-loot-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .gs-loot-grid > li { min-width: 0; }
-.gs .gs-thumb { display: block; width: 100%; aspect-ratio: 16 / 10; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: var(--panel, #28201d); cursor: zoom-in; }
+.gs .gs-thumb { display: block; width: 100%; aspect-ratio: 16 / 10; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: var(--panel, #16213A); cursor: zoom-in; }
 .gs-thumb img, .gs-thumb video { display: block; width: 100%; height: 100%; object-fit: cover; }
 .gs .gs-thumb-cap { font-size: 14px; color: var(--muted); margin-top: 8px; overflow-wrap: anywhere; }
 .gs-image-fallback { padding: 12px; font-size: 15px; color: var(--muted); overflow-wrap: anywhere; }
@@ -95,7 +95,7 @@
 .gs-feed .warn > p { color: var(--gs-warn); }
 .gs-new { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .gs-new p { max-width: 68ch; color: var(--muted); }
-.gs-viewer { max-width: min(1200px, 94vw); max-height: 92vh; padding: 0; border: 0; border-radius: 16px; background: var(--panel, #28201d); color: var(--fg, #e7ded5); }
+.gs-viewer { max-width: min(1200px, 94vw); max-height: 92vh; padding: 0; border: 0; border-radius: 16px; background: var(--panel, #16213A); color: var(--fg, #C9D6F2); }
 .gs-viewer::backdrop { background: rgb(20 14 12 / 85%); }
 .gs-viewer-in { display: flex; flex-direction: column; }
 .gs-viewer img, .gs-viewer video { display: block; max-width: 100%; max-height: calc(92vh - 100px); object-fit: contain; margin: auto; }

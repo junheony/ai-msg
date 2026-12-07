@@ -7,8 +7,8 @@ import { KIND_KO, fmtAmt } from './evidence';
 
 const COLW = 268, NH = 54, GAP = 14, PADY = 16, W = 1040;
 const COLX = [16, 386, 756];
-export const KIND_COL: Record<EvNode['kind'], string> = { team: '#58a6ff', cex: '#f85149', mm: '#a371f7', drive: '#f0883e', fund: '#d29922', other: '#9aa6b4' };
-export const BADGE_COL: Record<Badge, string> = { 확정: '#3fb950', 추정: '#d29922', 미확인: '#8d99a8' };
+export const KIND_COL: Record<EvNode['kind'], string> = { team: '#58a6ff', cex: '#f85149', mm: '#a371f7', drive: '#f0883e', fund: '#d29922', other: '#9DB2DE' };
+export const BADGE_COL: Record<Badge, string> = { 확정: '#3fb950', 추정: '#d29922', 미확인: '#9DB2DE' };
 const colOf = (n: EvNode) => (n.kind === 'mm' ? 2 : n.kind === 'cex' || n.kind === 'drive' ? 1 : 0);
 const dash = (b: Badge) => (b === '확정' ? undefined : b === '추정' ? '7 5' : '2 4');
 

@@ -2,7 +2,7 @@
    역할이 같으면 모양이 같다 — 제목 16/700 · 상태 13/600 · 시각 13 · 핵심 숫자 28/700(390 24) · 보조 칩 13/14 · 접힘 13.
    초록 새로 안 씀: 「좋음」은 이 화면의 선 색(파랑). 그라데이션·그림자·빛 없음. */
 
-.tc { --tc-ok: #5c9dff; background: var(--td-surface); border: 1px solid var(--td-line); border-radius: var(--td-r-out); padding: 20px; min-width: 0; display: flex; flex-direction: column; gap: var(--td-s3); }
+.tc { --tc-ok: #5B9DFF; background: var(--td-surface); border: 1px solid var(--td-line); border-radius: var(--td-r-out); padding: 20px; min-width: 0; display: flex; flex-direction: column; gap: var(--td-s3); }
 .tc > * { margin-top: 0; margin-bottom: 0; }
 
 /* 머리: 제목 · 상태 · 시각 (오른쪽 끝). 좁으면 줄바꿈 — 글자를 자르지 않는다 */
