@@ -715,3 +715,35 @@
   .im-board-c > .im-col-l { display: flex; flex-direction: column; justify-content: space-between; }
   .im-board-c > .im-col-l > .im-chips { display: contents; }
 }
+
+/* r8 P1-2: toast is at the main column top-right (top 72 / right 24). The 실측 chip and the stale chip moved into the
+   conclusion block, on its second line after 그리고 맥미니, 백업 HDD, so neither sits under the toast. */
+@media (min-width: 1280px) {
+  .im-stage .im-say > .im-rest { flex: 0 0 auto; }
+  .im-stage .im-say > .im-when, .im-stage .im-say > .im-chipline { flex: 0 0 auto; align-self: center; }
+}
+
+/* r8 P1-2 grid: row 1 = 인프라 구조도 + conclusion; row 2 = 그리고 …, stale chip, 실측 chip (all left of the toast) */
+@media (min-width: 1280px) {
+  .im-stage .im-say { display: grid; grid-template-columns: auto auto auto minmax(0, 1fr); align-items: center; column-gap: 16px; row-gap: 6px; }
+  .im-stage .im-say > .im-h { grid-row: 1; grid-column: 1; }
+  .im-stage .im-say > .im-lead { grid-row: 1; grid-column: 2 / -1; flex: none; }
+  .im-stage .im-say > .im-rest { grid-row: 2; grid-column: 1; }
+  .im-stage .im-say > .im-chipline { grid-row: 2; grid-column: 2; }
+  .im-stage .im-say > .im-when { grid-row: 2; grid-column: 3; }
+}
+
+/* r8 P1-2 grid b: 「그리고 맥미니, 백업 HDD」 goes on row 1 after the conclusion (left of the toast) so column 1 is only the title */
+@media (min-width: 1280px) {
+  .im-stage .im-say > .im-lead { grid-column: 2 / 4; }
+  .im-stage .im-say > .im-rest { grid-row: 1; grid-column: 4; justify-self: start; }
+  .im-stage .im-say > .im-chipline { grid-column: 2; }
+  .im-stage .im-say > .im-when { grid-column: 3; }
+}
+
+/* r8: two-line head — recover 6px so the reduced map stays within the 560px stage */
+@media (min-width: 1280px) {
+  .im-stage .im-head { row-gap: 4px; }
+  .im-stage .im-say { row-gap: 4px; }
+  .im-stage { gap: 4px; }
+}

@@ -411,21 +411,23 @@ function Head({ model, now, onPick, onRetry, attemptAt }: { model: InfraMapModel
             <span key={r.id}>{i ? ', ' : ''}<button type="button" data-tone={r.tone} onClick={() => onPick(r.id)}>{r.name}</button></span>
           ))}</p>
         )}
-      </div>
-      {model.read === 'error' ? (
-        <p className="im-chipline" data-tone="warn" data-testid="im-unread" role="status">
-          <span>실측 못 읽음 · <time className="num" dateTime={new Date(attemptAt ?? now).toISOString()}>{HM.format(attemptAt ?? now)}</time> 시도</span>
-          {onRetry && <button type="button" className="im-retry" onClick={onRetry}>다시 읽기</button>}
+        {/* r8 P1-2: the 업적 toast owns the top-right (top 72 / right 24) — the 실측 chip sits on the second line, left of it */}
+        {model.stale && <p className="im-chipline" data-tone="warn" role="status"><span>마지막 실측이 {relTime(model.liveAt, now)} 값이에요 · 수집기가 멈췄을 수 있어요</span></p>}
+        {model.read === 'error' ? (
+          <p className="im-chipline" data-tone="warn" data-testid="im-unread" role="status">
+            <span>실측 못 읽음 · <time className="num" dateTime={new Date(attemptAt ?? now).toISOString()}>{HM.format(attemptAt ?? now)}</time> 시도</span>
+            {onRetry && <button type="button" className="im-retry" onClick={onRetry}>다시 읽기</button>}
+          </p>
+        ) : (
+        <p className="im-when" data-testid="im-when" data-fresh={fresh ? '1' : '0'}>
+          <i className="im-beat" aria-hidden="true" />
+          <span>
+            {model.read === 'loading' && '실측 읽는 중'}
+                      {model.read === 'ok' && (model.liveAt ? <>실측 <time className="num" dateTime={model.liveAt}>{stamp(model.liveAt)}</time> · {relTime(model.liveAt, now)} · 3분마다</> : '수집기 기록 없음')}
+          </span>
         </p>
-      ) : (
-      <p className="im-when" data-testid="im-when" data-fresh={fresh ? '1' : '0'}>
-        <i className="im-beat" aria-hidden="true" />
-        <span>
-          {model.read === 'loading' && '실측 읽는 중'}
-                    {model.read === 'ok' && (model.liveAt ? <>실측 <time className="num" dateTime={model.liveAt}>{stamp(model.liveAt)}</time> · {relTime(model.liveAt, now)} · 3분마다</> : '수집기 기록 없음')}
-        </span>
-      </p>
-      )}
+        )}
+      </div>
       <div className="im-keys">
         <ul className="im-fkeys" aria-label="선 읽는 법" data-testid="im-fkeys">
           {keys.map((k) => <li key={k.m} data-motion={k.m}><svg viewBox="0 0 28 8" aria-hidden="true" data-motion={k.m}><path className="im-wt" d="M2 4H26" />{k.m === 'live' && <path className="im-wf" d="M2 4H26" />}</svg>{k.say}<b className="num">{k.n}</b></li>)}
@@ -435,7 +437,6 @@ function Head({ model, now, onPick, onRetry, attemptAt }: { model: InfraMapModel
           <li><i data-t="spec" aria-hidden="true" />사양 (문서)</li>
           <li><i data-t="none" aria-hidden="true" />측정 안 됨</li>
         </ul>
-        {model.stale && <p className="im-chipline" data-tone="warn" role="status"><span>마지막 실측이 {relTime(model.liveAt, now)} 값이에요 · 수집기가 멈췄을 수 있어요</span></p>}
       </div>
     </header>
   );
