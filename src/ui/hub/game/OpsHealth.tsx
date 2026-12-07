@@ -15,7 +15,10 @@ export function OpsHealth({ game }: { game: HubGame }) {
   const [open, setOpen] = useState(false);
   if (!ops) return null;
   const ch = game.stageChange;
-  const low = ch && ch.to < ch.from ? PART.map((p) => ({ p, v: ops[p.key] })).filter((x) => x.v !== null).sort((a, b) => a.v! - b.v!)[0] : null;
+  const ranked = PART.map((p) => ({ p, v: ops[p.key] })).filter((x) => x.v !== null);
+  const driver = !ch || !ranked.length ? null : ch.to < ch.from
+    ? ranked.slice().sort((a, b) => a.v! - b.v!)[0]
+    : ranked.slice().sort((a, b) => b.v! - a.v!)[0];
   return (
     <section className="gm-ops" aria-label="운영 건강" data-testid="ops-health">
       <p className="gm-ops-h">
@@ -27,7 +30,7 @@ export function OpsHealth({ game }: { game: HubGame }) {
         {ops.stage !== null && <span className="gm-stage" data-testid="ops-stage">{ops.stage}단계</span>}
       </p>
       {ops.note && <p className="gm-ops-note" data-testid="ops-note">{ops.note}</p>}
-      {ch && ops.stage !== null && <p className={`gm-ops-ch${ch.to < ch.from ? ' down' : ''}`} data-testid="ops-change">{ch.from}단계 → {ch.to}단계{low ? `, ${low.p.label} ${pctText(low.v)}가 원인` : ''}</p>}
+      {ch && ops.stage !== null && <p className={`gm-ops-ch${ch.to < ch.from ? ' down' : ''}`} data-testid="ops-change">{ch.from}단계 → {ch.to}단계{driver ? `, ${driver.p.label} ${pctText(driver.v)}가 원인` : ''}</p>}
       {open && (
         <div id="gm-ops-why" className="gm-why" data-testid="ops-why">
           <ul>
