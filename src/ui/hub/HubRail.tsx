@@ -110,7 +110,7 @@ export function HubRail({ mode, status, onChange, mac, only }: { mode: HubModeKe
       <details className="rail-legend" data-testid="rail-legend">
         <summary aria-label="레일 표시 설명">?</summary>
         <div className="rail-legend-pop" role="note">
-          <p><i className="hub-dot ok" aria-hidden="true" /> 정상 · <i className="hub-dot warn" aria-hidden="true" /> 주의 · <i className="hub-dot down" aria-hidden="true" /> 장애</p>
+          <p><i className="rail-leg-dot ok" aria-hidden="true" /> 정상 · <i className="rail-leg-dot warn" aria-hidden="true" /> 주의 · <i className="rail-leg-dot down" aria-hidden="true" /> 장애</p>
           <p>고리 · 정하실 일</p>
         </div>
       </details>

@@ -50,7 +50,7 @@ describe('경보판 on: 탭마다 지금 하는 일', () => {
   it('sentence, decisions, board — the sentence and the header counts are the rows counted', async () => {
     setFeatures(['hub', 'overviewBoard']);
     const g = await home(ctlApi());
-    const board = within(g).getByTestId('ov-board');
+    const board = screen.getByTestId('ov-board');
     expect(screen.getByTestId('gl-say').parentElement!.nextElementSibling).toBe(screen.getByTestId('gl-decide'));
     expect(screen.getByTestId('gl-decide').compareDocumentPosition(board) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const rows = [...board.querySelectorAll<HTMLElement>('.ta-row')];

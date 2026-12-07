@@ -400,7 +400,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
           <Glance st={st} feed={ctl?.feed ?? null} runs={runs} now={now} held={held} onHold={hold} onUnhold={unhold}
             onReport={(id) => { const r = runs?.find((x) => x.id === id); if (r) setReport(r); }} onNext={onNext} onOpenInbox={() => openFold('ov-fold-inbox')}
             modes={modes} game={game} onOpenMode={(m) => onOpenMode(m as HubModeKey)}
-            {...(act ? { sayOf: (n: number | null) => activityVerdict(act.rows, n), lean: true } : { lean: true })}
+            {...(act ? { sayOf: (n: number | null) => activityVerdict(act.rows, n), lean: true } : {})}
             stamp={<span className="gl-stamp" title={`${KST.format(now)} 기준${ctl ? '' : ' · 읽기 전용'}`}><time className="num">{HM.format(now)}</time><button type="button" className="gl-reload" onClick={onRefresh} disabled={loading} aria-busy={loading} aria-label="지금 새로고침" title="새로고침"><ReloadIcon /></button></span>} />
           <div className="gm-today-row" data-testid="gm-today-row">
             <TodayRings game={game ?? undefined} decided={st?.approvals.decided ?? null} now={now} />

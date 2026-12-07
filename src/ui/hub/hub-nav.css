@@ -57,5 +57,8 @@
   .rail-legend-pop { position: absolute; left: calc(100% + 8px); bottom: 0; z-index: 20; min-width: 168px; padding: 10px 12px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line-strong); color: var(--fg); font-size: 12px; line-height: 1.45; box-shadow: var(--raise); }
   .rail-legend-pop p { margin: 0 0 6px; }
   .rail-legend-pop p:last-child { margin: 0; }
-  .rail-legend-pop .hub-dot { position: static; display: inline-block; width: 7px; height: 7px; margin: 0 2px 1px 0; vertical-align: middle; }
+  .rail-leg-dot { display: inline-block; width: 7px; height: 7px; margin: 0 2px 1px 0; border-radius: 50%; vertical-align: middle; }
+  .rail-leg-dot.ok { background: var(--ok); }
+  .rail-leg-dot.warn { background: var(--warn); }
+  .rail-leg-dot.down { background: var(--danger); }
 }
