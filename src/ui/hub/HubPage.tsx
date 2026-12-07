@@ -649,6 +649,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
             : <button type="button" className="pill btn" onClick={onRefresh} disabled={loading} aria-label="지금 새로고침"><ReloadIcon /> <span className="pill-label">{loading ? '불러오는 중…' : '새로고침'}</span></button>}
         </span>
       </header>
+      {mode && <TabGameHead mode={mode} view={view} />}
       {trading && (
         <nav ref={trTabs} className="sf-tabs tr-tabs" aria-label="트레이딩 보기" data-testid="hub-trading-tabs">
           <a className="sf-tab" href={SUMMARY_HASH} aria-current={summary ? 'page' : undefined} data-view="summary" title="내 바이낸스 · 게이트 · 페이퍼 북 · 좋은자리 · 원장">요약</a>
@@ -670,7 +671,6 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
       {reportId !== null && <QuantReportView id={reportId} />}
       {/* 리포트 카드는 「지난 자료」 접힘 안으로 (2026-11-16 라이브 판정: 390 첫 화면 주인공이 설명 카드가 되지 않게) — 결론 → 고리·손익 → 칩 → 퀘스트 */}
       {!quantAlertsLate && (yapping && view ? null /* X·Telegram 은 결론 줄 아래에 그린다 (XtgTabs) */ : <TabTop focus={focus} />)}
-      {mode && <TabGameHead mode={mode} view={view} />}
       {labSeg !== null && <div className="tr-lab-view" data-testid="trading-lab-view" data-seg={labSeg}><LabEmbed chrome="inset" path={labPathOf(labSeg)} onPath={onLabPath} /></div>}
       {flowView && <FlowWatch api={flowApi} />}
       {pumpView && <CrimeDriver api={crimeApi} hash={hash} />}

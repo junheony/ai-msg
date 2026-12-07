@@ -467,8 +467,10 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
                 <div className="b ov-record">
                   <OpsHealth game={game} />
                   <StreakStrip game={game} />
-                  <DoneHeatmap doneByDay={game.doneByDay} today={today} />
-                  <RecordCard records={game.records} today={today} />
+                  <div className="gm-record-row" data-testid="gm-record-row">
+                    <DoneHeatmap doneByDay={game.doneByDay} today={today} />
+                    <RecordCard records={game.records} today={today} />
+                  </div>
                   <Resolved items={game.resolved.slice(0, 8)} now={now} />
                   <BadgeGrid items={game.achievements} earnedAt={game.badgeEarnedAt} />
                   <p className="gx-foot">무장애와 해결 기록은 한국 날짜 기준, 최근 90일. 10분 안에 사라진 알림은 해결로 세지 않아요.</p>

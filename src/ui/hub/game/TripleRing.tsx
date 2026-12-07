@@ -6,10 +6,9 @@ export interface TripleLayer { label: string; pct: number | null; sub?: string }
  * Three concentric rings (YPP: 구독 · 쇼츠 · 롱폼). A missing layer is a dashed track, never a made-up zero.
  * Size is the outer diameter (80). Stroke 5, 3 px gaps.
  */
-export function TripleRing({ layers, label, emptyText, testId }: { layers: readonly TripleLayer[]; label: string; emptyText: string; testId?: string }) {
-  const size = 80;
-  const stroke = 5;
-  const gap = 3;
+export function TripleRing({ layers, label, emptyText, size = 56, testId }: { layers: readonly TripleLayer[]; label: string; emptyText: string; size?: 80 | 56; testId?: string }) {
+  const stroke = size >= 80 ? 5 : 4;
+  const gap = size >= 80 ? 3 : 2;
   const mid = size / 2;
   const outer = RING_STROKE[80] ? (size - stroke) / 2 : (size - stroke) / 2;
   const allEmpty = layers.every((l) => l.pct === null);

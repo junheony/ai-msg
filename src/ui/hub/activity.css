@@ -28,7 +28,7 @@
 .ta-cols { padding: 8px 16px; border-bottom: 1px solid var(--line-strong); font-size: var(--fs-xs); color: var(--muted); }
 .ta-row + .ta-row { border-top: 1px solid var(--line); }
 .ta-btn {
-  width: 100%; min-height: 44px; margin: 0; padding: 12px 16px; border: 0; border-radius: 0; background: transparent;
+  width: 100%; min-height: 64px; margin: 0; padding: 14px 16px; border: 0; border-radius: 0; background: transparent;
   color: var(--fg); font: inherit; font-size: var(--fs-sm); line-height: 1.45; text-align: left; cursor: pointer;
   font-variant-numeric: tabular-nums; transition: background-color 150ms ease-out, transform 100ms ease-out;
 }
@@ -49,7 +49,8 @@
 .ta-doing { grid-area: doing; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ta-doing > .ta-line { color: var(--fg-strong); }
 .ta-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-.ta-why { color: var(--fg); overflow-wrap: anywhere; }
+.ta-why, .ta-last { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; overflow-wrap: anywhere; }
+.ta-why { color: var(--fg); }
 .ta-eng { grid-area: eng; min-width: 0; overflow-wrap: anywhere; }
 .ta-at { grid-area: at; min-width: 0; }
 .ta-at time { font-variant-numeric: tabular-nums; }

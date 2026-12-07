@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { HubStatus } from '../../shared/hub-types';
+import { kstDay } from '../../shared/hub-game';
 import { CheckMarkIcon, ChevronDownIcon, HubIcon } from './HubIcons';
 import { digitFor, modeDef, modeName, shownModes, type HubModeKey } from './modes';
 import { tr, useLocale } from '../locale';
@@ -81,13 +82,29 @@ export function HubSummary({ status, fetchedAt, error, pushOn }: { status: HubSt
   const tone = !status ? 'unknown' : n.down ? 'bad' : n.warn ? 'warn' : 'ok';
   const parts = [n.ok && `정상 ${n.ok}`, n.warn && `주의 ${n.warn}`, n.down && `장애 ${n.down}`].filter(Boolean);
   const line = !status ? '상태 확인 중' : !n.warn && !n.down ? '모두 정상' : parts.join(' · ');
+  const game = status?.game;
+  const today = kstDay(Date.now());
+  const done = game?.doneByDay?.[today];
+  const ended = game?.endedByDay?.[today];
+  const streak = game?.streak;
+  const streak7 = game?.achievements?.some((a) => a.id === 'streak7' && a.earned);
+  const identity = game ? `오늘 끝난 작업 ${done ?? '—'}/${ended ?? '—'} · 무장애 ${streak ?? 0}일째` : null;
   return (
     // 전역 P0 (2026-11-15): one line of words, not three chips — a dot only where something needs a look; the sync time
     // is the line's tooltip, and only a failed sync says so on the line
+    <div className="hub-sum-wrap">
     <div className={`hub-sum one pill ${tone}`} role="status" aria-label="상태 요약" title={error ? undefined : fetchedAt ? `${pushOn ? '푸시' : '동기화'} ${hhmmss(fetchedAt)}` : undefined}>
       <i className="hub-sum-dot" aria-hidden="true" />
       <span className="hub-sum-line">{line}</span>
       {(error || !fetchedAt) && <span className="hub-sync" title={error ? `갱신 실패 · ${error}` : undefined}>{error ? `갱신 실패 · ${error}` : '불러오는 중…'}</span>}
+    </div>
+    {identity && (
+      <p className="hub-today" data-testid="hub-today-line">
+        <span className="hub-today-k">오늘의 한 줄</span>
+        {streak7 && <b className="hub-today-hero">7일 무장애</b>}
+        <span>{identity}</span>
+      </p>
+    )}
     </div>
   );
 }

@@ -109,25 +109,28 @@ describe('sidebar / tab bar rings', () => {
   const status = { modes: HUB_MODE_IDS.map((id) => mode(id, id === 'ops' ? { state: 'down' } : {})) } as unknown as HubStatus;
   const ring = (id: string) => document.querySelector(`.rail-btn[data-mode="${id}"] .rail-ico`)!.getAttribute('data-ring');
 
-  it('carries 작업 중 / 정하실 일 from the 개요 and 장애 from the status; resting tabs have no ring', () => {
+  it('only the 정하실 일 ring is drawn; 작업 중 and 장애 stay as dots, resting tabs have no ring', () => {
     render(<HubRail mode="home" status={status} onChange={() => {}} mac={false} />);
-    expect(ring('ops')).toBe('down');
+    expect(ring('ops')).toBeNull();
     expect(ring('quant')).toBeNull();
     act(() => publishLive({ quant: { work: 2, wait: 0 }, video: { work: 0, wait: 1 }, yapping: { work: 1, wait: 0 } }));
-    expect(ring('quant')).toBe('work');
+    expect(ring('quant')).toBeNull();
     expect(ring('video')).toBe('wait');
-    expect(ring('x')).toBe('work');
-    expect(ring('telegram')).toBe('work');
+    expect(ring('x')).toBeNull();
+    expect(ring('telegram')).toBeNull();
     expect(ring('home')).toBeNull();
-    expect(screen.getByRole('button', { name: /QUANT · .*작업 중 2/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /영상 스튜디오 · .*정하실 일 1건/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /정하실 일 1건/ }).getAttribute('title')).toBe('정하실 일 1건');
+    expect(screen.queryByRole('button', { name: /작업 중/ })).toBeNull();
   });
 
-  it('after FRESH_MS without the 개요 the rings fall back to the status alone (장애 stays, 작업 중 goes)', () => {
-    publishLive({ quant: { work: 2, wait: 0 }, ops: { work: 1, wait: 0 } }, Date.now() - FRESH_MS - 1);
+  it('after FRESH_MS without the 개요 the 정하실 일 ring goes and 장애 stays a dot, not a ring', () => {
+    publishLive({ quant: { work: 2, wait: 0 }, ops: { work: 1, wait: 0 }, video: { work: 0, wait: 2 } }, Date.now() - FRESH_MS - 1);
     render(<HubRail mode="quant" status={status} onChange={() => {}} mac={false} />);
     expect(ring('quant')).toBeNull();
-    expect(ring('ops')).toBe('down');
-    expect(screen.queryByRole('button', { name: /작업 중/ })).toBeNull();
+    expect(ring('ops')).toBeNull();
+    expect(ring('video')).toBeNull();
+    expect(screen.queryByRole('button', { name: /정하실 일/ })).toBeNull();
   });
 
   it('an old reading is dropped, so a ring never spins on stale counts', () => {

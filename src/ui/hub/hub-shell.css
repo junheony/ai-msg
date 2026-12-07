@@ -132,7 +132,17 @@
 @keyframes rail-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .rail-ico[data-ring]::before { animation: none !important; } }
 /* 확인 필요's count (attnBadge.ts): the rows of its one list, none at 0 */
-.rail-badge { position: absolute; top: -7px; right: -11px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--warn); color: var(--bg); font-size: 12px; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--sidebar); pointer-events: none; }
+.rail-btn { position: relative; }
+.rail-badge { position: static; flex: none; min-width: 18px; height: 18px; margin-left: 2px; padding: 0 4px; border-radius: 9px; background: var(--warn); color: var(--bg); font-size: 12px; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--sidebar); pointer-events: none; }
+/* icon-only 72px rail: sit at the button's top-right, not on the glyph */
+@media (min-width: 721px) and (max-width: 1100px) {
+  .rail-badge { position: absolute; top: 2px; right: 2px; margin: 0; }
+}
+.hub-sum-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; }
+.hub-today { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin: 0; font-size: 13px; color: var(--fg); }
+.hub-today-k { font-size: 12px; font-weight: 600; color: var(--muted); }
+.hub-today-hero { font-size: 16px; font-weight: 700; color: var(--fg-strong); }
+
 
 @media (max-width: 720px) {
   .hub-page { padding: 0 16px 40px; }

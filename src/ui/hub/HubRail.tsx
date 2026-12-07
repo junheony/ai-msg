@@ -87,15 +87,17 @@ export function HubRail({ mode, status, onChange, mac, only }: { mode: HubModeKe
         const bot = (HUB_MODE_IDS as readonly string[]).includes(serverModeId(m.id)) ? serverModeId(m.id) as HubModeId : null;
         const live = liveOf(bot);
         const ring: RingState | null = bot ? ringStateOf(status?.modes.find((x) => x.id === bot), live.work, live.wait) : null;
-        const ringWord = ring === 'work' ? `${tr('작업 중')} ${live.work}` : ring === 'wait' ? `${tr('정하실 일')} ${live.wait}` : null;
+        const waitOn = ring === 'wait' && isLive(ring) && !held;
+        const ringWord = waitOn ? `${tr('정하실 일')} ${live.wait}건` : null;
         const badge = m.id === 'attn' && attn ? attn : null;
         return (
           <Fragment key={m.id}>
           {GROUP[m.id] && <span className="rail-group" aria-hidden="true">{tr(GROUP[m.id]!)}</span>}
           <button type="button" className={`rail-btn${on ? ' on' : ''}${held ? ' held' : ''}`} aria-current={on ? 'page' : undefined} data-mode={m.id}
-            aria-label={[modeName(m), held ? tr('보류') : st ? STATE_LABEL[st] : null, ringWord, badge ? `${badge}건` : null].filter(Boolean).join(' · ')} title={digit === null ? modeName(m) : `${modeName(m)} (${mac ? '⌘' : 'Ctrl+'}${digit})`} onClick={() => onChange(m.id)}>
-            <span className="rail-ico" data-ring={ring && isLive(ring) && !held ? ring : undefined}><HubIcon name={m.icon} size={18} />{st && !held && <i className={`hub-dot ${stateClass(st)}`} />}{badge && <span className="rail-badge num" data-testid="attn-badge" aria-hidden="true">{badge > 99 ? '99+' : badge}</span>}</span>
+            aria-label={[modeName(m), held ? tr('보류') : st ? STATE_LABEL[st] : null, ringWord, badge ? `${badge}건` : null].filter(Boolean).join(' · ')} title={waitOn ? ringWord! : (digit === null ? modeName(m) : `${modeName(m)} (${mac ? '⌘' : 'Ctrl+'}${digit})`)} onClick={() => onChange(m.id)}>
+            <span className="rail-ico" data-ring={waitOn ? 'wait' : undefined}><HubIcon name={m.icon} size={18} />{st && !held && <i className={`hub-dot ${stateClass(st)}`} />}</span>
             <span className="rail-label">{modeShort(m)}{held && <span className="rail-held">{tr('보류')}</span>}</span>
+            {badge && <span className="rail-badge num" data-testid="attn-badge" aria-hidden="true">{badge > 99 ? '99+' : badge}</span>}
           </button>
           </Fragment>
         );
