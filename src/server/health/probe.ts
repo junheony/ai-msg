@@ -372,6 +372,15 @@ async function disk(home: string): Promise<Facts['disk']> {
   try { const s = await fs.statfs(home); return { free: s.bavail * s.bsize, total: s.blocks * s.bsize }; } catch { return null; }
 }
 
+export async function buildFact(home: string): Promise<Facts['build']> {
+  const repo = path.join(home, 'ai-msg');
+  const dist = await fs.stat(path.join(repo, 'dist', 'server', 'bin.js')).catch(() => null);
+  const out = await sh('git', ['-C', repo, 'log', '-1', '--format=%ct %h', 'main']);
+  const [ct, h] = (out ?? '').trim().split(' ');
+  if (!dist || !ct || !h) return null;
+  return { distAt: dist.mtimeMs, mainAt: Number(ct) * 1000, main: h };
+}
+
 async function timers(): Promise<Facts['timers']> {
   const out = await sh('systemctl', ['--user', 'show', ...MSG_TIMERS.map((t) => `${t}.service`), '-p', 'Id', '-p', 'Result', '-p', 'LoadState']);
   if (out === null) return null;
@@ -398,10 +407,10 @@ export async function probe(o: ProbeOpts): Promise<Probed> {
   const sd = await systemdShow(unit);
   // the light pages first, so their time is the server's own and not the data reads' below
   const [healthz, root] = await Promise.all([get(`${base}/healthz`, 10_000), get(`${base}/`, 10_000)]);
-  const [state, runs, fd, rss, jr, dep, tj, ls, dk, tm] = await Promise.all([
+  const [state, runs, fd, rss, jr, dep, tj, ls, dk, tm, bf] = await Promise.all([
     o.data === false ? SKIP : get(`${base}/api/hub/ctl/state`, 25_000, h), o.data === false ? SKIP : get(`${base}/api/hub/ctl/runs`, 25_000, h),
     sd.pid ? fdCount(sd.pid) : null, sd.pid ? rssKb(sd.pid) : null,
-    journal5(unit), deployPending(o.home, sd.pid || null), timedOutJobs(o.home, now(), o.acked), localStalledJobs(o.home, now(), o.acked), disk(o.home), timers(),
+    journal5(unit), deployPending(o.home, sd.pid || null), timedOutJobs(o.home, now(), o.acked), localStalledJobs(o.home, now(), o.acked), disk(o.home), timers(), buildFact(o.home),
   ]);
   const data = (r: typeof state, pick: (j: Record<string, unknown>) => unknown): DataFact => ({ status: r.status, ms: r.ms, ...(r.err ? { err: r.err } : {}), count: ok(r.status) ? countOf(r.body, pick) : null, ...(o.data === false ? { skipped: true } : {}) });
   let ctlState: unknown = null;
@@ -430,6 +439,7 @@ export async function probe(o: ProbeOpts): Promise<Probed> {
       disk: dk,
       host: { load1: os.loadavg()[0] ?? 0, cores: os.cpus().length },
       timers: tm,
+      build: bf,
     },
   };
 }

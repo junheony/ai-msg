@@ -45,6 +45,7 @@ import { execCap, kstDay, type Pick } from './loop';
 import { failureKey } from './next';
 import { launchFor, type RouteInput, type RouteVerdict } from './router';
 import { shipHold } from './verify';
+import { CHECKOUT_STALE_KEY, checkoutCard, checkoutStep, lookCheckout, type CheckoutStaleState } from './checkout-stale';
 import { briefSections } from './brief-template';
 
 /** Launches a day when the Claude accounts are tight; AP_DAILY_MAX when they have room (execCap). */
@@ -113,6 +114,7 @@ export interface ApState {
   dead?: Record<string, DeadRecord>;
   /** Today's (KST) results by stage: what stages.json shows. */
   stages?: Record<string, { ok: number; held: number }>;
+  checkout?: CheckoutStaleState;
 }
 
 export interface DeadRecord { cause: DeadCause; runs: string[]; retriedAt?: string; retry?: string; account?: string; card?: string; at: string }
@@ -915,6 +917,18 @@ export function createAutopilot(d: AutopilotDeps) {
           for (const a of related) marks.approvals[a.id] = `msg-autopilot: 막힘(${res.why.slice(0, 60)}) — 수리 작업으로 넘김`;
         }
       }
+      const look = await lookCheckout(git, aiMsg).catch(() => null);
+      const step = checkoutStep(st.checkout, look, now());
+      if (step.act === 'file' && look) {
+        const card = checkoutCard(tilde(aiMsg), look, step.next.since);
+        const id = dry ? '예정' : await d.approvals.request({ ...card, from: 'msg-autopilot', mode: 'msg', kind: 'generic', key: CHECKOUT_STALE_KEY }).catch((e: unknown) => `실패: ${String(e).slice(0, 80)}`);
+        acts.push({ item: tilde(aiMsg), cls: 'other', act: '체크아웃 정체 · 승인함 1건', result: `인덱스가 main 과 파일 ${look.files.length}개 다름 → ${id}`, ok: !id.startsWith('실패') });
+        if (!dry) st.checkout = id.startsWith('실패') ? step.next : { ...step.next, card: id };
+      } else if (step.act === 'close') {
+        if (!dry) await d.approvals.close(step.card, 'msg-autopilot: ~/ai-msg 인덱스가 main 과 같아짐', 'msg-autopilot').catch(() => false);
+        acts.push({ item: tilde(aiMsg), cls: 'other', act: '체크아웃 정체 해소', result: step.card, ok: true });
+        if (!dry) st.checkout = undefined;
+      } else if (!dry) st.checkout = step.next;
       // 자동 승인: an ai-msg card this loop did not take (no worktree, no finished run, locked) is not left reading
       // 「자동 승인 대기」 with nothing acting on it — it is the owner's, with the reason. A 보류 mark (the job's BRIEF·REPORT
       // says 머지 금지·오너 승인) is not taken either: it waits on the owner, so it is listed as the owner's
