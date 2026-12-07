@@ -109,7 +109,7 @@ describe('한눈에 > 오너 결정 필요', () => {
     expect(d.auto.map((x) => x.item.id)).not.toContain('m1');
     const rows = autoDoneOf(st, T);
     expect(rows.map((r) => [r.id, r.then, r.result])).toEqual([
-      ['m1', '스크랩 영웅 스프라이트 머지 → 메인에 합쳐져요', '끝남'],
+      ['m1', '스크랩 영웅 스프라이트 머지를 승인하면 메인에 합쳐져요', '끝남'],
       ['t1', '잡 도구 두 개를 명령어로 쓸 수 있게 연결 → MSG가 대신 처리해요', '막힘'],
       ['g1', '이 요청 → MSG가 대신 처리해요', '진행 중'],
     ]);

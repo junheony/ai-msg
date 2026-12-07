@@ -22,7 +22,7 @@ export interface ConsequenceInput {
 }
 
 export interface Consequence {
-  /** 「영상 공장 새 버전 → 실제 서버에 올라가요」; null = the card asks the owner to choose (「어떻게 할지 정하기」), so no
+  /** 「영상 공장 새 버전을 승인하면 실제 서버에 올라가요」; null = the card asks the owner to choose (「어떻게 할지 정하기」), so no
    *  single result follows from 승인 — the card keeps its own words. */
   then: string | null;
   /** 「이 요청 1건만」, 「묶음 4건 함께」, 「파일 3개」 */
@@ -80,7 +80,15 @@ export function consequenceOf(a: ConsequenceInput, share: OwnerShare, o: { branc
     case '로그인': effect = `${o.who ? `${o.who}의 ` : ''}기다리던 작업이 이어져요`; break;
   }
   const choice = CHOICE.test(`${a.title}\n${a.humanTitle ?? ''}`.replace(/\(merged \d+ cards?\)/gi, ''));
-  return { then: choice ? null : `${subject} → ${effect}`, scope: scopeOf(a), undo: UNDO_OF[share], subjectFrom };
+  return { then: choice ? null : `${subject}${eulreul(subject)} 승인하면 ${effect}`, scope: scopeOf(a), undo: UNDO_OF[share], subjectFrom };
+}
+
+
+/** 받침 있으면 을, 없으면 를 (한글이 없으면 를). */
+function eulreul(word: string): '을' | '를' {
+  const ch = [...word].reverse().find((c) => c >= '가' && c <= '힣');
+  if (!ch) return '를';
+  return ((ch.codePointAt(0)! - 0xac00) % 28) ? '을' : '를';
 }
 
 function scopeOf(a: ConsequenceInput): string {

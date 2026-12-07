@@ -41,7 +41,7 @@
 .gm-streak-n b { font-size: 32px; font-weight: 700; color: var(--fg-strong); font-variant-numeric: tabular-nums; }
 .gm-streak-zero { font-size: 14px; color: var(--muted); }
 .gm-streak-best { margin-left: auto; font-size: 12px; color: var(--muted); }
-.gm-streak-s { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+.gm-streak-s { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.5; white-space: normal; overflow: visible; overflow-wrap: anywhere; word-break: keep-all; }
 .gm-strip { display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .gm-strip li { width: 16px; height: 16px; border-radius: 4px; position: relative; animation: gm-pop 240ms ease-out backwards; animation-delay: calc(var(--i) * 20ms); }
 .gm-strip li i { position: absolute; inset: 0; border-radius: 4px; }
@@ -54,7 +54,7 @@
 
 .gm-heat { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .gm-heat-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 0; font-size: 14px; color: var(--fg-strong); }
-.gm-heat-s { font-size: 12px; color: var(--muted); }
+.gm-heat-s { font-size: 12px; color: var(--muted); white-space: normal; overflow: visible; overflow-wrap: anywhere; word-break: keep-all; }
 .gm-heat-body { display: flex; gap: 8px; overflow-x: auto; }
 .gm-heat-wd, .gm-heat-col { display: grid; grid-template-rows: repeat(7, 16px); gap: 3px; margin: 0; padding: 0; list-style: none; }
 .gm-heat-wd li { font-size: 12px; line-height: 16px; color: var(--muted); }
@@ -99,6 +99,10 @@
 .gm-badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
 .gm-badges li { display: grid; grid-template-columns: 40px 1fr; grid-template-areas: "m l" "m r" "m d"; column-gap: 12px; padding: 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); min-width: 0; }
 .gm-medal { grid-area: m; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--line-strong); color: var(--muted); }
+.gm-badges li.locked { grid-template-areas: "m l" "m r" "m d" "b b"; }
+.gm-badges li.locked .gm-medal, .gm-badges li.locked .gm-medal svg { color: var(--muted); }
+.gm-badge-bar { grid-area: b; display: block; height: 4px; margin-top: 8px; border-radius: 2px; background: var(--line-strong); overflow: hidden; }
+.gm-badge-bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
 .gm-badges li.earned .gm-medal { background: var(--ok); border-color: var(--ok); color: var(--accent-fg); }
 .gm-badge-l { grid-area: l; font-size: 14px; font-weight: 600; color: var(--fg-strong); }
 .gm-badge-r { grid-area: r; font-size: 12px; color: var(--muted); }
@@ -109,6 +113,7 @@
 .gm-toast { position: fixed; right: 24px; bottom: 24px; z-index: 50; display: flex; align-items: center; gap: 12px; margin: 0; padding: 12px 16px; border-radius: 10px; background: var(--bg-raised); border: 1px solid var(--ok); color: var(--fg-strong); font-size: 14px; animation: gm-toast 4s ease-out forwards; }
 .gm-toast-i { display: inline-flex; width: 32px; height: 32px; align-items: center; justify-content: center; border-radius: 10px; background: var(--ok); color: var(--accent-fg); animation: gm-spin 700ms cubic-bezier(.2, .8, .2, 1); }
 .gm-toast.still, .gm-toast.still .gm-toast-i { animation: none; }
+.gm-toast:hover, .gm-toast:focus-within { animation-play-state: paused; }
 
 @keyframes gm-pop { from { transform: scale(.6); opacity: 0; } }
 @keyframes gm-fade { from { opacity: 0; } }
@@ -119,7 +124,7 @@
 @media (max-width: 720px) {
   .gm-rings { grid-template-columns: 1fr; }
   .gm-rec-row { grid-template-columns: 1fr; }
-  .gm-toast { left: 16px; right: 16px; bottom: 72px; }
+  .gm-toast { left: 16px; right: 16px; bottom: 24px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .gm-ring-arc, .gm-gauge-bar > i { transition: none; }

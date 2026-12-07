@@ -120,7 +120,7 @@ describe('HubOverview (BRIEF21: three answers)', () => {
     expect(limits.open).toBe(false);
     expect(within(limits).getByRole('meter', { name: 'Claude A 주간 한도' }).getAttribute('aria-valuenow')).toBe('30');
   });
-  it('개요 순서: 인프라 지도, 한눈에, 오늘의 고리+무장애 띠, 팀 표, 기록과 업적', () => {
+  it('개요 순서: 인프라 지도, 한눈에, 오늘의 고리+무장애 띠, 팀 표, 기록과 업적, 맨 아래 인프라 자세히', () => {
     show({ ...STATUS, game });
     const root = screen.getByTestId('hub-overview');
     const pos = (el: Element | null) => (el ? [...root.querySelectorAll('*')].indexOf(el) : -1);
@@ -129,10 +129,42 @@ describe('HubOverview (BRIEF21: three answers)', () => {
     const today = screen.getByTestId('gm-today-row');
     const board = root.querySelector('[data-testid="overview-board"], [data-testid="ov-board"], table.ov-board, [data-testid="tab-activity"]');
     const rec = root.querySelector('#ov-fold-record');
+    const infra = screen.getByTestId('ov-fold-infra');
     expect(pos(glance)).toBeGreaterThan(pos(map) >= 0 ? pos(map) : -1);
     expect(pos(today)).toBeGreaterThan(pos(glance));
     if (board) expect(pos(board)).toBeGreaterThan(pos(today));
     expect(pos(rec)).toBeGreaterThan(pos(today));
+    expect(pos(infra)).toBeGreaterThan(pos(rec) >= 0 ? pos(rec) : pos(today));
+    expect(infra.querySelector('.sec-title')?.textContent).toBe('인프라 자세히');
+    expect(infra.hasAttribute('open')).toBe(false);
+  });
+  it('같은 제목의 해결 기록은 한 줄로 묶고, 펼치면 건별이 보여요', () => {
+    const g = {
+      ...game,
+      resolved: [
+        { ...game.resolved[0]!, text: '시세 피드 끊김', since: iso(T - 80 * MIN), resolvedAt: iso(T - 59 * MIN), tookMs: 11 * MIN },
+        { ...game.resolved[0]!, text: '시세 피드 끊김', since: iso(T - 70 * MIN), resolvedAt: iso(T - 50 * MIN), tookMs: 11 * MIN },
+        { ...game.resolved[0]!, text: '시세 피드 끊김', level: 'warn' as const, since: iso(T - 40 * MIN), resolvedAt: iso(T - 20 * MIN), tookMs: 11 * MIN },
+        { ...game.resolved[1]! },
+      ],
+    };
+    show({ ...STATUS, game: g });
+    const rec = document.querySelector('#ov-fold-record') as HTMLDetailsElement;
+    rec.open = true;
+    const list = screen.getByRole('list', { name: '해결 기록' });
+    expect(list.textContent).toMatch(/시세 피드 끊김 ×3 · 평균 11분 만에 해결 · 최근/);
+    expect(within(list).queryByText('렌더 대기열 정지')).toBeTruthy();
+    fireEvent.click(within(list).getByText(/시세 피드 끊김 ×3/));
+    expect(within(list).getAllByText(/시세 피드 끊김/)).toHaveLength(4);
+  });
+  it('잠긴 업적에 진행 막대와 Muted 아이콘이 있어요', () => {
+    show({ ...STATUS, game });
+    const rec = document.querySelector('#ov-fold-record') as HTMLDetailsElement;
+    rec.open = true;
+    const locked = document.querySelector('.gm-badges li.locked') as HTMLElement;
+    expect(locked).toBeTruthy();
+    expect(locked.querySelector('.gm-badge-bar')).toBeTruthy();
+    expect(locked.querySelector('.gm-medal')).toBeTruthy();
   });
   it('BRIEF22: a mode the owner paused is not a leak nor the headline; it says 멈춤 and since when', () => {
     const modes = STATUS.modes.map((m) => m.id === 'ops'

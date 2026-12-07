@@ -82,7 +82,7 @@ describe('서버 상태 (헬스 워치)', () => {
     const rows = [...within(g).getByTestId('gl-auto-done').querySelectorAll('li')].map((li) => li.textContent);
     expect(rows).toHaveLength(2);
     expect(rows[0]).toBe('5화 업로드 확인 → MSG가 대신 처리해요 · 진행 중 · 30분 전');
-    expect(rows[1]).toBe('스크랩 영웅 스프라이트 머지 → 메인에 합쳐져요 · 끝남 · 40분 전');
+    expect(rows[1]).toBe('스크랩 영웅 스프라이트 머지를 승인하면 메인에 합쳐져요 · 끝남 · 40분 전');
     for (const r of rows) expect(r).not.toMatch(/[/\\_`{}<>=]|\b[0-9a-f]{7,}\b|\b(?:DONE|BLOCKED|pending|approved|undefined|null)\b/);
     // listed once: not again under 지난 일
     expect(within(g).queryByTestId('gl-past')?.textContent ?? '').not.toContain('스크랩 영웅');

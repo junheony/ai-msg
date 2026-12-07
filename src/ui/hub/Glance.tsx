@@ -198,7 +198,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
           <span className="chip" data-testid="q-scope">{c.scope}</span>
           <span className={`chip${u.risk === 'high' ? ' r-high' : ''}`} data-testid="q-undo">{c.undo}</span>
           <span className="chip waitchip" data-testid="q-wait">기다린 시간 {spanText(Math.max(0, now - Date.parse(d.item.createdAt)))}</span>
-          {locked && <span className="chip lockchip" title="직접 열어서 정하기" aria-label="승인 잠김"><Ic n="lock" /></span>}
+          {locked && <span className="chip lockchip" title="직접 열어서 정하기" aria-label="승인 필요"><Ic n="lock" />승인 필요</span>}
         </p>
         <span className="q-act">
           {locked
@@ -285,12 +285,13 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
     setTimeout(() => go(at(document.getElementById('hub-inbox'))), 400);
   };
   const askBtn = api?.ask && st ? <button type="button" className="hud-btn ghost hud-ask-btn" data-testid="hud-ask" aria-label="시키기" title="한 줄로 시키기" aria-expanded={askOpen} aria-controls="gl-ask" onClick={() => setAskOpen(!askOpen)}><Ic n="send" /><span aria-hidden="true">시키기</span></button> : null;
+  const restOne = decide && decide.items.length === 2 ? decide.items[1]! : null;
 
   return (
     <section className="gl hud" data-testid="ov-glance" aria-labelledby="gl-say">
       {!lean && <LiveRail live={live.live} idle={live.idle} now={now} onWait={decide ? openWait : null} />}
       {/* 시키기 (2026-11-16 P0-4): 1440 right of the conclusion; 390 a 44px icon at the right of the top head line */}
-      <div className="gl-sayrow"><h1 id="gl-say" className="gl-say" data-testid="gl-say">{say}</h1>{stamp}{askBtn && !(phone && head) && askBtn}</div>
+      <div className="gl-sayrow"><h1 id="gl-say" className="gl-say" data-testid="gl-say">{say}</h1>{restOne && <button type="button" className="gl-plus1" data-testid="gl-plus1" onClick={() => setRestOpen(true)}>+1 {restOne.share}</button>}{stamp}{askBtn && !(phone && head) && askBtn}</div>
       {askBtn && phone && head && createPortal(askBtn, head)}
       {askOpen && api?.ask && st && <AskBox ask={api.ask} onDone={(t) => { setAskOpen(false); done(t); }} />}
 
@@ -298,7 +299,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
         {!decide ? <p className="gl-quiet">승인 요청을 읽지 못했어요.</p> : (
           <>
             {decide.items[0] ? questPin(decide.items[0]) : <p className="quest-none">지금은 정하실 일이 없어요</p>}
-            <QuestRest rest={rest} open={restOpen} onToggle={() => setRestOpen(!restOpen)} />
+            {!restOne && <QuestRest rest={rest} open={restOpen} onToggle={() => setRestOpen(!restOpen)} />}
           </>
         )}
         {decide && (

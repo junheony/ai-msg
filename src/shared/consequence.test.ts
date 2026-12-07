@@ -7,13 +7,13 @@ export const DEV_TEXT = /[/\\_`{}<>=]|\b[a-z0-9]+(?:-[a-z0-9]+)+\b|\b[0-9a-f]{7,
 
 describe('승인 카드 결과 한 줄', () => {
   it('says what pressing 승인 changes, by the card\'s own kind and words', () => {
-    expect(consequenceOf({ kind: 'deploy', title: '배포 승인: 영상 공장 새 버전' }, '배포').then).toBe('영상 공장 새 버전 → 실제 서버에 올라가요');
-    expect(consequenceOf({ title: 'Restart hermes-gateway', humanTitle: 'Hermes 재시작으로 새 알림 토픽 무시하게 하기' }, '배포').then).toBe('Hermes → 한 번 다시 켜져요');
-    expect(consequenceOf({ title: 'Unity Hub 로그인 부탁드려요' }, '로그인', { who: '터미널' }).then).toBe('Unity Hub 로그인 → 터미널의 기다리던 작업이 이어져요');
-    expect(consequenceOf({ kind: 'pr-merge', title: '머지 승인 필요: grok/msg-game-tab-1112' }, '머지', { branch: 'grok/msg-game-tab-1112' }).then).toBe('이 변경 → 검사 통과 시 메인에 합쳐져요');
-    expect(consequenceOf({ title: 'bbai 빌드물 약 86G 정리' }, '삭제').then).toBe('bbai 빌드물 약 86G 정리 → 실제로 지워져요');
-    expect(consequenceOf({ title: 'x', humanTitle: '빗썸 거래량 봇 실거래 시작' }, '실거래').then).toBe('빗썸 거래량 봇 실거래 시작 → 실제 돈으로 거래가 나가요');
-    expect(consequenceOf({ title: '배포', hook: true }, '배포').then).toBe('이 요청 → 요청한 쪽이 바로 실행해요');
+    expect(consequenceOf({ kind: 'deploy', title: '배포 승인: 영상 공장 새 버전' }, '배포').then).toBe('영상 공장 새 버전을 승인하면 실제 서버에 올라가요');
+    expect(consequenceOf({ title: 'Restart hermes-gateway', humanTitle: 'Hermes 재시작으로 새 알림 토픽 무시하게 하기' }, '배포').then).toBe('Hermes를 승인하면 한 번 다시 켜져요');
+    expect(consequenceOf({ title: 'Unity Hub 로그인 부탁드려요' }, '로그인', { who: '터미널' }).then).toBe('Unity Hub 로그인을 승인하면 터미널의 기다리던 작업이 이어져요');
+    expect(consequenceOf({ kind: 'pr-merge', title: '머지 승인 필요: grok/msg-game-tab-1112' }, '머지', { branch: 'grok/msg-game-tab-1112' }).then).toBe('이 변경을 승인하면 검사 통과 시 메인에 합쳐져요');
+    expect(consequenceOf({ title: 'bbai 빌드물 약 86G 정리' }, '삭제').then).toBe('bbai 빌드물 약 86G 정리를 승인하면 실제로 지워져요');
+    expect(consequenceOf({ title: 'x', humanTitle: '빗썸 거래량 봇 실거래 시작' }, '실거래').then).toBe('빗썸 거래량 봇 실거래 시작을 승인하면 실제 돈으로 거래가 나가요');
+    expect(consequenceOf({ title: '배포', hook: true }, '배포').then).toBe('이 요청을 승인하면 요청한 쪽이 바로 실행해요');
   });
 
   it('a scope line for this one card and whether it can be undone', () => {
@@ -44,7 +44,7 @@ describe('승인 카드 결과 한 줄', () => {
   it('a card that asks for a choice has no one result: then is null and the card keeps its own words', () => {
     expect(consequenceOf({ title: 'Sub printer cleanup (merged 4 cards)', humanTitle: '서브 프린터를 어떻게 할지 정하기' }, '삭제')).toEqual({ then: null, scope: '묶음 4건 함께', undo: '되돌리기 불가', subjectFrom: 'card' });
     expect(consequenceOf({ title: 'Han live decisions', humanTitle: 'Han 실거래 관련 결정 한 번에' }, '실거래').then).toBeNull();
-    expect(consequenceOf({ title: 'x', humanTitle: '상장 모의 따리 프로그램을 한 번 다시 켜도 될까요' }, '배포').then).toBe('상장 모의 따리 프로그램 → 한 번 다시 켜져요');
+    expect(consequenceOf({ title: 'x', humanTitle: '상장 모의 따리 프로그램을 한 번 다시 켜도 될까요' }, '배포').then).toBe('상장 모의 따리 프로그램을 승인하면 한 번 다시 켜져요');
   });
 
   it('never says what the card does not carry (a downtime, an auto deploy)', () => {

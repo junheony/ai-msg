@@ -109,7 +109,7 @@ describe('hub controls on the 개요', () => {
     const { api } = fakeApi(s);
     view(api, 'home');
     const row = await waitFor(() => { const r = screen.getByTestId('gl-decide').querySelector('[data-decide="lg"]'); if (!r) throw new Error('row'); return r as HTMLElement; });
-    expect(within(row).getByTestId('q-then').textContent).toContain('→ 영상의 기다리던 작업이 이어져요');
+    expect(within(row).getByTestId('q-then').textContent).toContain('승인하면 영상의 기다리던 작업이 이어져요');
     expect(within(row).getByTestId('q-undo').textContent).toBe('되돌릴 것 없음');
     expect(within(row).queryByTestId('gl-asked')).toBeNull();
     fireEvent.click(within(row).getByRole('button', { name: '왜 정하셔야 하는지 보기' }));
@@ -324,7 +324,7 @@ describe('hub controls on the 개요', () => {
     fireEvent.click(within(await screen.findByTestId('approval-dep')).getByRole('button', { name: '승인' }));
     let dlg = screen.getByRole('alertdialog');
     const consequence = consequenceOf(dep, '배포', { who: '터미널' });
-    expect(within(dlg).getByRole('heading').textContent).toBe('영상 공장 새 버전 → 실제 서버에 올라가요');
+    expect(within(dlg).getByRole('heading').textContent).toBe('영상 공장 새 버전을 승인하면 실제 서버에 올라가요');
     expect(within(dlg).getByRole('heading').textContent).toBe(consequence.then);
     expect(within(dlg).getByTestId('confirm-scope').textContent).toBe('이 요청 1건만 · 되돌리기 가능');
     // the card's name is said once (in the result line), not again under it
@@ -347,7 +347,7 @@ describe('hub controls on the 개요', () => {
 
   it('approveConsequenceOf: a choice card keeps its own title, a held merge says the checks come first', () => {
     expect(approveConsequenceOf(appr({ title: 'Sub printer cleanup (merged 4 cards)', humanTitle: '서브 프린터를 어떻게 할지 정하기' }))).toMatchObject({ then: null, scope: '묶음 4건 함께' });
-    expect(approveConsequenceOf(appr({ from: 'msg-autopilot', mode: 'msg', kind: 'pr-merge', title: '머지 승인 필요: grok/msg-game-tab-1112' }))).toMatchObject({ then: '이 변경 → 검사 통과 시 메인에 합쳐져요', scope: '이 요청 1건만', undo: '되돌리기 가능' });
+    expect(approveConsequenceOf(appr({ from: 'msg-autopilot', mode: 'msg', kind: 'pr-merge', title: '머지 승인 필요: grok/msg-game-tab-1112' }))).toMatchObject({ then: '이 변경을 승인하면 검사 통과 시 메인에 합쳐져요', scope: '이 요청 1건만', undo: '되돌리기 가능' });
     expect(approveConsequenceOf(appr({ id: 'a1' }))).toBeNull();
   });
 

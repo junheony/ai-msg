@@ -156,3 +156,7 @@ p.gl-quiet { margin: 0; }
 .ov-health-lv { color: var(--muted); }
 .ov-health-list li.warn .ov-health-lv { color: var(--hub-warn); font-weight: 700; }
 .ov-health-list li.bad .ov-health-lv { color: var(--hub-bad); font-weight: 700; }
+
+.gl-plus1 { margin: 0; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.gl-plus1:focus-visible { outline: none; box-shadow: var(--focus); }
+.lockchip { gap: 6px; }

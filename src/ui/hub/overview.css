@@ -298,3 +298,11 @@
 .localllm-label { font-size: var(--fs-xs); color: var(--muted); }
 .localllm-nums { min-width: 0; font-size: var(--fs-sm, 13px); line-height: 1.5; color: var(--fg-strong, var(--fg)); font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
 @media (min-width: 721px) { .localllm-nums { white-space: nowrap; } }
+
+.ov-resolved-g details { min-width: 0; }
+.ov-resolved-g summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 10px; }
+.ov-resolved-g summary::-webkit-details-marker { display: none; }
+.ov-resolved-g summary .t { color: var(--fg); }
+.ov-resolved-g[open] summary { margin-bottom: 8px; }
+.ov-resolved-g ul { margin: 0; padding: 0 0 0 20px; list-style: none; }
+.ov-resolved-g ul li { border-bottom: 0; padding: 6px 0; }

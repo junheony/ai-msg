@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import type { InfraView } from '../../shared/infra-health';
 import { MOTION_SAY, MOVING_SAY, buildInfraMap, runWord, specShort, stamp, type FlowLive, type FlowMotion, type InfraMapModel, type Lamp, type LoadBar, type Meter, type NodeLive, type NodeShape, type VercelDef } from './infraMap';
 import { relTime } from './time';
@@ -9,7 +10,7 @@ import './infra-map.css';
  * the home's equipment · Seoul AWS), each line labelled with what it carries, packets moving only on lines that carry data
  * now. The machines are small and drawn by kind (a server, a laptop, a NAS, a drive shelf, a bucket); the Linux server is
  * the one big face. Healthy stays plain ink; only trouble gets colour. A click opens what the machine runs and where its
- * numbers come from, with a way down to the detail cards (InfraStrip, folded under the map).
+ * numbers come from, with a way down to the detail cards (InfraStrip, folded at the bottom as 인프라 자세히).
  */
 
 const KIND_SAY: Record<FlowLive['def']['kind'], string> = { feed: '데이터', backup: '백업', depends: '기대는 곳', move: '옮기는 중', plan: '계획' };
@@ -22,22 +23,38 @@ export function InfraMap({ view, now, onOpenCards, onRetry, attemptAt }: { view:
   const pick = (id: string) => setSel((s) => (s === id ? null : id));
   const node = (id: string) => model.nodes.find((n) => n.def.id === id)!;
   const root = useRef<HTMLElement>(null);
+  const top = useRef<HTMLDivElement>(null);
   const motion = useMotion(root);
   const box = useRef<HTMLDivElement>(null);
   const lines = useWires(box, model, sel);
-  // the opened machine sits under the map: bring it into view when one is picked
+  const phone = usePhoneMap();
+  const [sheet, setSheet] = useState(false);
+  const fitOn = useFitOn() && !phone && !sheet;
+  const scale = useFitBoard(fitOn, top, box);
   const detail = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { if (sel) detail.current?.scrollIntoView?.({ block: 'nearest', behavior: motion ? 'smooth' : 'auto' }); }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (sel && !fitOn) detail.current?.scrollIntoView?.({ block: 'nearest', behavior: motion ? 'smooth' : 'auto' }); }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!sheet) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSheet(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [sheet]);
 
   const selNode = sel && !sel.startsWith('vercel:') ? node(sel) : null;
   const selVercel = sel?.startsWith('vercel:') ? model.vercel.find((v) => `vercel:${v.id}` === sel) ?? null : null;
-  const P = { sel, onPick: pick, now };
   const linked = new Set(model.flows.flatMap((f) => [f.def.from, f.def.to]));
+  const chips = warnChips(model);
 
-  return (
-    <section className="im" ref={root} data-testid="infra-map" data-read={model.read} data-motion={motion ? 'on' : 'off'} aria-label="인프라 구조도">
-      <Head model={model} now={now} onRetry={onRetry} attemptAt={attemptAt ?? null} onPick={(id) => setSel(id.startsWith('flow:') ? 'hdd' : id)} />
-      <div className="im-board" ref={box} data-sel={sel ?? ''}>
+  const openFromMap = (id: string) => {
+    pick(id);
+    if (id.startsWith('vercel:') || id.startsWith('flow:')) return;
+    const n = model.nodes.find((x) => x.def.id === id);
+    onOpenCards(n ? cardTargetOf(n) : null);
+  };
+  const P = { sel, onPick: openFromMap, now };
+
+  const board = (
+    <div className="im-board" ref={box} data-sel={sel ?? ''}>
         <svg className="im-wires" aria-hidden="true" width={lines.w} height={lines.h}>
           {lines.paths.map((p) => (
             <g key={p.id} data-flow={p.id} data-kind={p.kind} data-motion={p.motion} data-on={p.on ? '1' : '0'} data-moving={p.moving ? '1' : '0'}>
@@ -96,17 +113,146 @@ export function InfraMap({ view, now, onOpenCards, onRetry, attemptAt }: { view:
           </div>
         </div>
       </div>
+  );
+
+  const diagram = (
+    <div className="im-top" ref={top} data-testid="im-top">
+      <Head model={model} now={now} onRetry={onRetry} attemptAt={attemptAt ?? null} onPick={(id) => openFromMap(id.startsWith('flow:') ? 'hdd' : id)} />
+      <div className="im-board-fit" style={scale < 1 ? { height: (box.current?.offsetHeight ?? 0) * scale } : undefined}>
+        <div className="im-board-zoom" style={scale < 1 ? { transform: `scale(${scale})`, transformOrigin: 'top left', width: `${100 / scale}%` } : undefined}>
+          {board}
+        </div>
+      </div>
+    </div>
+  );
+
+  const extras = (
+    <>
       <FlowList model={model} />
       <div ref={detail} className="im-dwrap">
         {selNode && <Detail n={selNode} model={model} now={now} onClose={() => setSel(null)} onOpenCards={onOpenCards} />}
         {selVercel && <VercelDetail v={selVercel} onClose={() => setSel(null)} />}
       </div>
       <Ledger flows={model.flows} model={model} sel={sel} onPick={(id) => setSel(id)} />
+    </>
+  );
+
+  const [extrasHost, setExtrasHost] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    setExtrasHost(sheet ? null : document.getElementById('ov-infra-extras'));
+  }, [sheet]);
+  const extrasView = extrasHost ? createPortal(extras, extrasHost) : (phone && !sheet ? null : extras);
+
+  if (phone && !sheet) {
+    return (
+      <section className="im im-sum" ref={root} data-testid="infra-map" data-read={model.read} data-motion={motion ? 'on' : 'off'} data-compact="1" aria-label="인프라 구조도">
+        <h2 className="im-h">인프라 구조도</h2>
+        <p className="im-lead">{model.head.lead}</p>
+        {chips.length > 0 && (
+          <ul className="im-sum-chips" aria-label="주의 장비">
+            {chips.map((c) => (
+              <li key={c.id}><button type="button" className="im-sum-chip" data-tone={c.tone} onClick={() => { setSheet(true); openFromMap(c.id.startsWith('flow:') ? 'hdd' : c.id); }}>{c.name}</button></li>
+            ))}
+          </ul>
+        )}
+        <button type="button" className="im-open-map" data-testid="im-open-map" onClick={() => setSheet(true)}>지도 열기</button>
+        {extrasView}
+      </section>
+    );
+  }
+
+  return (
+    <section className={`im${sheet ? ' im-in-sheet' : ''}`} ref={root} data-testid="infra-map" data-read={model.read} data-motion={motion ? 'on' : 'off'} aria-label="인프라 구조도">
+      {sheet && createPortal(
+        <div className="im-sheet" role="dialog" aria-modal="true" aria-label="인프라 구조도" data-testid="im-sheet">
+          <button type="button" className="im-sheet-back" aria-label="지도 닫기" onClick={() => setSheet(false)} />
+          <div className="im-sheet-panel">
+            <div className="im-sheet-bar"><h2 className="im-h">인프라 구조도</h2><button type="button" className="im-sheet-x" onClick={() => setSheet(false)}>닫기</button></div>
+            <div className="im-sheet-body">
+              {diagram}
+              {extras}
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
+      {!sheet && diagram}
+      {!sheet && extrasView}
     </section>
   );
 }
 
-/** Motion is on unless the reader asked for less, and only while the map is on screen (nothing paints off screen). */
+const PHONE_MAP_Q = '(max-width: 760px)';
+const FIT_Q = '(min-width: 1280px)';
+const FIT_MAX = 620;
+
+function mq(q: string): MediaQueryList | null {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(q) : null;
+}
+
+function usePhoneMap(): boolean {
+  const [on, setOn] = useState(() => !!mq(PHONE_MAP_Q)?.matches);
+  useEffect(() => {
+    const m = mq(PHONE_MAP_Q);
+    if (!m?.addEventListener) return;
+    const f = () => setOn(m.matches);
+    m.addEventListener('change', f);
+    return () => m.removeEventListener('change', f);
+  }, []);
+  return on;
+}
+
+function useFitOn(): boolean {
+  const [on, setOn] = useState(() => !!mq(FIT_Q)?.matches);
+  useEffect(() => {
+    const m = mq(FIT_Q);
+    if (!m?.addEventListener) return;
+    const f = () => setOn(m.matches);
+    m.addEventListener('change', f);
+    return () => m.removeEventListener('change', f);
+  }, []);
+  return on;
+}
+
+function useFitBoard(enabled: boolean, top: RefObject<HTMLDivElement | null>, board: RefObject<HTMLDivElement | null>): number {
+  const [scale, setScale] = useState(1);
+  useLayoutEffect(() => {
+    if (!enabled) { setScale(1); return; }
+    const topEl = top.current;
+    const boardEl = board.current;
+    if (!topEl || !boardEl) return;
+    const measure = () => {
+      const head = topEl.querySelector('.im-head') as HTMLElement | null;
+      const budget = FIT_MAX - (head?.offsetHeight ?? 0) - 12;
+      const h = boardEl.offsetHeight || boardEl.scrollHeight;
+      setScale(h > budget && budget > 80 ? Math.max(0.5, budget / h) : 1);
+    };
+    measure();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    ro?.observe(boardEl);
+    ro?.observe(topEl);
+    window.addEventListener('resize', measure);
+    return () => { ro?.disconnect(); window.removeEventListener('resize', measure); };
+  }, [enabled, top, board]);
+  return scale;
+}
+
+function warnChips(model: InfraMapModel): { id: string; name: string; tone: string }[] {
+  const out: { id: string; name: string; tone: string }[] = [];
+  const { head } = model;
+  if (head.leadId && (head.tone === 'warn' || head.tone === 'bad')) {
+    const n = model.nodes.find((x) => x.def.id === head.leadId);
+    out.push({ id: head.leadId, name: n?.def.name ?? head.lead, tone: head.tone });
+  }
+  for (const r of head.rest) {
+    if (out.length >= 3) break;
+    if (out.some((c) => c.id === r.id)) continue;
+    out.push({ id: r.id, name: r.name, tone: r.tone });
+  }
+  return out.slice(0, 3);
+}
+
+
 export function useMotion(ref: RefObject<HTMLElement | null>): boolean {
   const query = () => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null);
   const [reduce, setReduce] = useState(() => query()?.matches ?? false);
@@ -473,7 +619,7 @@ function VercelRow({ v, sel, onPick }: { v: VercelDef; sel: string | null; onPic
   return (
     <li>
       <button type="button" className="im-vr" data-node={id} data-dep={v.dep} data-broken={v.broken ? '1' : '0'} aria-pressed={sel === id} onClick={() => onPick(id)} data-testid={`im-node-${id}`}>
-        <span className="im-vn">{v.name}</span>
+        <span className="im-vn" title={v.name}>{v.name}</span>
         <span className="im-vd">{v.dep === 'linux' ? (v.broken ? '끊김?' : '리눅스') : v.dep === 'aws' ? 'AWS DB' : v.dep === 'unknown' ? '미확인' : '독립'}</span>
       </button>
     </li>
@@ -506,6 +652,11 @@ function FlowList({ model }: { model: InfraMapModel }) {
 
 const CARD_OF: Record<string, string | null> = { hdd: 'ib-backup', nas: 'ib-tailnet', evo: 'ib-tailnet', s3: null, watch: 'ib-sec-aws' };
 
+function cardTargetOf(n: NodeLive): string | null {
+  return n.def.id in CARD_OF ? CARD_OF[n.def.id]! : n.def.live.kind === 'device' ? `ib-card-${n.def.live.slot}` : null;
+}
+
+
 /** 「오늘 04:00」 · 「내일 03:23」 · 「12/13 01:00」 — short enough for a table cell (Seoul time). */
 const KST_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' });
 const KST_T = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -534,7 +685,7 @@ function DHead({ n, onClose, sub }: { n: NodeLive; onClose: () => void; sub?: st
 
 function Detail(p: { n: NodeLive; model: InfraMapModel; now: number; onClose: () => void; onOpenCards: (target: string | null) => void }) {
   const { n, onOpenCards } = p;
-  const card = n.def.id in CARD_OF ? CARD_OF[n.def.id]! : n.def.live.kind === 'device' ? `ib-card-${n.def.live.slot}` : null;
+  const card = cardTargetOf(n);
   const body = n.def.id === 'hdd' ? <HddBody {...p} /> : n.def.live.kind === 'llm' ? <LlmBody {...p} /> : n.def.live.kind === 'nas' ? <NasBody {...p} /> : <DeviceBody {...p} />;
   return (
     <div className="im-detail" data-testid="im-detail" data-lamp={n.lamp} role="region" aria-label={`${n.def.name} 자세히`}>

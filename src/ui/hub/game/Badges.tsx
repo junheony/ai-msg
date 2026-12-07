@@ -19,6 +19,11 @@ export function BadgeGrid({ items, earnedAt }: { items: readonly HubAchievement[
       <span className="gm-badge-l">{a.label}</span>
       <span className="gm-badge-r">{a.rule}</span>
       <span className="gm-badge-d">{a.earned ? `획득${earnedAt?.[a.id] ? ` · ${md(earnedAt[a.id]!)}` : ''}${a.detail ? ` · ${a.detail}` : ''}` : a.detail}</span>
+      {!a.earned && (
+        <span className="gm-badge-bar" role="progressbar" aria-label={`${a.label} 진행`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((a.progress ?? 0.3) * 100)}>
+          <i style={{ width: `${Math.round((a.progress ?? 0.3) * 100)}%` }} />
+        </span>
+      )}
     </li>
   );
   return (
@@ -38,6 +43,19 @@ export function BadgeToast({ game }: { game: HubGame | undefined }) {
   const seenApi = ctl?.feed.api.seenBadges;
   const done = useRef(new Set<string>());
   const [shown, setShown] = useState<HubAchievement[] | null>(null);
+  const timer = useRef<number | null>(null);
+  const hideAt = useRef(0);
+  const left = useRef(4000);
+  const arm = () => {
+    hideAt.current = Date.now() + left.current;
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setShown(null), left.current);
+  };
+  const pause = () => {
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = null;
+    left.current = Math.max(0, hideAt.current - Date.now());
+  };
   const fresh = game && game.badgeSeen ? game.achievements.filter((a) => a.earned && !game.badgeSeen!.includes(a.id) && !done.current.has(a.id)) : [];
   const key = fresh.map((a) => a.id).join(',');
   useEffect(() => {
@@ -47,13 +65,14 @@ export function BadgeToast({ game }: { game: HubGame | undefined }) {
     for (const a of fresh) done.current.add(a.id);
     setShown(fresh);
     void seenApi(fresh.map((a) => a.id)).catch(() => undefined);
-    const t = setTimeout(() => setShown(null), 4000);
-    return () => clearTimeout(t);
+    left.current = 4000;
+    arm();
+    return () => { if (timer.current) window.clearTimeout(timer.current); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the ids
   }, [key, seenApi]);
   if (!shown) return null;
   return (
-    <p className={`gm-toast${reducedMotion() ? ' still' : ''}`} role="status" data-testid="badge-toast">
+    <p className={`gm-toast${reducedMotion() ? ' still' : ''}`} role="status" data-testid="badge-toast" onMouseEnter={pause} onMouseLeave={arm} onFocus={pause} onBlur={arm}>
       <span className="gm-toast-i" aria-hidden="true"><GameIcon name="medal" size={22} /></span>
       <span><b>업적 얻음</b> {shown[0]!.label}{shown.length > 1 ? ` 외 ${shown.length - 1}개` : ''}</span>
     </p>

@@ -120,7 +120,7 @@ describe('한눈에: 버튼', () => {
     expect(mergeApprove).not.toHaveBeenCalled();
     const dialog = await screen.findByRole('alertdialog');
     // the dialog's title is what 승인 changes (X 팁 2026-11-16): not merged now — after the next check passes
-    expect(within(dialog).getByRole('heading').textContent).toBe('이 변경 → 검사 통과 시 메인에 합쳐져요');
+    expect(within(dialog).getByRole('heading').textContent).toBe('이 변경을 승인하면 검사 통과 시 메인에 합쳐져요');
     fireEvent.click(within(dialog).getByRole('button', { name: '머지 승인' }));
     await waitFor(() => expect(mergeApprove).toHaveBeenCalledWith('held'));
     expect(await screen.findByText('다음 자동 점검 때 머지해요')).toBeTruthy();
@@ -289,7 +289,7 @@ describe('한눈에: 승인 카드는 결과를 보여 준다 (X 팁 2026-11-16)
   it('the pinned card\'s title is what 승인 changes, with this card\'s scope and undo', async () => {
     await home(ctlApi(REAL));
     const q = screen.getByTestId('hud-quest');
-    expect(within(q).getByTestId('q-then').textContent).toBe('Unity Hub 로그인 → 터미널의 기다리던 작업이 이어져요');
+    expect(within(q).getByTestId('q-then').textContent).toBe('Unity Hub 로그인을 승인하면 터미널의 기다리던 작업이 이어져요');
     expect(within(q).getByTestId('q-scope').textContent).toBe('이 요청 1건만');
     expect(within(q).getByTestId('q-undo').textContent).toBe('되돌릴 것 없음');
   });
@@ -298,9 +298,9 @@ describe('한눈에: 승인 카드는 결과를 보여 준다 (X 팁 2026-11-16)
     await home(ctlApi(REAL));
     const rows = [...screen.getByTestId('gl-decide').querySelectorAll('.gl-own-t')].map((r) => r.textContent);
     expect(rows).toEqual([
-      expect.stringMatching(/^영상 공장 새 버전 → 실제 서버에 올라가요 · 이 요청 1건만 · 되돌리기 가능 · /),
-      expect.stringMatching(/^Hermes → 한 번 다시 켜져요 · 이 요청 1건만 · 되돌리기 가능 · /),
-      expect.stringMatching(/^이 변경 → 검사 통과 시 메인에 합쳐져요 · 이 요청 1건만 · 되돌리기 가능 · /),
+      expect.stringMatching(/^영상 공장 새 버전을 승인하면 실제 서버에 올라가요 · 이 요청 1건만 · 되돌리기 가능 · /),
+      expect.stringMatching(/^Hermes를 승인하면 한 번 다시 켜져요 · 이 요청 1건만 · 되돌리기 가능 · /),
+      expect.stringMatching(/^이 변경을 승인하면 검사 통과 시 메인에 합쳐져요 · 이 요청 1건만 · 되돌리기 가능 · /),
     ]);
     const shown = [...screen.getByTestId('gl-decide').querySelectorAll('.q-title, .q-chips, .gl-own-t')].map((e) => e.textContent).join('\n');
     expect(shown).not.toMatch(DEV);
@@ -313,7 +313,7 @@ describe('한눈에: 승인 카드는 결과를 보여 준다 (X 팁 2026-11-16)
     fireEvent.click(within(row).getByRole('button', { name: '보기' }));
     fireEvent.click(within(row).getByRole('button', { name: '승인' }));
     const dialog = await screen.findByRole('alertdialog');
-    expect(within(dialog).getByRole('heading').textContent).toBe('영상 공장 새 버전 → 실제 서버에 올라가요');
+    expect(within(dialog).getByRole('heading').textContent).toBe('영상 공장 새 버전을 승인하면 실제 서버에 올라가요');
     expect(within(dialog).getByTestId('confirm-scope').textContent).toBe('이 요청 1건만 · 되돌리기 가능');
   });
 

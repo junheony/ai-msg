@@ -46,16 +46,45 @@ import { DECIDE_HASH } from './attention';
 
 
 /** 해결 기록: a 주의 that left, struck through, with how long it stood. */
+function groupResolved(items: HubResolved[]): HubResolved[][] {
+  const map = new Map<string, HubResolved[]>();
+  for (const r of items) {
+    const arr = map.get(r.text) ?? [];
+    arr.push(r);
+    map.set(r.text, arr);
+  }
+  return [...map.values()];
+}
+
+function resolvedRow(r: HubResolved, now: number) {
+  return (
+    <li key={`${r.mode}-${r.resolvedAt}-${r.text}`} className={r.level}>
+      <span className="t"><i className="ov-dot-ok" aria-hidden="true" /><b className="hub-who">{r.modeName}</b><span>{plain(r.text)}</span><span className="hint">{spanText(r.tookMs)} 만에 해결</span></span>
+      <span className="at">{relTime(r.resolvedAt, now)}</span>
+    </li>
+  );
+}
+
 function Resolved({ items, now }: { items: HubResolved[]; now: number }) {
   if (items.length === 0) return <p className="ov-none">아직 없음</p>;
+  const groups = groupResolved(items).slice(0, 8);
   return (
     <ul className="ov-resolved" aria-label="해결 기록">
-      {items.map((r) => (
-        <li key={`${r.mode}-${r.resolvedAt}-${r.text}`} className={r.level}>
-          <span className="t"><i className="ov-dot-ok" aria-hidden="true" /><b className="hub-who">{r.modeName}</b><span>{plain(r.text)}</span><span className="hint">{spanText(r.tookMs)} 만에 해결</span></span>
-          <span className="at">{relTime(r.resolvedAt, now)}</span>
-        </li>
-      ))}
+      {groups.map((g) => {
+        if (g.length === 1) return resolvedRow(g[0]!, now);
+        const avg = Math.round(g.reduce((s, r) => s + r.tookMs, 0) / g.length);
+        const latest = g.reduce((a, b) => (Date.parse(a.resolvedAt) >= Date.parse(b.resolvedAt) ? a : b));
+        return (
+          <li key={g[0]!.text} className={`ov-resolved-g ${latest.level}`}>
+            <details>
+              <summary>
+                <span className="t"><i className="ov-dot-ok" aria-hidden="true" /><span>{plain(g[0]!.text)} ×{g.length} · 평균 {spanText(avg)} 만에 해결 · 최근 {relTime(latest.resolvedAt, now)}</span></span>
+              </summary>
+              <ul>{g.map((r) => resolvedRow(r, now))}</ul>
+            </details>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -341,9 +370,12 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   const openInfraCard = (target: string | null) => {
     const fold = document.getElementById('ov-fold-infra');
     if (fold instanceof HTMLDetailsElement) fold.open = true;
-    const el = target ? document.querySelector(`#ov-fold-infra [data-testid="${CSS.escape(target)}"]`) : null;
-    if (el instanceof HTMLDetailsElement) el.open = true;
-    (el ?? fold)?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    const go = () => {
+      const el = target ? document.querySelector(`#ov-fold-infra [data-testid="${CSS.escape(target)}"]`) : null;
+      if (el instanceof HTMLDetailsElement) el.open = true;
+      (el ?? fold)?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    };
+    requestAnimationFrame(go);
   };
   // 확인 필요 → one request card: #decide=<id> brings it into view (the pinned card, else its row in 승인함 전체), once
   const loaded = status !== null;
@@ -392,11 +424,6 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
       {status && (
         <>
           <InfraMap view={infra} now={now} onOpenCards={openInfraCard} onRetry={retryInfra} attemptAt={infraAt} />
-          {/* the per-machine cards, folded under the map (구조도 2026-12-07): a machine on the map opens them at its own card */}
-          <details className="sec ov-fold" id="ov-fold-infra" data-testid="ov-fold-infra">
-            <summary><span className="sec-title">장비별 상세 카드</span><span className="n">디스크·스왑·경고 전체, 테일넷 기기 목록</span></summary>
-            <div className="b"><InfraStrip view={infra} now={now} /></div>
-          </details>
           <Glance st={st} feed={ctl?.feed ?? null} runs={runs} now={now} held={held} onHold={hold} onUnhold={unhold}
             onReport={(id) => { const r = runs?.find((x) => x.id === id); if (r) setReport(r); }} onNext={onNext} onOpenInbox={() => openFold('ov-fold-inbox')}
             modes={modes} game={game} onOpenMode={(m) => onOpenMode(m as HubModeKey)}
@@ -475,7 +502,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
                     <DoneHeatmap doneByDay={game.doneByDay} today={today} />
                     <RecordCard records={game.records} today={today} />
                   </div>
-                  <Resolved items={game.resolved.slice(0, 8)} now={now} />
+                  <Resolved items={game.resolved} now={now} />
                   <BadgeGrid items={game.achievements} earnedAt={game.badgeEarnedAt} />
                   <p className="gx-foot">무장애와 해결 기록은 한국 날짜 기준, 최근 90일. 10분 안에 사라진 알림은 해결로 세지 않아요.</p>
                 </div>
@@ -492,6 +519,13 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
                   <div><span>갱신</span><b>{pushOn ? '변화가 있을 때마다 바로 (15초마다 점검)' : '15초마다 확인'}</b></div>
                   <div><span>상태 뜻</span><b>{Object.values(STATE_LABEL).join(' / ')}</b></div>
                 </div>
+              </div>
+            </details>
+            <details className="sec ov-fold" id="ov-fold-infra" data-testid="ov-fold-infra">
+              <summary><span className="sec-title">인프라 자세히</span><span className="n">장비별 상세, 내 인프라, AWS 서버</span></summary>
+              <div className="b">
+                <div id="ov-infra-extras" />
+                <InfraStrip view={infra} now={now} />
               </div>
             </details>
           </div>

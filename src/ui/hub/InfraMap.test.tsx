@@ -8,7 +8,7 @@ import { InfraMap, slotText } from './InfraMap';
 import { FLOWS, MAP_NODES, MOVING_SAY, NAS_SPEC, buildInfraMap, josaGa, specShort } from './infraMap';
 import { buildInfraView, type FeedInput, type InfraView } from '../../shared/infra-health';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const NOW = Date.parse('2026-12-07T00:30:00Z');
 const iso = (m: number) => new Date(NOW - m * 60_000).toISOString();
 const dev = (id: string, name: string, o: Record<string, unknown> = {}) => ({ id, name, online: true, cpu_pct: 20, load1: 1, cores: 4, mem_total_gb: 16, mem_avail_gb: 8, swap_pct: 5, measured_at: iso(1), disks: [{ mount: '/', used_pct: 40, avail_gb: 100 }], ...o });
@@ -183,6 +183,24 @@ describe('InfraMap (screen)', () => {
     expect(screen.getByTestId('im-when').textContent).toBe('실측 읽는 중');
     expect(screen.getByTestId('im-node-linux').textContent).toContain('읽는 중');
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+  it('Vercel 이름에는 잘릴 때 쓸 title이 있어요', () => {
+    render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
+    const names = [...screen.getByTestId('infra-map').querySelectorAll('.im-vn')] as HTMLElement[];
+    expect(names.length).toBeGreaterThan(0);
+    for (const n of names) expect(n.getAttribute('title')).toBe(n.textContent);
+  });
+  it('390: a summary card opens the full map in a sheet', () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('max-width: 760px'), media: q, addEventListener() {}, removeEventListener() {} }));
+    render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
+    const map = screen.getByTestId('infra-map');
+    expect(map.classList.contains('im-sum')).toBe(true);
+    expect(screen.getByTestId('im-open-map').textContent).toBe('지도 열기');
+    expect(map.querySelector('.im-board')).toBeNull();
+    fireEvent.click(screen.getByTestId('im-open-map'));
+    expect(screen.getByTestId('im-sheet')).toBeTruthy();
+    expect(screen.getByTestId('im-sheet').querySelector('.im-board')).toBeTruthy();
+    vi.unstubAllGlobals();
   });
 });
 

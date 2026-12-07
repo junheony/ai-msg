@@ -60,7 +60,7 @@ describe('resultShareOf — what the card says will happen', () => {
     expect(resultShareOf(liveRail)).toBe('머지');
     const b = decideBucketOf(liveRail, {});
     expect(b.share).toBe('머지');
-    expect(consequenceOf(liveRail, b.share!, { branch: b.branch }).then).toBe('이 변경 → 메인에 합쳐져요');
+    expect(consequenceOf(liveRail, b.share!, { branch: b.branch }).then).toBe('이 변경을 승인하면 메인에 합쳐져요');
     expect(consequenceOf(liveRail, b.share!, { branch: b.branch }).undo).toBe('되돌리기 가능');
     // the owner reads plain words only — no branch, slug, hash or status code on the top card
     const c = consequenceOf(liveRail, b.share!, { branch: b.branch });
