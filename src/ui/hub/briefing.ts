@@ -364,8 +364,60 @@ export function stallName(root: string, run: string | null | undefined, runs: Ru
   if (assign) return `${GOAL_TAB[assign[1]!] ?? HUB_MODES.find((d) => d.id === assign[1])?.short ?? ''} 알림 맡김`.trim();
   const r = runs?.find((x) => x.id === root) ?? runs?.find((x) => x.id === run);
   if (r) return runText(r);
+  const tabOnly = tabWordOf(root);
+  if (tabOnly && looksRawId(root)) return tabOnly;
   const named = sayOrNull(slugName(root.replace(/^[a-z]+:/, '')));
-  return named && !isTechnical(named) ? named : '자동 작업';
+  return named && !isTechnical(named) && !looksRawId(named) ? named : (tabOnly || '자동 작업');
+}
+
+/** A raw job/loop id such as `yapping 12 04:2` or `goal:…`, not a human title. */
+export function looksRawId(s: string | null | undefined): boolean {
+  if (!s) return false;
+  const t = s.trim();
+  if (!t) return false;
+  if (/^(?:goal:|jobs:|assign:)/i.test(t)) return true;
+  if (/~\/|(?:^|\s)\d{8}(?:\s|$)/.test(t)) return true;
+  if (/^[a-z][a-z0-9-]*[\s_:-]+\d/i.test(t) && !/[가-힣]/.test(t)) return true;
+  return false;
+}
+
+const TAB_WORD: Record<string, string> = { ...GOAL_TAB, yapping: '야핑' };
+
+function tabWordOf(s: string): string | null {
+  const m = /^([a-z][a-z0-9-]*)/i.exec(s.trim());
+  if (!m) return null;
+  const id = m[1]!.toLowerCase();
+  return TAB_WORD[id] ?? HUB_MODES.find((d) => d.id === id)?.short ?? HUB_MODES.find((d) => d.id === id)?.label ?? null;
+}
+
+/** Shorten a stall text already on the item (never invent a reason). */
+export function stallCauseWord(text: string | null | undefined): string | null {
+  if (!text) return null;
+  const t = text.replace(/\s*\(마지막 \d+점\)\s*$/, '').trim();
+  if (/채점 기준 미달/.test(t)) return '채점 기준 미달';
+  if (!t || looksRawId(t) || isTechnical(t)) return null;
+  return t;
+}
+
+/**
+ * Human title for an attention/stall row, built only from the item's own fields.
+ * Raw ids like `yapping 12 04:2` become e.g. `야핑 · 채점 기준 미달` when the cause is already on the item.
+ */
+export function humanAttnWho(who: string, src: string | null | undefined, text: string, mode: string | null | undefined): string {
+  const srcText = (src ?? '').trim();
+  const whoText = (who ?? '').trim();
+  const rawWho = looksRawId(whoText);
+  const rawSrc = looksRawId(srcText);
+  const prefer = !rawSrc && srcText ? srcText : whoText;
+  const tab = (mode && (TAB_WORD[mode] ?? HUB_MODES.find((d) => d.id === mode)?.short ?? HUB_MODES.find((d) => d.id === mode)?.label)) || tabWordOf(whoText) || tabWordOf(srcText);
+  const cause = stallCauseWord(text);
+  const tabOnly = !!(prefer && tab && (prefer === tab || Object.values(TAB_WORD).includes(prefer) || HUB_MODES.some((d) => d.short === prefer || d.label === prefer)));
+  if (tab && cause && (rawWho || rawSrc || tabOnly || looksRawId(prefer) || !prefer)) return `${tab} · ${cause}`;
+  if (prefer && !looksRawId(prefer)) return prefer;
+  if (tab && cause) return `${tab} · ${cause}`;
+  if (tab) return tab;
+  if (cause) return cause;
+  return '자동 작업';
 }
 
 /** "17일째" / "5시간째" / "40분째" for a standing leak. */

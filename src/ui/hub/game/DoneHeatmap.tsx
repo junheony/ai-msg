@@ -22,8 +22,9 @@ export function heatCells(doneByDay: Readonly<Record<string, number>> | undefine
 
 /** 12주 작업 히트맵 H (doneByDay): 0 · 기록 없는 칸은 외곽선, 1–3 · 4–8 · 9+ 는 초록 28 · 52 · 78%. */
 export function DoneHeatmap({ doneByDay, today, small = false }: { doneByDay: Readonly<Record<string, number>> | undefined; today: string; small?: boolean }) {
-  const cols = heatCells(doneByDay, today);
   const counted = Object.keys(doneByDay ?? {}).length;
+  if (counted === 0) return null;
+  const cols = heatCells(doneByDay, today);
   const total = Object.values(doneByDay ?? {}).reduce((s, n) => s + n, 0);
   return (
     <section className={`gm-heat${small ? ' small' : ''}`} aria-label="12주 작업 기록" data-testid="done-heatmap">

@@ -69,8 +69,11 @@ describe('X tab', () => {
   });
   it('shows only the X card in 내 계정 성과 and says 수집 전 honestly without records', () => {
     render(<XTab mode={{ ...mode, xtg: { ...xtg, ok: false, news: [], watch: [], work: [], tg: [] } }} now={NOW} />);
+    const firstScreen = (re: RegExp) => screen.queryAllByText(re).filter((el) => !el.closest('details'));
+    expect(firstScreen(/읽지 못했어요/)).toHaveLength(0);
+    expect(firstScreen(/예약 기록을 읽지 못했어요/)).toHaveLength(0);
+    expect(firstScreen(/활동 기록을 아직 받지 못했어요/)).toHaveLength(0);
     expect(screen.getAllByRole('article')).toHaveLength(1);
-    expect(screen.getAllByText(/운영 기록을 읽지 못했어요/).length).toBeGreaterThan(0);
   });
 });
 

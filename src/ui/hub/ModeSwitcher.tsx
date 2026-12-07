@@ -88,7 +88,10 @@ export function HubSummary({ status, fetchedAt, error, pushOn }: { status: HubSt
   const ended = game?.endedByDay?.[today];
   const streak = game?.streak;
   const streak7 = game?.achievements?.some((a) => a.id === 'streak7' && a.earned);
-  const identity = game ? `오늘 끝난 작업 ${done ?? '—'}/${ended ?? '—'} · 무장애 ${streak ?? 0}일째` : null;
+  const identity = !game ? null
+    : typeof done === 'number' && typeof ended === 'number'
+      ? `오늘 끝난 작업 ${done}/${ended} · 무장애 ${streak ?? 0}일째`
+      : `무장애 ${streak ?? 0}일째`;
   return (
     // 전역 P0 (2026-11-15): one line of words, not three chips — a dot only where something needs a look; the sync time
     // is the line's tooltip, and only a failed sync says so on the line
@@ -100,7 +103,6 @@ export function HubSummary({ status, fetchedAt, error, pushOn }: { status: HubSt
     </div>
     {identity && (
       <p className="hub-today" data-testid="hub-today-line">
-        <span className="hub-today-k">오늘의 한 줄</span>
         {streak7 && <b className="hub-today-hero">7일 무장애</b>}
         <span>{identity}</span>
       </p>

@@ -16,7 +16,7 @@
  * built here (one call, one set).
  */
 import { ownerDecisionsOf } from './glance';
-import { alertText, BLOCKED_FRESH_MS, endOf, leaksOf, modeLabel, type DecideHeld, type Leak } from './briefing';
+import { alertText, BLOCKED_FRESH_MS, endOf, humanAttnWho, leaksOf, modeLabel, type DecideHeld, type Leak } from './briefing';
 import { isHidden } from './controls/CardButtons';
 import { ownerText, sessionName } from '../../shared/devtext';
 import type { OwnerShare } from '../../shared/owner-share';
@@ -179,7 +179,7 @@ function stuckRows(input: AttnInput, paused: ReadonlySet<string>, left: AttnLeft
     const known = l.kind === 'blocked' ? !!(r?.reason?.trim() || r?.humanSummary?.trim()) : !!l.sub;
     const why = known && l.sub ? ownerText(l.sub) : UNVERIFIED_WHY;
     return {
-      key: `stuck:${l.key}`, kind: 'stuck' as const, status: known ? 'blocked' as const : 'unverified' as const, who: ownerText(l.src ?? l.who) || '자가 개선 루프', text: ownerText(l.text),
+      key: `stuck:${l.key}`, kind: 'stuck' as const, status: known ? 'blocked' as const : 'unverified' as const, who: humanAttnWho(ownerText(l.who), l.src ? ownerText(l.src) : null, ownerText(l.text), l.mode) || '자가 개선 루프', text: ownerText(l.text),
       sub: names ? `${why} · ${ownerText(names)}` : why,
       since: l.since, count: l.group?.length ?? 1, go, sessionId: r?.sessionId ?? null,
     };

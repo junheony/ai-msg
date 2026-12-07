@@ -52,7 +52,7 @@ function Resolved({ items, now }: { items: HubResolved[]; now: number }) {
     <ul className="ov-resolved" aria-label="해결 기록">
       {items.map((r) => (
         <li key={`${r.mode}-${r.resolvedAt}-${r.text}`} className={r.level}>
-          <span className="t"><b className="hub-who">{r.modeName}</b><s>{plain(r.text)}</s><span className="hint">{spanText(r.tookMs)} 만에 해결</span></span>
+          <span className="t"><i className="ov-dot-ok" aria-hidden="true" /><b className="hub-who">{r.modeName}</b><span>{plain(r.text)}</span><span className="hint">{spanText(r.tookMs)} 만에 해결</span></span>
           <span className="at">{relTime(r.resolvedAt, now)}</span>
         </li>
       ))}
@@ -400,8 +400,13 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
           <Glance st={st} feed={ctl?.feed ?? null} runs={runs} now={now} held={held} onHold={hold} onUnhold={unhold}
             onReport={(id) => { const r = runs?.find((x) => x.id === id); if (r) setReport(r); }} onNext={onNext} onOpenInbox={() => openFold('ov-fold-inbox')}
             modes={modes} game={game} onOpenMode={(m) => onOpenMode(m as HubModeKey)}
-            {...(act ? { sayOf: (n: number | null) => activityVerdict(act.rows, n), board: <><TodayRings game={game ?? undefined} decided={st?.approvals.decided ?? null} now={now} /><OverviewBoard rows={act.rows} counts={act.counts} seats={seats} now={now} onOpenMode={onOpenMode} /></>, lean: true } : {})}
+            {...(act ? { sayOf: (n: number | null) => activityVerdict(act.rows, n), lean: true } : { lean: true })}
             stamp={<span className="gl-stamp" title={`${KST.format(now)} 기준${ctl ? '' : ' · 읽기 전용'}`}><time className="num">{HM.format(now)}</time><button type="button" className="gl-reload" onClick={onRefresh} disabled={loading} aria-busy={loading} aria-label="지금 새로고침" title="새로고침"><ReloadIcon /></button></span>} />
+          <div className="gm-today-row" data-testid="gm-today-row">
+            <TodayRings game={game ?? undefined} decided={st?.approvals.decided ?? null} now={now} />
+            {game && <StreakStrip game={game} />}
+          </div>
+          {act && <OverviewBoard rows={act.rows} counts={act.counts} seats={seats} now={now} onOpenMode={onOpenMode} />}
           <div className="ov-three ov-rest">
             <LeakBlock leaks={leaks} paused={modes.filter((m) => m.paused)} waits={st?.waits ?? []} now={now} act={leakAct} reportOf={reportOf} onNext={onNext} st={st} old={weeklyOld} />
           </div>
@@ -463,10 +468,9 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
             )}
             {game && (
               <details className="sec ov-fold" id="ov-fold-record">
-                <summary><span className="sec-title">기록과 업적</span><span className="n">무장애 {game.streak}일, 해결 {game.resolved.length}건, 업적 {game.achievements.filter((a) => a.earned).length}/{game.achievements.length}</span></summary>
+                <summary><span className="sec-title">기록과 업적</span><span className="n">무장애 {game.streak}일 · 해결 {game.resolved.length}건</span></summary>
                 <div className="b ov-record">
                   <OpsHealth game={game} />
-                  <StreakStrip game={game} />
                   <div className="gm-record-row" data-testid="gm-record-row">
                     <DoneHeatmap doneByDay={game.doneByDay} today={today} />
                     <RecordCard records={game.records} today={today} />

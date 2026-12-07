@@ -38,6 +38,7 @@ import { BinancePanel } from './binance/BinancePanel';
 import { liveRiskApi, useRiskFeed, type RiskApi } from './risk/api';
 import { RiskBar } from './risk/RiskBar';
 import { TabGameHead } from './game/TabGameHead';
+import { rereadHubTabs } from './controls/TabButtons';
 import { TradingGlance } from './TradingGlance';
 import { TradingLabMenu } from './TradingLabMenu';
 import { liveEdgeVcApi, useEdgeVcFeed, type EdgeVcApi } from './vc/api';
@@ -649,7 +650,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
             : <button type="button" className="pill btn" onClick={onRefresh} disabled={loading} aria-label="지금 새로고침"><ReloadIcon /> <span className="pill-label">{loading ? '불러오는 중…' : '새로고침'}</span></button>}
         </span>
       </header>
-      {mode && <TabGameHead mode={mode} view={view} />}
+      {mode && <TabGameHead mode={mode} view={view} onRetry={() => { onRefresh(); rereadHubTabs(); }} />}
       {trading && (
         <nav ref={trTabs} className="sf-tabs tr-tabs" aria-label="트레이딩 보기" data-testid="hub-trading-tabs">
           <a className="sf-tab" href={SUMMARY_HASH} aria-current={summary ? 'page' : undefined} data-view="summary" title="내 바이낸스 · 게이트 · 페이퍼 북 · 좋은자리 · 원장">요약</a>

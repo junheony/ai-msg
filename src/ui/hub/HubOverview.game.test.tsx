@@ -106,16 +106,33 @@ describe('HubOverview (BRIEF21: three answers)', () => {
 
   it('records and limits are folded under the three answers, closed', () => {
     show({ ...STATUS, game });
-    const fold = screen.getByText('기록과 업적').closest('details')!;
-    expect(fold.open).toBe(false);
-    const streak = within(fold).getByRole('region', { name: '무장애 연속' });
+    const row = screen.getByTestId('gm-today-row');
+    const streak = within(row).getByRole('region', { name: '무장애 연속' });
     expect(streak.textContent).toContain('12');
     expect(within(streak).getByRole('list', { name: '최근 7일' }).querySelectorAll('li')).toHaveLength(7);
+    const fold = screen.getByText('기록과 업적').closest('details')!;
+    expect(fold.open).toBe(false);
+    expect(fold.textContent).toMatch(/무장애 \d+일 · 해결 \d+건/);
+    expect(within(fold).queryByRole('region', { name: '무장애 연속' })).toBeNull();
     expect(within(fold).getByRole('list', { name: '해결 기록' }).textContent).toContain('시세 피드 끊김');
     expect(within(fold).getByRole('list', { name: '업적' }).querySelectorAll('li.earned')).toHaveLength(2);
     const limits = screen.getByText('계정 한도').closest('details')!;
     expect(limits.open).toBe(false);
     expect(within(limits).getByRole('meter', { name: 'Claude A 주간 한도' }).getAttribute('aria-valuenow')).toBe('30');
+  });
+  it('개요 순서: 인프라 지도, 한눈에, 오늘의 고리+무장애 띠, 팀 표, 기록과 업적', () => {
+    show({ ...STATUS, game });
+    const root = screen.getByTestId('hub-overview');
+    const pos = (el: Element | null) => (el ? [...root.querySelectorAll('*')].indexOf(el) : -1);
+    const map = root.querySelector('[data-testid="infra-map"], .im-map, [data-testid="ov-infra"]');
+    const glance = screen.getByTestId('ov-glance');
+    const today = screen.getByTestId('gm-today-row');
+    const board = root.querySelector('[data-testid="overview-board"], [data-testid="ov-board"], table.ov-board, [data-testid="tab-activity"]');
+    const rec = root.querySelector('#ov-fold-record');
+    expect(pos(glance)).toBeGreaterThan(pos(map) >= 0 ? pos(map) : -1);
+    expect(pos(today)).toBeGreaterThan(pos(glance));
+    if (board) expect(pos(board)).toBeGreaterThan(pos(today));
+    expect(pos(rec)).toBeGreaterThan(pos(today));
   });
   it('BRIEF22: a mode the owner paused is not a leak nor the headline; it says 멈춤 and since when', () => {
     const modes = STATUS.modes.map((m) => m.id === 'ops'

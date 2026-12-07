@@ -13,7 +13,7 @@ const pctText = (v: number | null) => (v === null ? '못 읽음' : `${Math.round
 export function OpsHealth({ game }: { game: HubGame }) {
   const ops = game.ops;
   const [open, setOpen] = useState(false);
-  if (!ops) return null;
+  if (!ops || ops.score === null) return null;
   const ch = game.stageChange;
   const ranked = PART.map((p) => ({ p, v: ops[p.key] })).filter((x) => x.v !== null);
   const driver = !ch || !ranked.length ? null : ch.to < ch.from

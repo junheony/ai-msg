@@ -34,6 +34,9 @@ export function loadTab(api: CtlApi, mode: string, force = false): Promise<void>
 }
 
 /** The tab's view, shared by every piece on the page. */
+export const HUB_REREAD = 'hub-reread';
+export function rereadHubTabs(): void { window.dispatchEvent(new Event(HUB_REREAD)); }
+
 export function useTab(mode: string): { view: TabView | null; error: string | null; refresh: () => void } {
   const ctl = useCtl();
   const api = ctl?.feed.api;
@@ -46,7 +49,13 @@ export function useTab(mode: string): { view: TabView | null; error: string | nu
   const snap = useSyncExternalStore(subscribe, () => e.at);
   useEffect(() => { if (api && Date.now() - e.at > 5_000) void loadTab(api, mode); }, [api, mode, e]);
   void snap;
-  return { view: e.view, error: e.error, refresh: () => { if (api) void loadTab(api, mode, true); } };
+  const refresh = () => { if (api) void loadTab(api, mode, true); };
+  useEffect(() => {
+    const on = () => refresh();
+    window.addEventListener(HUB_REREAD, on);
+    return () => window.removeEventListener(HUB_REREAD, on);
+  }, [api, mode]);
+  return { view: e.view, error: e.error, refresh };
 }
 
 /** The newest press on an item of this tab. */

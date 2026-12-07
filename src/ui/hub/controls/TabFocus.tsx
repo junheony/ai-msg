@@ -33,6 +33,8 @@ export interface TabFocusFacts {
   side?: ReactNode;
   /** a small strip under the one card (영상: the channel row); on a narrow screen it follows `side` */
   after?: ReactNode;
+  /** Hide the '불러오지 못했어요' line (the tab head already shows one named chip + 다시 읽기). */
+  hideError?: boolean;
 }
 
 /** 지금 상태 placeholders the server writes when a tab has no status line of its own: not a conclusion. */
@@ -85,7 +87,7 @@ export function TabFocus({ mode, facts }: { mode: string; facts: TabFocusFacts }
       )}
       {facts.meta && <p className="tf-meta">{facts.meta}</p>}
       {hasTab && !view && (error
-        ? <p className="tf-err" role="status">다음 할 일을 불러오지 못했어요 · <button type="button" className="tf-retry" onClick={refresh}>다시 시도</button></p>
+        ? (facts.hideError ? null : <p className="tf-err" role="status">다음 할 일을 불러오지 못했어요 · <button type="button" className="tf-retry" onClick={refresh}>다시 시도</button></p>)
         : late && <div className="tf-wait" aria-busy="true" aria-label="다음 할 일을 고르는 중" />)}
       {facts.pin}
       {view && pinned && (

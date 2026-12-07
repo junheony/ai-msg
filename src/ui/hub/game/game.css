@@ -1,5 +1,11 @@
 /* 게이미피케이션 부품 (고리·게이지·띠·히트맵·기록·운영 건강·업적). 색은 var(--토큰)만. 알파는 칸 안쪽 <i> 의 opacity 로 낸다. */
 .gm-rings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0; }
+.gm-rings[data-n="1"] { grid-template-columns: max-content; justify-content: start; }
+.gm-rings[data-n="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.gm-today-row { display: flex; align-items: flex-start; gap: 24px 32px; flex-wrap: wrap; margin: 0 0 16px; }
+.gm-today-row .gm-rings { flex: 1 1 240px; min-width: 0; }
+.gm-today-row .gm-streak { flex: 0 1 auto; margin: 0; }
+@media (max-width: 720px) { .gm-today-row { flex-direction: column; gap: 16px; } }
 .gm-ring { display: flex; align-items: center; gap: 12px; margin: 0; min-width: 0; }
 .gm-ring-svg { position: relative; flex: none; }
 .gm-ring-svg svg { display: block; }
@@ -69,7 +75,7 @@
 .gm-rec-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .gm-rec { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: 10px; background: var(--bg-raised); border: 0; }
 .gm-rec-l { font-size: 12px; color: var(--muted); }
-.gm-rec-v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.gm-rec-v { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
 .gm-rec.ok .gm-rec-v { color: var(--ok); }
 .gm-rec.bad .gm-rec-v { color: var(--danger); }
 .gm-rec-s { font-size: 12px; color: var(--muted); }
@@ -125,7 +131,11 @@
 .gm-oldest b { color: var(--fg-strong); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* 탭 머리 고리·7일 띠·3겹 고리·단계 칸 */
-.gm-tabhead { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px 24px; margin: 0 0 16px; }
+.gm-tabhead { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px 24px; margin: 0; padding: 0 0 12px; min-height: 0; }
+.gm-tabhead:has(.gm-unread):not(:has(.gm-ring)):not(:has(.gm-gauge)):not(:has(.gm-days)):not(:has(.gm-tabhead-stages)) { align-items: center; gap: 8px 12px; padding: 0 0 8px; min-height: 0; }
+.gm-unread-wrap { display: inline-flex; align-items: center; gap: 8px; width: fit-content; min-height: 0; }
+.gm-reread { appearance: none; margin: 0; padding: 0 10px; height: 28px; border: 0; border-radius: 8px; background: var(--accent-soft); color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.gm-reread:hover { background: var(--accent); color: var(--accent-fg); }
 .gm-tabhead-stages { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1 1 240px; }
 .gm-days { display: flex; flex-direction: column; gap: 8px; }
 .gm-days-l { margin: 0; font-size: 13px; color: var(--muted); }
@@ -153,7 +163,7 @@
   .gm-triple .gm-ring-arc { transition: none; }
 }
 
-.gm-unread { display: inline-flex; align-items: center; width: fit-content; height: 28px; padding: 0 10px; border-radius: 8px; background: var(--hub-warn-soft); color: var(--warn); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.gm-unread { display: inline-flex; align-items: center; width: fit-content; height: 28px; padding: 0 10px; border-radius: 8px; background: var(--gauge-warn-fill); color: var(--gauge-warn); font-size: 13px; font-weight: 600; white-space: nowrap; }
 .gm-ring.zero .gm-ring-v { color: var(--muted); }
 .gm-record-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; }
 .gm-record-row .gm-heat, .gm-record-row .gm-records { flex: 1 1 280px; min-width: 0; }

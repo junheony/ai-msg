@@ -6,7 +6,7 @@
 .qr-card-head h3 { margin: 0; min-width: 0; font-size: 16px; font-weight: 700; line-height: 24px; color: var(--fg-strong); overflow-wrap: anywhere; }
 .qr-badge { display: inline-flex; align-items: center; flex: none; height: 24px; margin-right: 10px; padding: 0 10px; border-radius: 999px; vertical-align: 1px; font-size: 13px; font-weight: 600; line-height: 1; color: var(--fg); background: var(--bg-raised); white-space: nowrap; }
 .qr-badge.ok { color: var(--accent); background: var(--accent-soft); } /* 확정 = info (accent) */
-.qr-badge.warn { color: var(--gauge-warn); background: var(--gauge-warn-soft); } /* 진행 중 */
+.qr-badge.warn { color: var(--gauge-warn); background: var(--gauge-warn-fill); } /* 진행 중 */
 .qr-badge.bad { color: var(--q-down); background: var(--hub-bad-soft); }
 .qr-period { margin: 6px 0 0; font-size: 14px; font-weight: 500; line-height: 20px; color: var(--fg); }
 .qr-meta { margin: 2px 0 0; font-size: 13px; font-weight: 400; line-height: 18px; color: #9DB2DE; overflow-wrap: anywhere; cursor: default; }

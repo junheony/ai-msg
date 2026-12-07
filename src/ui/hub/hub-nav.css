@@ -47,3 +47,15 @@
 @media (max-width: 720px) {
   .hub-page:not(.ov) .ph h1 { font-size: calc(20px * var(--font-scale, 1)); }
 }
+
+/* 1024 (icon) rail: a ? legend at the bottom explaining dots and the 정하실 일 ring */
+.rail-legend { display: none; margin-top: auto; position: relative; }
+@media (min-width: 721px) and (max-width: 1100px) {
+  .rail-legend { display: block; align-self: center; width: 28px; }
+  .rail-legend > summary { list-style: none; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: 8px auto 0; border-radius: 50%; background: var(--bg-raised); color: var(--muted); font-size: 14px; font-weight: 700; cursor: pointer; }
+  .rail-legend > summary::-webkit-details-marker { display: none; }
+  .rail-legend-pop { position: absolute; left: calc(100% + 8px); bottom: 0; z-index: 20; min-width: 168px; padding: 10px 12px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line-strong); color: var(--fg); font-size: 12px; line-height: 1.45; box-shadow: var(--raise); }
+  .rail-legend-pop p { margin: 0 0 6px; }
+  .rail-legend-pop p:last-child { margin: 0; }
+  .rail-legend-pop .hub-dot { position: static; display: inline-block; width: 7px; height: 7px; margin: 0 2px 1px 0; vertical-align: middle; }
+}

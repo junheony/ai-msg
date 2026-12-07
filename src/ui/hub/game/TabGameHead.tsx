@@ -7,26 +7,31 @@ import { StageCells } from './StageCells';
 import { TripleRing } from './TripleRing';
 import { closestYpp, fractionPct, kpiByLabel, nexusHit, parseFraction, tgNum } from './tabHead';
 
-/** One header chip when a tab-head metric could not be read. Never a dashed empty ring. */
-export function UnreadChip({ testId = 'gm-unread' }: { testId?: string }) {
-  return <span className="gm-unread" data-testid={testId} role="status">못 읽음</span>;
+/** One header chip when a tab-head metric could not be read. Names what failed. Never a dashed empty ring. */
+export function UnreadChip({ label, testId = 'gm-unread', onRetry }: { label: string; testId?: string; onRetry?: () => void }) {
+  return (
+    <span className="gm-unread-wrap" data-testid={testId} role="status">
+      <span className="gm-unread">{label}</span>
+      {onRetry && <button type="button" className="gm-reread" data-testid={`${testId}-retry`} onClick={onRetry}>다시 읽기</button>}
+    </span>
+  );
 }
 
 /**
  * Tab-head rings and gauges, fed only from real HubMode fields. Rendered under the page header.
- * A missing or unreadable metric is a single 못 읽음 chip (no ring). A real 0 is a dashed ring labelled 0건.
+ * A missing or unreadable metric is a single named 못 읽음 chip (no ring). A real 0 is a dashed ring labelled 0건.
  */
-export function TabGameHead({ mode, view }: { mode: HubMode; view?: 'x' | 'telegram' }) {
-  const body = headOf(mode, view);
+export function TabGameHead({ mode, view, onRetry }: { mode: HubMode; view?: 'x' | 'telegram'; onRetry?: () => void }) {
+  const body = headOf(mode, view, onRetry);
   if (!body) return null;
   return <div className="gm-tabhead" data-testid={`gm-tabhead-${view ?? mode.id}`}>{body}</div>;
 }
 
-function headOf(mode: HubMode, view?: 'x' | 'telegram'): ReactNode {
+function headOf(mode: HubMode, view: 'x' | 'telegram' | undefined, onRetry?: () => void): ReactNode {
   if (mode.id === 'ops') return opsHead(mode);
   if (mode.id === 'quant') return quantHead(mode);
-  if (mode.id === 'nexus') return nexusHead(mode);
-  if (mode.id === 'yapping') return yappingHead(mode, view);
+  if (mode.id === 'nexus') return nexusHead(mode, onRetry);
+  if (mode.id === 'yapping') return yappingHead(mode, view, onRetry);
   if (mode.id === 'video') return videoHead(mode);
   if (mode.id === 'game') return gameHead(mode);
   return null;
@@ -35,7 +40,7 @@ function headOf(mode: HubMode, view?: 'x' | 'telegram'): ReactNode {
 function opsHead(mode: HubMode) {
   const k = kpiByLabel(mode.page?.kpis, '가동 프린터');
   const f = parseFraction(k?.value);
-  if (!f) return <UnreadChip testId="gm-ops-printers" />;
+  if (!f) return <UnreadChip label="가동 프린터 못 읽음" testId="gm-ops-printers" />;
   return (
     <Ring
       value={fractionPct(f)}
@@ -52,20 +57,19 @@ function opsHead(mode: HubMode) {
 
 function quantHead(mode: HubMode) {
   const k = kpiByLabel(mode.page?.kpis, '최악 낙폭 (mid)');
-  if (!k || k.value === '—') {
-    return <Gauge pct={null} label="최악 낙폭 (mid)" valueText="—" emptyText="한도 정보 없음 → 숫자만" testId="gm-quant-dd" />;
-  }
-  return <Gauge pct={null} label="최악 낙폭 (mid)" valueText={k.value} emptyText="한도 정보 없음 → 숫자만" testId="gm-quant-dd" />;
+  const v = k?.value?.trim();
+  if (!k || !v || v === '—') return null;
+  return <Gauge pct={null} label="최악 낙폭 (mid)" valueText={v} testId="gm-quant-dd" />;
 }
 
-function nexusHead(mode: HubMode) {
+function nexusHead(mode: HubMode, onRetry?: () => void) {
   const rows = mode.nexus?.score?.rows ?? [];
   const hit = nexusHit(rows);
   const days = mode.nexus?.week?.days ?? [];
   if (hit.pct === null && !hit.thin) {
     return (
       <>
-        <UnreadChip testId="gm-nexus-unread" />
+        <UnreadChip label="적중률 못 읽음" testId="gm-nexus-unread" onRetry={onRetry} />
         {days.length > 0 && <DayStrip days={days} label="최근 7일" testId="gm-nexus-week" />}
       </>
     );
@@ -95,12 +99,12 @@ function nexusHead(mode: HubMode) {
   );
 }
 
-function yappingHead(mode: HubMode, view?: 'x' | 'telegram') {
+function yappingHead(mode: HubMode, view: 'x' | 'telegram' | undefined, onRetry?: () => void) {
   if (view === 'telegram') {
     const t = mode.telegram?.today;
     const attempts = t?.attempts ?? null;
     const success = t?.success ?? null;
-    if (attempts === null || success === null) return <UnreadChip testId="gm-tg-success" />;
+    if (attempts === null || success === null) return <UnreadChip label="오늘 전송 성공 못 읽음" testId="gm-tg-success" onRetry={onRetry} />;
     const f = attempts > 0 ? { n: success, d: attempts } : { n: 0, d: 1 };
     return (
       <Ring
@@ -125,10 +129,10 @@ function yappingHead(mode: HubMode, view?: 'x' | 'telegram') {
   const failed = tgNum(mode.xOwn?.today.failed);
   const repliesUnread = done === null || cap === null;
   const postsUnread = posted === null || xCap === null;
-  if (repliesUnread && postsUnread) return <UnreadChip testId="gm-x-unread" />;
+  if (repliesUnread && postsUnread) return <UnreadChip label="오늘 답글·게시 못 읽음" testId="gm-x-unread" onRetry={onRetry} />;
   return (
     <>
-      {repliesUnread ? <UnreadChip testId="gm-x-replies" /> : (
+      {repliesUnread ? <UnreadChip label="오늘 답글 못 읽음" testId="gm-x-replies" onRetry={onRetry} /> : (
         <Ring
           value={cap === 0 ? 0 : fractionPct(rf)}
           goal={100}
@@ -140,7 +144,7 @@ function yappingHead(mode: HubMode, view?: 'x' | 'telegram') {
           testId="gm-x-replies"
         />
       )}
-      {postsUnread ? (repliesUnread ? null : <UnreadChip testId="gm-x-posts" />) : (
+      {postsUnread ? (repliesUnread ? null : <UnreadChip label="오늘 게시 못 읽음" testId="gm-x-posts" onRetry={onRetry} />) : (
         <Ring
           value={xCap === 0 ? 0 : fractionPct(xf)}
           goal={100}
@@ -158,7 +162,7 @@ function yappingHead(mode: HubMode, view?: 'x' | 'telegram') {
 
 function videoHead(mode: HubMode) {
   const y = closestYpp(mode.shorts?.ypp ?? null);
-  if (!y) return <UnreadChip testId="gm-video-ypp" />;
+  if (!y) return <UnreadChip label="수익화 기록 못 읽음" testId="gm-video-ypp" />;
   const layer = (m: { pct: number | null; value: number | null; target: number }, label: string, unit: string): { label: string; pct: number | null; sub?: string } => ({
     label,
     pct: m.pct,

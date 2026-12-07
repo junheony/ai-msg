@@ -50,14 +50,21 @@ describe('TabGameHead uses only real fields', () => {
     const mode = { ...base, id: 'ops' as const, page: { kpis: [] } } as unknown as HubMode;
     const { container } = render(<TabGameHead mode={mode} />);
     expect(container.querySelector('.gm-ring')).toBeNull();
-    expect(screen.getByTestId('gm-ops-printers').textContent).toBe('못 읽음');
+    expect(screen.getByTestId('gm-ops-printers').textContent).toBe('가동 프린터 못 읽음');
   });
-  it('quant: 낙폭은 숫자만, 한도 막대 없음', () => {
+  it('quant: 낙폭은 숫자만, 한도 막대·빈 문구 없음', () => {
     const mode = { ...base, id: 'quant' as const, page: { kpis: [{ label: '최악 낙폭 (mid)', value: '−184만 원' }] } } as unknown as HubMode;
     const { container } = render(<TabGameHead mode={mode} />);
     expect(screen.getByTestId('gm-quant-dd').textContent).toContain('−184만 원');
-    expect(screen.getByTestId('gm-quant-dd').textContent).toContain('한도 정보 없음');
+    expect(screen.getByTestId('gm-quant-dd').textContent).not.toContain('한도 정보 없음');
     expect(container.querySelector('[role="meter"]')).toBeNull();
+  });
+  it('quant: 값 없으면 최악 낙폭·한도 정보 없음 행을 그리지 않는다', () => {
+    const mode = { ...base, id: 'quant' as const, page: { kpis: [] } } as unknown as HubMode;
+    const { container } = render(<TabGameHead mode={mode} />);
+    expect(container.querySelector('[data-testid="gm-quant-dd"]')).toBeNull();
+    expect(container.textContent).not.toContain('최악 낙폭');
+    expect(container.textContent).not.toContain('한도 정보 없음');
   });
   it('nexus: 표본 부족이면 적중률을 비우고 7일 띠는 그림', () => {
     const mode = {
@@ -87,7 +94,7 @@ describe('TabGameHead uses only real fields', () => {
     const mode = { ...base, id: 'yapping' as const } as unknown as HubMode;
     const { container } = render(<TabGameHead mode={mode} view="x" />);
     expect(container.querySelector('.gm-ring')).toBeNull();
-    expect(screen.getByTestId('gm-x-unread').textContent).toBe('못 읽음');
+    expect(screen.getByTestId('gm-x-unread').textContent).toContain('오늘 답글·게시 못 읽음');
   });
   it('x: 답글·게시 한도. 값이 있으면 고리', () => {
     const mode = {
@@ -104,7 +111,7 @@ describe('TabGameHead uses only real fields', () => {
     const empty = { ...base, id: 'yapping' as const } as unknown as HubMode;
     const { container, rerender } = render(<TabGameHead mode={empty} view="telegram" />);
     expect(container.querySelector('.gm-ring')).toBeNull();
-    expect(screen.getByTestId('gm-tg-success').textContent).toBe('못 읽음');
+    expect(screen.getByTestId('gm-tg-success').textContent).toContain('오늘 전송 성공 못 읽음');
     const zero = { ...base, id: 'yapping' as const, telegram: { today: { attempts: 0, success: 0, failure: 0, rows: [], complete: true } } } as unknown as HubMode;
     rerender(<TabGameHead mode={zero} view="telegram" />);
     expect(container.querySelector('.gm-ring-track.dashed')).not.toBeNull();

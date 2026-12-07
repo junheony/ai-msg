@@ -5,8 +5,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Gauge, gaugeTone } from './Gauge';
 import { RecordCard, wonText } from './RecordCard';
 import { Ring } from './Ring';
-import { heatCells } from './DoneHeatmap';
-import { oldestWait } from './rates';
+import { DoneHeatmap, heatCells } from './DoneHeatmap';
+import { TodayRings } from './TodayRings';
+import { decideRateToday, doneRateToday, oldestWait } from './rates';
+import type { HubGame } from '../../../shared/hub-types';
 
 afterEach(cleanup);
 
@@ -78,5 +80,37 @@ describe('금지 항목 (가짜 XP·색종이·소리)', () => {
     const css = readFileSync('src/ui/hub/game/game.css', 'utf8');
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
     expect(css).not.toMatch(/\b(gray|grey|silver)\b/i);
+  });
+});
+
+describe('없는 값은 0이나 — 가 아니라 null', () => {
+  it('doneRateToday: doneByDay 없으면 ended를 0으로 쓰지 않는다', () => {
+    expect(doneRateToday(undefined, '2026-12-08')).toEqual({ pct: null, done: null, ended: null });
+    expect(doneRateToday({ doneByDay: {}, endedByDay: {} } as HubGame, '2026-12-08')).toEqual({ pct: null, done: null, ended: null });
+    expect(doneRateToday({ doneByDay: { '2026-12-08': 0 }, endedByDay: { '2026-12-08': 0 } } as unknown as HubGame, '2026-12-08')).toEqual({ pct: 0, done: 0, ended: 0 });
+    expect(doneRateToday({ doneByDay: { '2026-12-08': 2 }, endedByDay: { '2026-12-08': 4 } } as unknown as HubGame, '2026-12-08')).toEqual({ pct: 50, done: 2, ended: 4 });
+  });
+  it('decideRateToday: 목록이 없으면 n도 null, 오늘 0건은 n=0', () => {
+    expect(decideRateToday(null, Date.parse('2026-12-08T03:00:00+09:00'))).toEqual({ pct: null, n: null, fast: null });
+    expect(decideRateToday([], Date.parse('2026-12-08T03:00:00+09:00'))).toEqual({ pct: null, n: 0, fast: 0 });
+  });
+  it('TodayRings: null 고리는 숨기고, 값 있는 고리 하나면 그걸 크게', () => {
+    const game = { today: { minScore: 72 }, doneByDay: {}, endedByDay: {}, last14: [], last7: [], streak: 1, best: 1, since: '2026-12-08' } as unknown as HubGame;
+    const { container } = render(<TodayRings game={game} decided={null} now={Date.parse('2026-12-08T03:00:00+09:00')} />);
+    expect(container.querySelector('[data-testid="ring-done"]')).toBeNull();
+    expect(container.querySelector('[data-testid="ring-decide"]')).toBeNull();
+    expect(screen.getByTestId('ring-health').getAttribute('aria-label')).toContain('72점');
+    expect(container.querySelector('[data-testid="today-rings"]')?.getAttribute('data-n')).toBe('1');
+    expect(screen.queryByText('0건')).toBeNull();
+  });
+  it('TodayRings: 실제 ended=0만 0건', () => {
+    const game = { doneByDay: { '2026-12-08': 0 }, endedByDay: { '2026-12-08': 0 }, today: { minScore: null } } as unknown as HubGame;
+    render(<TodayRings game={game} decided={[]} now={Date.parse('2026-12-08T03:00:00+09:00')} />);
+    expect(screen.getByTestId('ring-done').textContent).toContain('0건');
+    expect(screen.getByTestId('ring-done').textContent).not.toContain('—');
+  });
+  it('히트맵: 기록된 날이 없으면 그리지 않는다', () => {
+    const { container } = render(<DoneHeatmap doneByDay={{}} today="2026-12-08" />);
+    expect(container.querySelector('[data-testid="done-heatmap"]')).toBeNull();
   });
 });

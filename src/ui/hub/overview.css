@@ -175,7 +175,8 @@
 .ov-resolved { margin: 0; padding: 0; list-style: none; }
 .ov-resolved li { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--line); }
 .ov-resolved .t { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: var(--fs-sm); color: var(--fg); }
-.ov-resolved s { text-decoration-color: var(--faint); color: var(--muted); }
+.ov-resolved s { text-decoration: none; }
+.ov-dot-ok { display: inline-block; width: 8px; height: 8px; margin: 0 2px 1px 0; border-radius: 50%; background: var(--ok); flex: none; }
 .ov-resolved .hub-who { font-weight: 650; }
 .ov-resolved .hint { flex-basis: 100%; font-size: var(--fs-xs); color: var(--faint); }
 .ov-resolved .at { font-size: var(--fs-xs); color: var(--faint); white-space: nowrap; }

@@ -33,11 +33,12 @@ function NewsItem({ n, i, now }: { n: XtgData['news'][number]; i: number; now: n
 }
 
 function MustKnow({ xtg, now }: { xtg?: XtgData; now: number }) {
+  if (!xtg?.ok) return null;
   const items = xtg?.news ?? [];
   const rest = items.slice(TOP);
   return <section className="xtg-sec" aria-label="꼭 알아야 할 소식">
     <div className="xtg-head"><h3>꼭 알아야 할 소식</h3><span>{xtg?.ok ? '중요도 순 · 최근 3일' : ''}</span></div>
-    {!xtg?.ok ? <p className="xtg-none">{NONE.unread}</p>
+    {!xtg?.ok ? null
       : items.length === 0 ? <p className="xtg-none">최근 3일 동안 중요도가 높은 새 소식은 없어요.</p>
         : <>
           <ol className="xtg-news">{items.slice(0, TOP).map((n, i) => <NewsItem key={n.id} n={n} i={i} now={now} />)}</ol>
@@ -53,14 +54,13 @@ function Work({ xtg, now, mode }: { xtg?: XtgData; now: number; mode: HubMode })
   const qt = mode.summary?.posts.ok ? mode.summary.posts.data.qt : null;
   const rows = [...(xtg?.work ?? [])];
   const reserved = qt ? qt.pending : null;
-  const planned = qt?.nextAt ? <>다음 게시 <time dateTime={qt.nextAt}>{yappingTime(qt.nextAt, now)}</time> · 오늘 예약 {reserved ?? 0}건</> : qt ? (qt.due === false ? '오늘 남은 예약이 없어요' : '게시 차례예요') : '예약 기록을 읽지 못했어요';
+  const planned = qt?.nextAt ? <>다음 게시 <time dateTime={qt.nextAt}>{yappingTime(qt.nextAt, now)}</time> · 오늘 예약 {reserved ?? 0}건</> : qt ? (qt.due === false ? '오늘 남은 예약이 없어요' : '게시 차례예요') : null;
   return <section className="xtg-sec" aria-label="지금 작업 중">
     <div className="xtg-head"><h3>지금 작업 중</h3><span>자동화가 하고 있는 일</span></div>
     <ul className="xtg-work">
-      <li><span className="xtg-work-label">예약된 글</span><span className="xtg-work-state">{planned}</span><span className="xtg-work-at" /></li>
+      {planned && <li><span className="xtg-work-label">예약된 글</span><span className="xtg-work-state">{planned}</span><span className="xtg-work-at" /></li>}
       {rows.map((r) => <li key={r.label}><span className="xtg-work-label">{r.label}</span><span className="xtg-work-state">{r.state}</span><span className="xtg-work-at">{r.at && <time dateTime={r.at}>{yappingTime(r.at, now)}</time>}</span></li>)}
     </ul>
-    {!xtg?.ok && <p className="xtg-none">{NONE.unread}</p>}
   </section>;
 }
 
@@ -70,11 +70,11 @@ function Watch({ xtg, now }: { xtg?: XtgData; now: number }) {
   const shown = useMemo(() => filterWatch(xtg?.watch ?? [], filter), [xtg, filter]);
   const rows = all ? shown : shown.slice(0, WATCH_SHOWN);
   const total = xtg?.ok ? xtg.watch.length : 0;
+  if (!xtg?.ok) return null;
   return <details className="xtg-fold xtg-sec" aria-label="감시 중 좋은 글" data-testid="x-watch">
     <summary>감시 중 좋은 글 {total}개<span>{xtg?.scannedAt ? `${yappingTime(xtg.scannedAt, now)} 확인 · 조회가 빨리 늘어난 순` : ''}</span></summary>
     <Chips label="글 종류" value={filter} options={XTG_WATCH_FILTERS} onPick={(f) => { setFilter(f); setAll(false); }} />
-    {!xtg?.ok ? <p className="xtg-none">{NONE.unread}</p>
-      : !xtg.watch.length ? <p className="xtg-none">감시 목록에서 잡힌 글이 아직 {NONE.before}.</p>
+    {!xtg.watch.length ? <p className="xtg-none">감시 목록에서 잡힌 글이 아직 {NONE.before}.</p>
         : !shown.length ? <p className="xtg-none">이 종류로 잡힌 글이 없어요.</p>
           : <ul className="xtg-feed">{rows.map((p) => <li key={p.id}>
             <p className="xtg-meta"><strong>{p.author}</strong>{p.at && <time dateTime={p.at}>{snsWhen(p.at, now)}</time>}<span>{XTG_WATCH_FILTERS.find((f) => f.id === p.kind)?.label}</span>{p.perHour !== null && <span>시간당 조회 {viewsText(p.perHour)}</span>}</p>
@@ -109,11 +109,14 @@ export function XNumbers({ sns }: { sns?: SnsPerformance }) {
 
 export function XTab({ mode, now }: { mode: HubMode; now: number }) {
   const xtg = mode.xtg;
+  const unread = !xtg?.ok;
+  const lead = xHeadline(mode.sns, xtg?.ok ? xtg.news.length : null);
+  const hideLead = unread || lead.includes('받지 못했어요');
   return <div className="xtg-page" data-testid="x-tab">
-    <p className="xtg-lead" role="status" data-testid="x-headline">{xHeadline(mode.sns, xtg?.ok ? xtg.news.length : null)}</p>
+    {!hideLead && <p className="xtg-lead" role="status" data-testid="x-headline">{lead}</p>}
     <XNumbers sns={mode.sns} />
-    {/* 결론은 위 머리줄 — 공통 블록은 고정 카드 1장 + 접힘만 */}
-    <TabTop focus={{ say: '' }} />
+    {/* 결론은 위 머리줄 — 공통 블록은 고정 카드 1장 + 접힘만. 못 읽음은 탭 머리 칩 + 다시 읽기만. */}
+    <TabTop focus={{ say: '', hideError: unread }} />
     <MustKnow xtg={xtg} now={now} />
     <Work xtg={xtg} now={now} mode={mode} />
     <Watch xtg={xtg} now={now} />
@@ -159,12 +162,15 @@ export function TelegramTab({ mode, now }: { mode: HubMode; now: number }) {
   const xtg = mode.xtg;
   const [kept, setKept] = useState(() => forwardKept(xtg?.ok ? xtg.lastForwardAt : null));
   const forward = !!xtg?.ok && xtg.forwardOn === false && !kept;
+  const lead = tgHeadline(xtg?.ok ? xtg.tg : null, now, xtg?.forwardOn ?? null, xtg?.lastForwardAt ?? null);
+  const unread = !xtg?.ok;
+  const hideLead = unread || lead.includes('받지 못했어요') || lead.includes('읽지 못했어요');
   return <div className="xtg-page" data-testid="telegram-tab">
-    <p className="xtg-lead" role="status" data-testid="telegram-headline">{tgHeadline(xtg?.ok ? xtg.tg : null, now, xtg?.forwardOn ?? null, xtg?.lastForwardAt ?? null)}</p>
+    {!hideLead && <p className="xtg-lead" role="status" data-testid="telegram-headline">{lead}</p>}
     {/* 포워딩 결정이 있으면 그 카드가 화면의 고정 카드 1장(채운 버튼 하나)이고, 추천은 모두 「나머지 할 일」로 접힌다 */}
-    <TabTop focus={{ say: '', pin: forward ? <ForwardDecision since={xtg!.lastForwardAt} onKeep={() => setKept(true)} /> : undefined }} />
+    <TabTop focus={{ say: '', hideError: unread, pin: forward ? <ForwardDecision since={xtg!.lastForwardAt} onKeep={() => setKept(true)} /> : undefined }} />
     <TgChannels sns={mode.sns} />
-    {xtg?.ok ? <Aggregator xtg={xtg} now={now} /> : <section className="xtg-sec" aria-label="모아보기"><div className="xtg-head"><h3>모아보기</h3></div><p className="xtg-none">{NONE.unread}</p></section>}
+    {xtg?.ok ? <Aggregator xtg={xtg} now={now} /> : null}
     <YappingAutomation mode={mode} now={now} scope="telegram" />
   </div>;
 }
