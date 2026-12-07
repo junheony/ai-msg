@@ -314,13 +314,15 @@ describe('collectUpdown · 모의거래 기록이 본문', () => {
     expect(g.sections.length).toBeGreaterThan(1); // old heat-score sections kept (board/DB may be incomplete)
     expect(g.sections.some((s) => /브레인 성적/.test(s.title))).toBe(true);
     expect(g.sections.some((s) => /환경/.test(s.title))).toBe(true);
-    expect(m.alerts.every((a) => a.level !== 'info' || /중지 규칙/.test(a.text))).toBe(true);
   });
 
   it('a stop flag is a note, not a stop; a late feed or a stopped runner warns', async () => {
     const m = await collectUpdown(fwdDeps(FWD()));
     expect(m.page!.decision).toContain('중지 규칙 도달: N1');
-    expect(m.alerts.some((a) => /N1 중지 규칙 도달/.test(a.text) && a.level === 'info')).toBe(true);
+    // a stop flag is shown as a badge on the strategy's row, not as a top alert
+    expect(m.alerts.some((a) => /중지 규칙/.test(a.text))).toBe(false);
+    expect(m.updown!.active.find((r) => r.id === 'N1')!.stop).toBe(true);
+    expect(m.updown!.active.find((r) => r.id === 'C1')!.stop).toBe(false);
     const late = await collectUpdown(fwdDeps(FWD({ as_of: '2026-12-07T02:50:00Z' })));
     expect(late.state).toBe('warn');
     expect(late.alerts.some((a) => /기록 갱신 멈춤/.test(a.text))).toBe(true);
@@ -328,6 +330,53 @@ describe('collectUpdown · 모의거래 기록이 본문', () => {
     expect(dead.alerts.some((a) => /러너 CRASHED/.test(a.text))).toBe(true);
     const live = await collectUpdown(fwdDeps(FWD({ jobs: [fwdJob('r5', '라운드 5', { orders_enabled: true })] })));
     expect(live.alerts.some((a) => /모의 전용 표시가 풀림/.test(a.text))).toBe(true);
+  });
+
+  it('the UPDOWN view: hero totals leave compare rows out, rows sorted by P&L, idle and compare rows folded, break-even and overlap-free numbers come through', async () => {
+    const f = FWD({
+      strategies: [
+        fwdStrat('c1t009', 'C1', 'C1', { n: 10, W: 7, L: 3, win_rate: 0.7, avg_payout: 0.75, pnl: 312.5, ev: 0.31, recent: [{ t: 1, p: 75 }, { t: 2, p: -100 }], today_n: 2, today_w: 1, today_pnl: 20 }),
+        fwdStrat('c1t009', 'T009NF', 'T009NF', { shadow: true, n: 4, W: 1, L: 3, win_rate: 0.25, pnl: -150, stop_n: null }),
+        fwdStrat('r4', 'N1', 'N1', { n: 60, W: 30, L: 30, win_rate: 0.5, avg_payout: 0.75, pnl: -42.25, flags: { STOP_RULE_FLAG: 60 } }),
+        fwdStrat('r4', 'A3', 'A3'),
+        fwdStrat('r5', 'R5_2', 'R5_2'),
+        fwdStrat('fr', 'FR35', 'FR35 \u325F 10분'),
+        fwdStrat('r5', 'X1', 'X1', { n: 5, W: 3, L: 2, win_rate: 0.6, avg_payout: 0.75, pnl: 100, today_n: 1, today_w: 1, today_pnl: 80 }),
+      ],
+      series: [{ t: 1_796_600_000, cum: 75 }, { t: 1_796_600_600, cum: -25 }, { t: 1_796_601_000, cum: 370.25 }],
+      unique: { n: 60, W: 33, pnl: 200 },
+    });
+    const v = (await collectUpdown(fwdDeps(f))).updown!;
+    expect(v.phase).toBe('running');
+    expect(v.hero).toMatchObject({ pnl: 370.25, n: 75, w: 40, l: 35, todayPnl: 100, todayN: 3, uniqueN: 60, uniqueW: 33, uniquePnl: 200 });
+    expect(v.hero.winRate).toBeCloseTo(40 / 75, 6);
+    expect(v.hero.breakEven).toBeCloseTo(1 / 1.75, 6);
+    expect(v.active.map((r) => r.id)).toEqual(['C1', 'X1', 'N1']);
+    expect(v.idle.map((r) => r.id)).toEqual(['A3', 'R5_2', 'FR35']);
+    expect(v.idle.find((r) => r.id === 'R5_2')!.label).toBe('R5-2'); // no snake_case in the owner's words
+    expect(v.idle.find((r) => r.id === 'FR35')!.label).toBe('FR35 · 10분'); // the circled-number glyph is dropped
+    expect(v.compare.map((r) => [r.id, r.compare])).toEqual([['T009NF', true]]);
+    expect(v.active[0]!.recent).toEqual([75, -100]);
+    expect(v.series.map((p) => p.v)).toEqual([75, -25, 370.25]);
+    expect(v.series[0]!.t).toBe(1_796_600_000_000); // epoch ms
+    expect(v.runner).toMatchObject({ ok: true, pending: 0 });
+    expect(v.windowText).toBe('12-07 09:00 ~ 03-07 09:00');
+  });
+
+  it('the view tolerates an older feed (no series, no overlap numbers, no payouts) and says so with nulls', async () => {
+    const v = (await collectUpdown(fwdDeps(FWD()))).updown!;
+    expect(v.series).toEqual([]);
+    expect(v.hero.uniqueN).toBeNull();
+    expect(v.hero.breakEven).toBeNull();
+    const dead = (await collectUpdown(fwdDeps(FWD({ jobs: [fwdJob('r5', '라운드 5', { runner_status: 'CRASHED' })] })))).updown!;
+    expect(dead.runner.ok).toBe(false);
+    const late = (await collectUpdown(fwdDeps(FWD({ as_of: '2026-12-07T02:50:00Z' })))).updown!;
+    expect(late.runner).toMatchObject({ ok: false, text: '기록 갱신 멈춤' });
+  });
+
+  it('overlap-free numbers are hidden when they equal the summed ones', async () => {
+    const f = FWD({ unique: { n: 75, W: 40, pnl: 370.25 } });
+    expect((await collectUpdown(fwdDeps(f))).updown!.hero.uniqueN).toBeNull();
   });
 
   it('before the window opens the headline says so; with no trades yet it says 아직 정산된 거래 없음', async () => {

@@ -10,6 +10,7 @@ import path from 'node:path';
 import type { HubAlert, HubCardItem, HubKpi, HubMetricValue, HubSection, HubState } from '../../shared/hub-types';
 import { agoFrom, fmtInt, fmtKst, isObj, kpi, num, objs, scrub, sec, str, type HubDeps } from './shared';
 import { boundedRead } from './quantResearch';
+import type { UdPoint, UdStrategy, UpdownPaperView } from '../../shared/updown-paper';
 
 export const FORWARD_FILE = '.local/state/updown_forward_paper.json';
 const MAX_FEED = 262_144;
@@ -23,8 +24,10 @@ export interface FwdStrategy {
   job: string; sid: string; label: string; rule: string; lane: string; shadow: boolean; stopN: number | null;
   n: number; w: number; l: number; winRate: number | null; pnl: number; pnlKelly: number; ev: number | null; candidates: number;
   lastSignal: string | null; flags: string[]; skips: number; todayN: number; todayW: number; todayPnl: number;
+  avgPayout: number | null; recent: number[];
 }
-export interface FwdFeed { asOf: string; windowStart: string; windowEnd: string; jobs: FwdJob[]; strategies: FwdStrategy[] }
+export interface FwdUnique { n: number; w: number; pnl: number }
+export interface FwdFeed { asOf: string; windowStart: string; windowEnd: string; jobs: FwdJob[]; strategies: FwdStrategy[]; series: UdPoint[]; unique: FwdUnique | null }
 export interface ForwardRead { feed: FwdFeed | null; reason: string | null }
 
 const nz = (v: unknown): number => num(v) ?? 0;
@@ -51,9 +54,14 @@ export function parseForwardFeed(data: unknown): FwdFeed | null {
     lastSignal: str(s.last_signal_kst, 20), flags: isObj(s.flags) ? Object.keys(s.flags).slice(0, 6).map((k) => scrub(k, 40)) : [],
     skips: isObj(s.skips) ? Object.values(s.skips).reduce<number>((a, v) => a + (num(v) ?? 0), 0) : 0,
     todayN: nz(s.today_n), todayW: nz(s.today_w), todayPnl: nz(s.today_pnl),
+    avgPayout: num(s.avg_payout),
+    recent: Array.isArray(s.recent) ? objs(s.recent).slice(-12).map((r) => num(r.p)).filter((v): v is number => v !== null) : [],
   })).filter((s) => s.sid && s.job);
   if (!strategies.length) return null;
-  return { asOf, windowStart: str(w.start, 40) ?? '', windowEnd: str(w.end, 40) ?? '', jobs, strategies };
+  const series: UdPoint[] = Array.isArray(data.series) ? objs(data.series).slice(-300).flatMap((r) => { const t = num(r.t), v = num(r.cum); return t !== null && v !== null ? [{ t: t * 1000, v }] : []; }) : [];
+  const u = isObj(data.unique) ? data.unique : null;
+  const unique: FwdUnique | null = u && num(u.n) !== null && num(u.W) !== null && num(u.pnl) !== null ? { n: nz(u.n), w: nz(u.W), pnl: nz(u.pnl) } : null;
+  return { asOf, windowStart: str(w.start, 40) ?? '', windowEnd: str(w.end, 40) ?? '', jobs, strategies, series, unique };
 }
 
 /** The parsed feed, bounded read, no cache of its own (the hub's own cache sits above it). */
@@ -85,7 +93,43 @@ const flagsOf = (s: FwdStrategy): string => (s.flags.length ? [...new Set(s.flag
 const mark = (s: FwdStrategy): string => (s.shadow ? `${s.label} (그림자)` : s.label);
 
 export interface ForwardPage {
-  state: HubState; headline: string; decision: string; kpis: HubKpi[]; sections: HubSection[]; alerts: HubAlert[]; metrics: Record<string, HubMetricValue>;
+  state: HubState; headline: string; decision: string; kpis: HubKpi[]; sections: HubSection[]; alerts: HubAlert[]; metrics: Record<string, HubMetricValue>; view: UpdownPaperView;
+}
+
+/** The win rate at which an average payout breaks even (stake 1, win pays `p`): 1 / (1 + p). */
+export const breakEvenRate = (avgPayout: number | null): number | null => (avgPayout !== null && avgPayout > 0 ? 1 / (1 + avgPayout) : null);
+
+const toUd = (s: FwdStrategy): UdStrategy => ({
+  id: s.sid, label: s.label.replace(/\s*[\u3252\u325F\u32B5]\s*/g, ' · ').replace(/_/g, '-'), rule: s.rule, lane: s.lane, compare: s.shadow, n: s.n, w: s.w, l: s.l, winRate: s.winRate, pnl: s.pnl, ev: s.ev, avgPayout: s.avgPayout,
+  lastSignal: s.lastSignal ? s.lastSignal.replace(/^(\d\d-\d\d) (\d\d:\d\d).*$/, '$1 $2') : null,
+  stop: s.flags.some((k) => /STOP/i.test(k)), stopFrom: s.stopN, todayN: s.todayN, todayPnl: s.todayPnl, recent: s.recent,
+});
+
+/** The page's own view: totals count the main strategies only (compare rows repeat a main row), sorted best first. */
+export function buildView(feed: FwdFeed, now: number): UpdownPaperView {
+  const main = feed.strategies.filter((s) => !s.shadow);
+  const sum = (f: (s: FwdStrategy) => number): number => main.reduce((a, s) => a + f(s), 0);
+  const n = sum((s) => s.n), w = sum((s) => s.w);
+  const payoutN = main.filter((s) => s.n > 0 && s.avgPayout !== null).reduce((a, s) => a + s.n, 0);
+  const avgPayout = payoutN > 0 ? main.reduce((a, s) => a + (s.n > 0 && s.avgPayout !== null ? s.n * s.avgPayout : 0), 0) / payoutN : null;
+  const winStart = Date.parse(feed.windowStart), winEnd = Date.parse(feed.windowEnd);
+  const phase: UpdownPaperView['phase'] = Number.isFinite(winStart) && now < winStart ? 'before' : Number.isFinite(winEnd) && now >= winEnd ? 'after' : 'running';
+  const byPnl = (a: UdStrategy, b: UdStrategy): number => b.pnl - a.pnl || b.n - a.n || a.label.localeCompare(b.label);
+  const rows = feed.strategies.map(toUd);
+  const hot = rows.filter((r) => !r.compare);
+  const runnersOk = feed.jobs.every((j) => (j.runner === null || j.runner === 'RUNNING' || j.runner === 'DONE') && j.unitsOk !== false && !(j.runner === 'RUNNING' && j.heartbeatS !== null && j.heartbeatS > 120) && j.ordersEnabled !== true && j.paperOnly !== false);
+  const late = now - Date.parse(feed.asOf) > FORWARD_STALE_MS;
+  const pending = feed.jobs.reduce((a, j) => a + (j.pending ?? 0), 0);
+  const u = feed.unique && feed.unique.n > 0 && feed.unique.n < n ? feed.unique : null;
+  return {
+    phase, windowText: `${mmdd(feed.windowStart)} ~ ${mmdd(feed.windowEnd)}`, asOf: feed.asOf,
+    hero: {
+      pnl: sum((s) => s.pnl), todayPnl: sum((s) => s.todayPnl), todayN: sum((s) => s.todayN), n, w, l: sum((s) => s.l), winRate: n > 0 ? w / n : null,
+      breakEven: breakEvenRate(avgPayout), uniqueN: u ? u.n : null, uniqueW: u ? u.w : null, uniquePnl: u ? u.pnl : null,
+    },
+    series: feed.series, active: hot.filter((r) => r.n > 0).sort(byPnl), idle: hot.filter((r) => r.n === 0), compare: rows.filter((r) => r.compare).sort(byPnl),
+    runner: { ok: runnersOk && !late, text: late ? '기록 갱신 멈춤' : runnersOk ? `러너 ${feed.jobs.length}개 정상` : '러너 확인 필요', pending },
+  };
 }
 
 /** The page's main content from the feed. Totals leave the 그림자 rows out (they repeat a main row). */
@@ -106,7 +150,6 @@ export function buildForward(feed: FwdFeed, now: number): ForwardPage {
   const n = sum((s) => s.n), w = sum((s) => s.w), l = sum((s) => s.l), pnl = sum((s) => s.pnl), todayN = sum((s) => s.todayN), todayPnl = sum((s) => s.todayPnl), todayW = sum((s) => s.todayW);
   const rate = n > 0 ? w / n : null;
   const stops = feed.strategies.filter((s) => s.flags.some((k) => /STOP/i.test(k)));
-  for (const s of stops) alerts.push({ level: 'info', text: `${s.label} 중지 규칙 도달 (n ${fmtInt(s.n)}) — 기록만, 멈추는 건 오너 결정` });
   const allZero = feed.strategies.every((s) => s.n === 0);
   const windowText = `${mmdd(feed.windowStart)} ~ ${mmdd(feed.windowEnd)}`;
   const winStart = Date.parse(feed.windowStart), winEnd = Date.parse(feed.windowEnd);
@@ -118,9 +161,10 @@ export function buildForward(feed: FwdFeed, now: number): ForwardPage {
   const decision = stops.length ? `중지 규칙 도달: ${stops.map((s) => s.label).join(' · ')} — 기록만 남김, 중단 여부는 오너 결정`
     : alerts.some((a) => a.level === 'warn') ? '모의거래 러너 상태 확인 필요 (주의 참고)'
     : '조치 없음 · 실주문 없음 · 주문 코드도 없음';
+  const view = buildView(feed, now);
   const kpis: HubKpi[] = [
     kpi('정산 거래', fmtInt(n), { status: 'info', hint: `승 ${fmtInt(w)} · 패 ${fmtInt(l)} · 그림자 제외` }),
-    kpi('승률', fmtRate(rate), { status: rate === null ? 'info' : rate >= 0.5 ? 'ok' : 'bad', hint: n > 0 ? '무승부는 패 · 그림자 제외' : '정산된 거래가 쌓이면 표시' }),
+    kpi('승률', fmtRate(rate), { status: rate === null ? 'info' : rate >= (view.hero.breakEven ?? 0.5) ? 'ok' : 'bad', hint: n > 0 ? '무승부는 패 · 그림자 제외' : '정산된 거래가 쌓이면 표시' }),
     kpi('누적 손익', fmtUsd(pnl), { unit: '$100 고정', status: tone(pnl), hint: '가상 손익 · 전략별 합산(겹치는 거래 포함) · 그림자 제외' }),
     kpi('오늘', fmtUsd(todayPnl), { unit: '$100 고정', status: tone(todayPnl), hint: `거래 ${fmtInt(todayN)}건 · 승 ${fmtInt(todayW)} 패 ${fmtInt(todayN - todayW)} · KST 오늘` }),
   ];
@@ -164,5 +208,5 @@ export function buildForward(feed: FwdFeed, now: number): ForwardPage {
   const metrics: Record<string, HubMetricValue> = {
     '모의 전략': `${feed.strategies.length}개 가동`, '정산 거래': n, '승률': fmtRate(rate), '누적 손익': `${fmtUsd(pnl)} ($${STAKE} 고정)`, '오늘': fmtUsd(todayPnl),
   };
-  return { state, headline, decision, kpis, sections, alerts, metrics };
+  return { state, headline, decision, kpis, sections, alerts, metrics, view };
 }

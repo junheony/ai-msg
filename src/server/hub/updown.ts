@@ -238,7 +238,7 @@ export async function collectUpdown(deps: HubDeps): Promise<HubMode> {
       const gameGroup: HubSection = { kind: 'group', title: 'UPDOWN 게임 히트 점수 (다른 레인)', badge: '주의', open: false,
         lead: `앱(:3090)과 보드가 응답하지 않습니다 (${why}). 위 모의거래 기록과는 별개인 게임 레인입니다.`, sections: [] };
       // Paper is the page: a silent game lane does not make the mode itself 장애.
-      return { ...m, state: f.state, sources, tag: 'PAPER', metrics: { ...f.metrics }, alerts: sortAlerts(f.alerts), page: page(f.headline, f.decision, f.kpis, [...f.sections, gameGroup]) };
+      return { ...m, state: f.state, sources, tag: 'PAPER', updown: f.view, metrics: { ...f.metrics }, alerts: sortAlerts(f.alerts), page: page(f.headline, f.decision, f.kpis, [...f.sections, gameGroup]) };
     }
     return { ...m, sources, tag: 'PAPER' };
   }
@@ -425,5 +425,5 @@ export async function collectUpdown(deps: HubDeps): Promise<HubMode> {
   const gameLead = `${headline} · ${kpis.map((k) => `${k.label} ${k.value}${k.unit ? ` ${k.unit}` : ''}`).join(' · ')} · 17개 브레인이 5분마다 상승·하락을 부르는 게임의 점수예요. 위 모의거래 기록과 합치지 않아요.`;
   const gameGroup: HubSection = { kind: 'group', title: 'UPDOWN 게임 히트 점수 (다른 레인)', badge: gameIssues.length ? '주의' : '참고', open: false, lead: gameLead, sections: [...gameAlertSecs, ...sections] };
   // Paper is the page: game-lane health (:3090, board, lab DB tunnel) stays in the folded group and does not drive the mode or the top 주의.
-  return { id: 'updown', name: 'UPDOWN', state: fwd.state, lastActivity, metrics: { ...fwd.metrics }, alerts: sortAlerts(fwd.alerts), links: [], sources, tag: 'PAPER', page: page(fwd.headline, fwd.decision, fwd.kpis, [...fwd.sections, gameGroup]) };
+  return { id: 'updown', name: 'UPDOWN', state: fwd.state, lastActivity, metrics: { ...fwd.metrics }, alerts: sortAlerts(fwd.alerts), links: [], sources, tag: 'PAPER', updown: fwd.view, page: page(fwd.headline, fwd.decision, fwd.kpis, [...fwd.sections, gameGroup]) };
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import './hud.css';
+import { UpdownPaper } from './UpdownPaper';
 import { FOCUS_MODES, QuantLoopLog, QuantNext, TabTop } from './controls/TabNext';
 import { FriendCards } from './QuantFriends';
 import type { TabFocusFacts } from './controls/TabFocus';
@@ -612,10 +613,12 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
     </>
   ) : (
     <>
-      {mode && !focusTab && <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} />}
-      {kpis.length > 0 && !focusTab && <div className="kpis" data-testid="hub-kpis">{kpis.map((k, i) => <Kpi key={i} k={k} />)}</div>}
-      {mode && attention(mode)}
-      {mode && sections.map((s, i) => <SectionView key={sectionKeys[i]} s={focusTab ? { ...s, open: false } : s} name={mode.name} static={false} />)}
+      {/* UPDOWN: 손익 요약 · 그래프 · 전략 목록이 본문. 결론 줄 · KPI 카드 · 큰 표는 쓰지 않고, 주의는 있을 때만, 게임 레인 묶음만 아래 접힌 칸으로 */}
+      {mode && !focusTab && !mode.updown && <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} />}
+      {mode?.updown && <UpdownPaper v={mode.updown} now={now} />}
+      {kpis.length > 0 && !focusTab && !mode?.updown && <div className="kpis" data-testid="hub-kpis">{kpis.map((k, i) => <Kpi key={i} k={k} />)}</div>}
+      {mode && (!mode.updown || mode.alerts.length > 0) && attention(mode)}
+      {mode && sections.map((s, i) => (mode.updown && s.kind !== 'group' ? null : <SectionView key={sectionKeys[i]} s={focusTab ? { ...s, open: false } : s} name={mode.name} static={false} />))}
       {mode && !mode.page && Object.keys(mode.metrics).length > 0 && <SectionView s={{ kind: 'kv', title: '지표', open: true, rows: Object.entries(mode.metrics).map(([k, v]) => [k, metricText(v)]) }} name={mode.name} static={false} />}
       {mode && !mode.page && mode.links.filter((l) => !l.embed).map((l) => <SectionView key={l.href} s={{ kind: 'raw', title: l.label, href: l.href }} name={mode.name} static={false} />)}
     </>

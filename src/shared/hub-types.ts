@@ -171,6 +171,8 @@ export interface HubMode {
   quantCollect?: import('./quant-collect').QuantCollectView;
   /** QUANT only: 연구 점검 카드 (Quant 가 쓴 ~/quant-status/research-cards.json, 읽기 전용). */
   quantResearch?: import('./quant-research').QuantResearchView;
+  /** UPDOWN only: the paper-trading view (손익 요약 · 누적 그래프 · 전략 목록), read from the forward feed. */
+  updown?: import('./updown-paper').UpdownPaperView;
   /** 게임 스튜디오 only: the gamified studio view (manifests in studio/games/*.json + ~/jobs agents). */
   studio?: GameStudio;
   /** 영상 only: the Shorts 공장 project (~/shorts_status files, read-only), shown as the mode's second tab. */
