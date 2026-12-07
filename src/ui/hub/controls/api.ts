@@ -48,6 +48,8 @@ export interface CtlApi {
   mergeApprove?(id: string): Promise<MergeApproveResult>;
   /** 한눈에 「보류」: written down on the server (who, when, which); the 개요 keeps it aside. */
   holdApproval?(id: string, undo?: boolean): Promise<{ ok: true; held: boolean }>;
+  /** 봇 감사에서 고른 항목을 승인함 카드로 올린다 (적용은 안 함). */
+  botAuditPick?(ids: string[]): Promise<{ say: string; filed: { id: string; approval: string }[]; ignored: string[] }>;
   /** 한눈에 바로 시키기: one line → its tab → a job (or 정하실 일 when it asks for something weighty). */
   ask?(text: string): Promise<AskResult>;
 }
@@ -131,6 +133,7 @@ export function createCtlApi(fetchFn: typeof fetch = (...a) => fetch(...a)): Ctl
     tabDecide: (b) => post('tab/decide', b),
     mergeApprove: (id) => withRestartRetry(() => post<MergeApproveResult>(`approvals/${encodeURIComponent(id)}/merge`, {}), { say: '이미 처리된 요청이에요' } as MergeApproveResult),
     holdApproval: (id, undo) => post(`approvals/${encodeURIComponent(id)}/hold`, undo ? { undo: true } : {}),
+    botAuditPick: (ids) => post('bot-audit/pick', { ids }),
     ask: (text) => post('ask', { text }),
   };
   return api;

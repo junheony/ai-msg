@@ -416,6 +416,24 @@ describe('self-improvement loop', () => {
       expect((await loop.status(await jobsOf.list())).assigns?.[0]).toMatchObject({ stopped: true, state: 'blocked' });
     });
 
+    it('입력 지문 게이트: 같은 경고 + 지난 점검이 이상 없음 → 건너뜀 / 경고 글이 바뀜·down 이면 실행', async () => {
+      const loop = await setup({ ...none, items: [al('blog', 'a'), al('video', 'v', 'down')] });
+      expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched', why: expect.stringContaining('담당') });
+      expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched' });
+      const n = spawned.length;
+      for (const name of (await fs.readdir(path.join(home, 'jobs'))).filter((x) => x.startsWith('20261109-'))) {
+        await fs.writeFile(path.join(home, 'jobs', name, 'REPORT.md'), '원인: 점검했으나 이상 없음, 변경 없음\nSTATUS: DONE\n');
+        await touch(path.join(home, 'jobs', name));
+      }
+      procs.clear(); t += 60_000;
+      const ds: LoopDecision[] = [];
+      for (let i = 0; i < 4; i++) { ds.push(...(await loop.tick())); t += 60_000; }
+      expect(ds.some((d) => d.act === 'skipped-unchanged' && d.why.includes('건너뜀'))).toBe(true);
+      // the blog warn was skipped, the video `down` item went again
+      expect(spawned.length).toBe(n + 1);
+      expect(ds.filter((d) => d.act === 'launched').map((d) => d.why).join('\n')).toContain('영상');
+    });
+
     it('이미 하루 두 번 맡긴 항목은 오늘 더 맡기지 않는다', async () => {
       const loop = await setup({ ...none, items: [al('blog', 'a')] });
       expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched' });
@@ -452,6 +470,82 @@ describe('self-improvement loop', () => {
     expect((await loop.tick()).at(-1)).toMatchObject({ act: 'failed', run: expect.stringMatching(/^goal:nexus:/) });
     t += 21 * 60_000;
     expect((await loop.tick()).map((d) => d.act)).not.toContain('failed');
+  });
+
+  describe('입력 지문 게이트 (skipUnchanged)', () => {
+    const setup = async (cfg: Record<string, unknown> = {}) => {
+      const jobs = mkJobs();
+      await fs.mkdir(path.join(root, 'loop'), { recursive: true });
+      const dir = path.join(home, 'wiki', 'goals');
+      await fs.mkdir(dir, { recursive: true });
+      const file = path.join(dir, 'blog.md');
+      await fs.writeFile(file, '탭: blog\n목표: 애드포스트\n\n## 루프가 할 일\n- [ ] 후보 주제 점검 — out/topics.md\n');
+      let alerts: { level: 'down' | 'warn' | 'info'; text: string; since: string }[] = [];
+      const loop = createLoop({ root, home, now: () => t, jobs, approvals: createApprovals({ root, now: () => new Date(t) }), pick: async () => pick, openAiLimited: async () => openAi,
+        goals: async () => [{ tab: 'blog', goals: ['blog 목표'], source: 's', where: null, file, alerts }],
+        report: async (r) => fs.readFile(path.join(home, r.path.replace(/^~\//, ''), 'REPORT.md'), 'utf8').catch(() => null) });
+      await fs.writeFile(path.join(root, 'loop', 'config.json'), JSON.stringify({ enabled: true, enabledAt: new Date(NOW).toISOString(), dailyCap: 5, maxClaude: 9, ...cfg }));
+      t += 60_000;
+      const first = (await loop.tick()).at(-1)!;
+      expect(first).toMatchObject({ act: 'launched', goal: 'blog' });
+      const jd = path.join(home, first.job!.replace(/^~\//, ''));
+      const end = async (report: string) => { await fs.writeFile(path.join(jd, 'REPORT.md'), report); await touch(jd); procs.clear(); t += 60_000; };
+      return { loop, file, end, setAlerts: (a: typeof alerts) => { alerts = a; } };
+    };
+    const NOCHANGE = '결과: blog: 변경 없음 — 후보 주제 목록 그대로, 이상 없음\nSTATUS: DONE\n';
+
+    it('같은 입력 + 지난 실행이 변화·이상 없음 → 워커를 띄우지 않고 skipped-unchanged 한 줄 (하루 한 번만)', async () => {
+      const { loop, end } = await setup();
+      await end(NOCHANGE);
+      const ds = await loop.tick();
+      const skips = ds.filter((d) => d.act === 'skipped-unchanged');
+      expect(skips).toHaveLength(1);
+      expect(skips[0]).toMatchObject({ goal: 'blog' });
+      expect(skips[0]!.why).toContain('건너뜀');
+      expect(ds.map((d) => d.act)).not.toContain('launched');
+      expect(spawned).toHaveLength(1);
+      t += 30 * 60_000;
+      expect((await loop.tick()).map((d) => d.act)).not.toContain('skipped-unchanged');
+      expect(spawned).toHaveLength(1);
+    });
+
+    it('바뀐 입력 → 기존대로 실행', async () => {
+      const { loop, end, file } = await setup();
+      await end(NOCHANGE);
+      await fs.appendFile(file, '- [ ] 새 항목 — out/new.md\n');
+      expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched', goal: 'blog' });
+      expect(spawned).toHaveLength(2);
+    });
+
+    it('이상 → 기존대로 실행 (열린 경고 · 변경이 있던 보고 · 막힌 지난 실행 · TTL 지남)', async () => {
+      const a = await setup();
+      await a.end(NOCHANGE);
+      a.setAlerts([{ level: 'warn', text: '조회수 수집 24시간 멈춤', since: '' }]);
+      expect((await a.loop.tick()).at(-1)).toMatchObject({ act: 'launched', goal: 'blog' });
+    });
+    it('이상 → 변경이 있던 보고, 막힌 실행, TTL 지남은 다시 실행', async () => {
+      const b = await setup();
+      await b.end('결과: blog: 새 글 3편 작성\n산출물: out/topics.md\nSTATUS: DONE\n');
+      expect((await b.loop.tick()).at(-1)).toMatchObject({ act: 'launched', goal: 'blog' });
+    });
+    it('이상 → 막힌 지난 실행은 다시 실행', async () => {
+      const c = await setup();
+      await c.end('변경 없음\nSTATUS: BLOCKED: 사이트 접속 실패\n');
+      expect((await c.loop.tick()).map((d) => d.act)).not.toContain('skipped-unchanged');
+    });
+    it('이상 → 24시간 넘으면 같은 입력이어도 다시 실행', async () => {
+      const d = await setup({ skipUnchangedTtlH: 1 });
+      await d.end(NOCHANGE);
+      t += 2 * 3600_000;
+      expect((await d.loop.tick()).at(-1)).toMatchObject({ act: 'launched', goal: 'blog' });
+    });
+    it('config skipUnchanged:false 면 게이트가 꺼진다', async () => {
+      const { loop, end } = await setup({ skipUnchanged: false });
+      await end(NOCHANGE);
+      expect((await loop.tick()).at(-1)).toMatchObject({ act: 'launched', goal: 'blog' });
+      expect(parseConfig({}).skipUnchanged).toBe(true);
+      expect(parseConfig({ skipUnchanged: false }).skipUnchanged).toBe(false);
+    });
   });
 
   it('at the daily cap a chain waits but the day\'s 목표 점검 still starts', async () => {

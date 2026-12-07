@@ -41,6 +41,7 @@ import { goalPickRec, goalRank, itemTexts, goalReportLines, goalResultLine, goal
 import { outputsCited } from './harness-facts';
 import { assignBrief, assignLine, assignSkip, assignState, familyOf, FAILS_TO_CARD, MAX_ALIVE, PROMOTE_AFTER, ruleFor, type AssignFamily, type AssignItem, type AssignPrev, type AssignRecord, type AssignView } from './assign';
 import { fixBrief, MAX_FIXES, repairBrief, type Verdict, type VerifyService } from './verify';
+import { fingerprint, gateUnchanged, GATE_TTL_H, type GateRecord } from './token-gate';
 import { ENGINE_LABEL, launchFor, routeLine, routeRules, type RouteInput, type RouteVerdict } from './router';
 
 export interface LoopConfig {
@@ -68,9 +69,13 @@ export interface LoopConfig {
   goalPerTabDay: number;
   /** Tabs (run mode) graded before other non-loop runs; loop runs and their fixes always come first. */
   gradeTabs: string[];
+  /** 입력이 지난번과 같고 그때 변화·이상이 없었으면 목표 실행·담당 점검 워커를 띄우지 않는다 (token-gate.ts). 기본 켜짐; `false` 로 끈다. */
+  skipUnchanged: boolean;
+  /** A fingerprint older than this many hours is asked again whatever it says (config `skipUnchangedTtlH`). */
+  skipUnchangedTtlH: number;
 }
 
-export const LOOP_DEFAULTS: LoopConfig = { enabled: false, enabledAt: null, dailyCap: 18, dailyCapMax: 30, chainCap: 3, codexAtWeeklyPct: 85, everyMin: 10, maxClaude: 4, verifyWindowH: 24, gradeDailyCap: 40, goalDailyCap: 24, goalPerTabDay: 2, gradeTabs: ['msg', 'nexus', 'trading', 'quant', 'video', 'game', 'ops', 'yapping', 'blog', 'artist', 'research', 'home', 'design', 'products', 'payback', 'stock'] };
+export const LOOP_DEFAULTS: LoopConfig = { enabled: false, enabledAt: null, dailyCap: 18, dailyCapMax: 30, chainCap: 3, codexAtWeeklyPct: 85, everyMin: 10, maxClaude: 4, verifyWindowH: 24, gradeDailyCap: 40, goalDailyCap: 24, goalPerTabDay: 2, skipUnchanged: true, skipUnchangedTtlH: GATE_TTL_H, gradeTabs: ['msg', 'nexus', 'trading', 'quant', 'video', 'game', 'ops', 'yapping', 'blog', 'artist', 'research', 'home', 'design', 'products', 'payback', 'stock'] };
 /** Grading takes a model call; at most this many per tick. */
 export const GRADES_PER_TICK = 2;
 /** The day's model gradings are released over the day: this many hours' worth are open at 00:00 KST, one more each hour. */
@@ -100,7 +105,7 @@ export function execCap(p: Pick | null, lo: number, hi: number): number {
   return lo;
 }
 
-export type LoopAct = 'killed' | 'off' | 'daily-cap' | 'busy' | 'idle' | 'chain-cap' | 'stalled' | 'nothing-next' | 'to-approval' | 'not-worktree' | 'no-engine' | 'launched' | 'failed' | 'graded' | 'sent-back' | 'same-task' | 'waiting' | 'unstalled';
+export type LoopAct = 'killed' | 'off' | 'daily-cap' | 'busy' | 'idle' | 'chain-cap' | 'stalled' | 'nothing-next' | 'to-approval' | 'not-worktree' | 'no-engine' | 'launched' | 'failed' | 'graded' | 'sent-back' | 'same-task' | 'waiting' | 'unstalled' | 'skipped-unchanged';
 
 export interface LoopDecision { ts: string; act: LoopAct; run?: string; why: string; job?: string; engine?: EngineId; model?: string; approval?: string; depth?: number; route?: string; score?: number; learned?: number; goal?: string }
 
@@ -145,6 +150,10 @@ interface LoopState {
   extraFix?: Record<string, { at: string; run: string; pending?: boolean }>;
   /** The KST day the grade cap was last noted in decisions.jsonl. */
   gradeCapNoted?: string;
+  /** 입력 지문 게이트 (token-gate.ts): `goal:<tab>` / `assign:<key>` → the inputs the last launched worker saw. */
+  gateFp?: Record<string, GateRecord>;
+  /** gate key → `<KST day>:<fp>` of the last 'skipped-unchanged' line (one line a day, not one a tick). */
+  gateNoted?: Record<string, string>;
   /** chain root → when an owner's re-grade of its stalled run began (a claim: no second click and no tick grades it meanwhile). */
   regrading?: Record<string, string>;
   /** 운영 고리 자동 할당 (assign.ts): alert key → what was handed to its worker. */
@@ -184,7 +193,7 @@ const QUIET = new Set<LoopAct>(['idle', 'busy', 'daily-cap', 'killed', 'no-engin
 /** The cycle log's verb for each decision worth a line (rsi-log.ts); the waiting ones are not logged. */
 const STEP: Partial<Record<LoopAct, string>> = {
   graded: '검증', 'sent-back': '돌려보냄', launched: '다음 작업 시작', stalled: '멈춤', 'chain-cap': '연쇄 한도', 'same-task': '같은 작업 반복 멈춤',
-  unstalled: '멈춤 풀림', 'to-approval': '정하실 일', 'nothing-next': '다음 단계 없음', 'not-worktree': '건너뜀', failed: '시작 실패', killed: '정지', 'daily-cap': '오늘 한도',
+  unstalled: '멈춤 풀림', 'skipped-unchanged': '입력 같아 건너뜀', 'to-approval': '정하실 일', 'nothing-next': '다음 단계 없음', 'not-worktree': '건너뜀', failed: '시작 실패', killed: '정지', 'daily-cap': '오늘 한도',
 };
 
 /** `~/ai-msg` or one of its `~/ai-msg-*` worktrees. */
@@ -359,6 +368,8 @@ export function parseConfig(raw: unknown): LoopConfig {
     gradeDailyCap: int(o.gradeDailyCap, 0, 200, LOOP_DEFAULTS.gradeDailyCap),
     goalDailyCap: int(o.goalDailyCap, 0, 200, LOOP_DEFAULTS.goalDailyCap),
     goalPerTabDay: int(o.goalPerTabDay, 0, 20, LOOP_DEFAULTS.goalPerTabDay),
+    skipUnchanged: o.skipUnchanged !== false,
+    skipUnchangedTtlH: int(o.skipUnchangedTtlH, 1, 24 * 14, LOOP_DEFAULTS.skipUnchangedTtlH),
     gradeTabs: Array.isArray(o.gradeTabs) && o.gradeTabs.every((t) => typeof t === 'string') ? (o.gradeTabs as string[]).slice(0, 20) : [...LOOP_DEFAULTS.gradeTabs],
   };
 }
@@ -1153,6 +1164,20 @@ export function createLoop(deps: LoopDeps) {
           const b = hooks?.batchApproval.enabled !== false && deps.stage2?.batch ? await deps.stage2.batch({ title: req.title, detail: req.detail, root, run }).catch(() => null) : null;
           return { id: b ?? (await deps.approvals.request({ ...req, from: 'msg-loop', mode: 'msg' })), batched: !!b };
         };
+        /** 입력 지문 게이트 (token-gate.ts): one line a day per key when a worker is skipped, never one a tick. */
+        const noteSkip = async (key: string, fp: string, why: string, goal?: string): Promise<void> => {
+          const mark = `${kstDay(now())}:${fp}`;
+          st.gateNoted ??= {};
+          if (st.gateNoted[key] === mark) return;
+          st.gateNoted[key] = mark;
+          await done({ act: 'skipped-unchanged', why, ...(goal ? { goal } : {}) });
+        };
+        const hashOf = async (file: string | null | undefined): Promise<string | null> => (file ? fingerprint([await fs.readFile(file, 'utf8').catch((): null => null)]) : null);
+        const gateState = (key: string, runsOf: RunItem[]) => ({
+          prev: st.gateFp?.[key] ?? null,
+          prevEnded: runsOf.length > 0 && !runsOf.some((r) => r.alive || r.working),
+          prevStatus: (runsOf.some((r) => r.statusKind === 'done') ? 'done' : runsOf.some((r) => r.statusKind === 'blocked') ? 'blocked' : 'none') as 'done' | 'blocked' | 'none',
+        });
         /**
          * 목표 실행 (never idle): an output job for one tab — its next open item (the goal file's `## 루프가 할 일`, then its
          * launch checklist; owner and trading items skipped), or with none the next step closest to revenue, which the job
@@ -1196,6 +1221,12 @@ export function createLoop(deps: LoopDeps) {
             const item = pick ? pickKey(pick) : null;
             const same = item && last?.item === item && last.day === day ? (last.same ?? 1) + 1 : 1;
             const prevRep = last?.job ? await fs.readFile(await reportPathOf(last.job.startsWith('~/') ? path.join(deps.home, last.job.slice(2)) : last.job), 'utf8').catch(() => null) : null;
+            // 입력 지문 게이트: the goal file, its checklist, the picked item and the open alerts are what the worker reads; the
+            // same fingerprint after a run that changed nothing and found nothing means another worker only re-reads them
+            const gateKey = `goal:${g.tab}`;
+            const fp = fingerprint([g.tab, item, await hashOf(g.file), await hashOf(g.launch?.file), ...g.alerts.map((a) => `${a.level}:${a.text}`)]);
+            const gr = gateUnchanged({ enabled: cfg.skipUnchanged, fp, ...gateState(gateKey, last?.job ? goalRuns(last.job) : []), prevReport: prevRep, anomaly: g.alerts.some((a) => a.level !== 'info'), nowMs: now(), ttlH: cfg.skipUnchangedTtlH });
+            if (gr.skip) { await noteSkip(gateKey, fp, `목표 실행 ${g.tab}: ${gr.why}`, g.tab); continue; }
             const recentNext = prevRep ? [goalReportLines(prevRep).next].filter((x): x is string => !!x) : [];
             // the lessons that apply to this item: its repeated mistakes as 금지 (lesson-pick.ts); none without a learner
             const lessons = deps.learn ? await deps.learn.lessonBrief({ title: pick?.item.text ?? `목표 실행: ${g.tab}`, text: [...g.goals, pick?.item.note ?? '', g.tab].join('\n'), cwd: null }).catch(() => '') : '';
@@ -1215,6 +1246,7 @@ export function createLoop(deps: LoopDeps) {
             const rec = await goalPickRec([pick ? pick.file : g.file], pick?.item.text ?? null, iso());
             await launchStep({ r: { id: root, statusKind: 'none' }, title, brief, cwd: null, loop: { root, depth: 0, from: root }, act: 'launched', note: `목표 실행 ${g.tab} ${n + 1}/${cfg.goalPerTabDay} · ${what}${same > 1 ? ` · 같은 항목 ${same}회째` : ''}${alerts ? ` · 열린 알림 ${alerts}건` : ''}`, goal: g.tab, goalItem: { item, same, rec } });
             if (out.some((d) => d.act === 'failed')) st.handled[root] = { at: iso(), act: 'failed', tries: (h?.tries ?? 0) + 1 };
+            else if (out.some((d) => d.act === 'launched')) (st.gateFp ??= {})[gateKey] = { fp, at: iso() };
             return true;
           }
           return false;
@@ -1318,12 +1350,21 @@ export function createLoop(deps: LoopDeps) {
             const root = `assign:${it.key}:${day}:${(rec?.day === day ? rec.tries : 0) + 1}`;
             const h = st.handled[root];
             if (h?.act === 'failed' && ((h.tries ?? 1) >= 2 || now() - Date.parse(h.at) < RETRY_FAILED_MS)) continue;
+            // 입력 지문 게이트: an open `down` alert always goes; a warn/info one whose text is unchanged since a worker that found nothing is left
+            const gateKey = `assign:${it.key}`;
+            const fp = fingerprint([it.mode, it.key, it.level, it.text]);
+            const prevJob = rec?.job ?? null;
+            const prevRuns = prevJob ? runs.filter((r) => sameJob(r, prevJob)) : [];
+            const prevRepA = prevJob ? await fs.readFile(path.join(prevJob.startsWith('~/') ? path.join(deps.home, prevJob.slice(2)) : prevJob, 'REPORT.md'), 'utf8').catch((): null => null) : null;
+            const gr = gateUnchanged({ enabled: cfg.skipUnchanged, fp, ...gateState(gateKey, prevRuns), prevReport: prevRepA, anomaly: it.level === 'down', nowMs: now(), ttlH: cfg.skipUnchangedTtlH });
+            if (gr.skip) { await noteSkip(gateKey, fp, `담당 점검 ${rule.owner}: ${gr.why}`); continue; }
             const prev = fam ? await previousResult(fam.job) : null;
             const { title, brief, actions } = assignBrief(it, rule, (rec?.day === day ? rec.tries : 0) + 1, fam ? { launches: fam.launches, prev } : undefined);
             const risks = ownerRisks(risksOf(actions), false);
             if (risks.length) continue; // the fixed text above never asks; a rule edited into one would not run silently
             await launchStep({ r: { id: root, statusKind: 'none' }, title, brief, cwd: null, loop: { root, depth: 0, from: root }, act: 'launched', note: `담당 점검 ${rule.owner}${rule.readOnly ? ' (읽기 전용)' : ''} · ${it.text.slice(0, 50)}`, assign: it, ro: rule.readOnly });
             if (out.some((d) => d.act === 'failed')) st.handled[root] = { at: iso(), act: 'failed', tries: (h?.tries ?? 0) + 1 };
+            else if (out.some((d) => d.act === 'launched')) (st.gateFp ??= {})[gateKey] = { fp, at: iso() };
             return true;
           }
           return false;
@@ -1511,7 +1552,7 @@ export function decisionText(d: LoopDecision): string {
   const what: Record<LoopAct, string> = {
     killed: '정지됨', off: '꺼짐', 'daily-cap': '오늘 한도', busy: '대기', idle: '대기', 'chain-cap': '연쇄 한도', stalled: '같은 실패로 멈춤',
     'nothing-next': '다음 단계 없음', 'to-approval': '정하실 일로', 'not-worktree': '건너뜀', 'no-engine': '엔진 없음', launched: '시작', failed: '시작 실패',
-    graded: '검증', 'sent-back': '돌려보냄', 'same-task': '같은 작업 반복', waiting: '승인 대기', unstalled: '멈춤 풀림',
+    graded: '검증', 'sent-back': '돌려보냄', 'same-task': '같은 작업 반복', waiting: '승인 대기', unstalled: '멈춤 풀림', 'skipped-unchanged': '입력 같아 건너뜀',
   };
   return `${what[d.act]} · ${d.why}`;
 }

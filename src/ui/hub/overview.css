@@ -264,3 +264,24 @@
   .ov-group-list > li { grid-template-columns: minmax(0, 1fr) auto; }
   .ov-group-list .nm { grid-column: 1 / -1; }
 }
+
+/* 봇 감사: 고르는 목록. 본문 정보는 --muted 이상, 긴 글은 줄바꿈 */
+.ov-folds-audit { margin: 14px 0 0; }
+.ba-lead { margin: 0 0 10px; max-width: 46em; font-size: var(--fs-sm, 13px); line-height: 1.5; color: var(--muted); word-break: keep-all; }
+.ba-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.ba-item { border-bottom: 1px solid var(--line); }
+.ba-pick { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 12px; padding: 12px 2px; cursor: pointer; align-items: start; }
+.ba-pick input { margin: 3px 0 0; width: 16px; height: 16px; accent-color: var(--accent); }
+.ba-body { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.ba-kind { font-size: var(--fs-xs); color: var(--muted); }
+.ba-problem { font-size: 15px; line-height: 1.45; color: var(--fg-strong, var(--fg)); word-break: keep-all; overflow-wrap: anywhere; }
+.ba-evi, .ba-act { font-size: var(--fs-sm, 13px); line-height: 1.5; color: var(--muted); }
+.ba-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; }
+.ba-ask { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: var(--fs-sm, 13px); color: var(--fg); }
+.ba-go, .ba-more { min-height: 36px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: var(--r-full, 999px); background: transparent; color: var(--fg); font: inherit; font-size: var(--fs-sm, 13px); cursor: pointer; }
+.ba-go:hover:not(:disabled), .ba-more:hover:not(:disabled) { border-color: var(--accent); }
+.ba-go:disabled, .ba-more:disabled { opacity: .55; cursor: default; }
+.ba-more { margin-top: 10px; border-color: var(--line); color: var(--muted); }
+.ba-foot .ba-more { margin: 0; }
+.ba-say { font-size: var(--fs-sm, 13px); color: var(--muted); }
+.ba-say.bad { color: var(--bad, var(--fg)); }
