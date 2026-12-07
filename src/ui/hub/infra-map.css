@@ -68,13 +68,15 @@
 .im-zh-aws { grid-area: ah; margin-left: 24px; }
 .im-col { position: relative; z-index: 1; display: flex; flex-direction: column; min-width: 0; }
 .im-col-l { grid-area: L; gap: 16px; padding-top: 8px; }
-.im-col-c { grid-area: C; gap: 20px; }
-.im-compute-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
-.im-storage-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 8px; }
-.im-compute { padding: 14px 14px; gap: 10px; min-width: 0; }
+.im-col-c { grid-area: C; gap: 48px; }
+.im-compute-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+.im-compute-row > .im-plate { min-width: 0; max-width: 100%; overflow: hidden; }
+.im-storage-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 0; }
+.im-compute { padding: 14px 12px; gap: 10px; min-width: 0; }
 .im-compute .im-pn { font-size: var(--fs-lg); }
-.im-compute .im-meters { grid-template-columns: max-content minmax(24px, 1fr) max-content; gap: 4px 6px; width: 100%; min-width: 0; }
-.im-compute .im-runs { flex-wrap: wrap; }
+.im-compute .im-meters { grid-template-columns: minmax(0, max-content) minmax(16px, 1fr) max-content; gap: 4px 6px; width: 100%; min-width: 0; }
+.im-compute .im-mk { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.im-compute .im-runs { flex-wrap: wrap; min-width: 0; }
 .im-col-r { grid-area: R; gap: 20px; padding-top: 8px; }
 .im-lane-l { grid-area: g1; align-self: stretch; }
 .im-lane-r { grid-area: g2; align-self: stretch; }

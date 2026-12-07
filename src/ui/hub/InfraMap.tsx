@@ -748,6 +748,23 @@ export function roundPath(raw: Pt[], r = 10): string {
 }
 /** Rough width of a label at the map's 13px: Hangul and wide signs a full em, the rest about half. */
 const textW = (s: string) => [...s].reduce((w, c) => w + (c.charCodeAt(0) > 0x2000 ? 13 : 7.4), 0);
+/** Push a later label down when two captions share the same patch of the map. */
+function separateLabels(paths: Wire[]): void {
+  const labs = paths.map((p) => p.label).filter((l): l is WireLabel => !!l);
+  const box = (l: WireLabel) => {
+    const w = Math.max(textW(l.text), l.sub ? textW(l.sub) : 0);
+    const x0 = l.anchor === 'start' ? l.x : l.anchor === 'end' ? l.x - w : l.x - w / 2;
+    return { x0, x1: x0 + w, y0: l.y - 11, y1: l.y + (l.sub ? 28 : 4) };
+  };
+  const hit = (a: ReturnType<typeof box>, b: ReturnType<typeof box>) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  for (let i = 1; i < labs.length; i++) {
+    for (let k = 0; k < 6; k++) {
+      const bi = box(labs[i]!);
+      if (!labs.slice(0, i).some((p) => hit(bi, box(p)))) break;
+      labs[i]!.y += 16;
+    }
+  }
+}
 
 /**
  * The lines, measured from the DOM. The map is three columns — the home's edge (Macs, Vercel) | the home's equipment
@@ -850,16 +867,17 @@ function useWires(box: RefObject<HTMLDivElement | null>, model: InfraMapModel, s
         const sub = f.def.kind === 'plan' ? '계획' : f.def.movingTo ? MOVING_SAY : null;
         let label: WireLabel | null = null;
         if (p.drop && f.def.disk) {
-          // drops onto the shelf: one label per drive, the first to the right of its line, the next to the left a row down
+          // drops onto the shelf: one caption per drive, in the gap above it — outward so neighbouring labels do not meet
           const same = drops.filter((d) => d.f.def.disk === f.def.disk);
           if (same[0] === p) {
             const i = dropDisk.indexOf(f.def.disk);
             const xs = same.map((d) => d.pts[0]![0]);
-            const [y0, y1] = [p.pts[0]![1], p.pts[1]![1]];
+            const y0 = p.pts[0]![1], y1 = p.pts[1]![1];
+            const mid = (y0 + y1) / 2 + 4;
             const words = same.map((d) => d.f.def.short).join(' · ');
             label = i % 2 === 0
-              ? { x: Math.max(...xs) + 8, y: y0 + (y1 - y0) * 0.42, anchor: 'start', text: words, sub: null }
-              : { x: Math.min(...xs) - 8, y: y0 + (y1 - y0) * 0.86, anchor: 'end', text: words, sub: null };
+              ? { x: Math.min(...xs) - 10, y: mid, anchor: 'end', text: words, sub: null }
+              : { x: Math.max(...xs) + 10, y: mid, anchor: 'start', text: words, sub: null };
           }
         } else if (p.drop) {
           const [x, y0] = p.pts[0]!, y1 = p.pts[1]![1];
@@ -888,6 +906,7 @@ function useWires(box: RefObject<HTMLDivElement | null>, model: InfraMapModel, s
         }
         paths.push({ id: f.def.id, kind: f.def.kind, lamp: f.lamp, motion: f.motion, on: on(f), moving: !!f.def.movingTo, d: roundPath(p.pts), start: p.pts[0]!, end: p.pts[p.pts.length - 1]!, label });
       }
+      separateLabels(paths);
       setOut({ w: b.width, h: b.height, paths });
     };
     draw();
