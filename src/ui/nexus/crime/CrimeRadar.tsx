@@ -19,7 +19,8 @@ import { BookTab, TurnTab } from '@nexus-dash/app/crime/symtabs';
 import { EvidenceChart, type Focus, type OiPt } from './EvidenceChart';
 import { Spark } from './Spark';
 import { MARK_LABEL, bucketIndex, collectMarks, isNum, kst, toSec, type Candle, type Mark } from './align';
-import { CONF_LABEL, SCORE_TH, SCORE_W, fmtScore, rankByScore, scoreRow, topCount, type Score } from './score';
+import { CONF_LABEL, SCORE_TH, SCORE_W, fmtScore, scoreRow, type Score } from './score';
+import { MOVED_TH, earlyScore, movedWhy, rankEarly, type Rets } from './moved';
 import './crime-vis.css';
 
 /* ───────── 타입(원본 radar.tsx 의 부분집합) ───────── */
@@ -53,8 +54,10 @@ type ChartResp = { ok: boolean; sym: string; venue?: string; symbol?: string; vi
 /* ───────── 상수·포맷 ───────── */
 const BADGES = ['보유의심', '주의', '후보', '관찰', '마무리', '종료'] as const;
 const BCLS: Record<string, string> = { 보유의심: 'b-run', 주의: 'b-warn', 후보: 'b-cand', 관찰: 'b-obs', 마무리: 'b-fin', 종료: 'b-end' };
-/* 활동 칩 — 0개인 칩은 숨기고(고른 칩은 남김) 묶음으로. 측정 못 함(데이터부족·자료 오래됨)은 합계 칩 하나 뒤에 접는다. */
-const CHIP_GROUPS: { k: string; codes: ActCode[] }[] = [{ k: '방향', codes: ['surge_up', 'surge_dn', 'buy_flow', 'sell_flow', 'conflict'] }, { k: '세기', codes: ['rising', 'thin_move'] }, { k: '잠잠', codes: ['quiet', 'idle'] }];
+/* 활동 칩 — 열한 가지 상태를 방향 세 묶음으로 줄였다(owner 12/07 "칩이 너무 많다"). 0개인 묶음은 숨기고, 고른 묶음은 남긴다. 측정 못 함은 전체 보기에서만 칩 하나. */
+const DIR_CHIPS: { id: string; label: string; codes: ActCode[] }[] = [
+  { id: 'up', label: '오르는 쪽', codes: ['surge_up', 'buy_flow'] }, { id: 'dn', label: '내리는 쪽', codes: ['surge_dn', 'sell_flow'] }, { id: 'mx', label: '엇갈림·기타', codes: ['conflict', 'rising', 'thin_move'] },
+];
 const MISS_CODES: ActCode[] = ['nodata', 'stale'];
 const ACLS: Record<ActCode, string> = { surge_up: 'a-up', surge_dn: 'a-dn', buy_flow: 'a-up', sell_flow: 'a-dn', conflict: 'a-mix', rising: 'a-rise', thin_move: 'a-thin', quiet: 'a-quiet', idle: 'a-quiet', stale: 'a-miss', nodata: 'a-miss' };
 const TFS: { tf: string; sec: number; limit: number; label: string }[] = [{ tf: '15m', sec: 900, limit: 160, label: '15분·40h' }, { tf: '1h', sec: 3600, limit: 168, label: '1시간·7일' }, { tf: '4h', sec: 14400, limit: 180, label: '4시간·30일' }];
@@ -92,10 +95,8 @@ export default function CrimeRadar() {
   const [sel, setSel] = useState<string | null>(null);
   const [dtab, setDtab] = useState<DTab>('chart');
   const [limit, setLimit] = useState(PAGE);
-  const [sort, setSort] = useState<'score' | 'act'>('score');
-  const [minScore, setMinScore] = useState(0);
+  const [showMoved, setShowMoved] = useState(false);
   const [showRest, setShowRest] = useState(false);
-  const [showMiss, setShowMiss] = useState(false);
   const deep = useRef(false);
 
   /* ?sym=&dtab= 딥링크 — 마운트 시 한 번(원본과 같은 규약). */
@@ -134,37 +135,44 @@ export default function CrimeRadar() {
   }, [d, boardStale, boardAsof]);
   const scoreOf = (sym: string): Score => scores.get(sym) || scoreRow(null, { stale: boardStale, boardAsof });
   const sc = (r: Row) => scoreOf(r.sym);
-  const order = (list: Row[]) => (sort === 'score' ? rankByScore(list, sc, byAct) : [...list].sort(byAct));
-  const passMin = (r: Row) => minScore <= 0 || (sc(r).score ?? -1) >= minScore;
+  const es = (r: Row) => earlyScore(sc(r));
+  const order = (list: Row[]) => rankEarly(list, es, byAct);
+  const inChip = (r: Row) => chip === '전체' || (chip === 'miss' ? MISS_CODES.includes(r.act_code) : !!DIR_CHIPS.find((g) => g.id === chip)?.codes.includes(r.act_code));
   const rows = useMemo(() => {
     const ql = q.trim().toUpperCase();
-    return order((d?.rows || []).filter((r) => chip === '전체' || r.act_code === chip).filter((r) => bgChip === '전체' || r.badge === bgChip).filter((r) => !ql || r.sym.includes(ql)).filter((r) => !hideEst || r.operator_grade !== '추정').filter(passMin));
+    return order((d?.rows || []).filter(inChip).filter((r) => bgChip === '전체' || r.badge === bgChip).filter((r) => !ql || r.sym.includes(ql)).filter((r) => !hideEst || r.operator_grade !== '추정'));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [d, chip, bgChip, q, hideEst, sort, minScore, scores]);
+  }, [d, chip, bgChip, q, hideEst, scores]);
   const live = useMemo(() => {
     const ql = q.trim().toUpperCase();
-    return order((d?.rows || []).filter((r) => r.act_actionable && (!ql || r.sym.includes(ql))).filter((r) => chip === '전체' || r.act_code === chip).filter(passMin));
+    return order((d?.rows || []).filter((r) => r.act_actionable && (!ql || r.sym.includes(ql))).filter(inChip));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [d, chip, q, sort, minScore, scores]);
-  useEffect(() => { setLimit(PAGE); setShowRest(false); }, [chip, bgChip, q, hideEst, view, sort, minScore]);
-  /* '지금 볼 것' = 점수순일 때 신뢰 낮음 아닌 점수 상위 8. 그 밖은 '나머지 N개'로 접는다(2개 이하 남으면 접지 않음). */
-  const listAll = view === 'now' ? live : rows;
-  /* 상세 판정용 '지금 볼 것' 집합 — 정렬·보기와 무관하게 지금 활동 목록의 점수 상위(목록 머리 숫자와 같은 규칙). */
-  const liveRanked = rankByScore(live, sc, byAct);
-  const topSet = new Set(liveRanked.slice(0, topCount(liveRanked, sc, SCORE_TH.TOPN)).map((r) => r.sym));
-  const nTop = sort === 'score' && minScore <= 0 ? topCount(listAll, sc, SCORE_TH.TOPN) : 0;
+  }, [d, chip, q, scores]);
+  useEffect(() => { setLimit(PAGE); setShowRest(false); }, [chip, bgChip, q, hideEst, view]);
+  /* '지금 볼 것' = 이미 튄 것(movedWhy)을 뺀 나머지를 초기 신호 점수순으로 — 신뢰 낮음이 아닌 상위 8. 그 밖은 '나머지 N개'로 접는다(2개 이하 남으면 접지 않음).
+   * 이미 튄 것은 따로 접힌 칸으로 간다(owner 12/07 "이미 급등한건 머하러 띄움"). */
+  const listBoth = view === 'now' ? live : rows;
+  const listAll = listBoth.filter((r) => !movedWhy(r));
+  const movedList = listBoth.filter((r) => !!movedWhy(r));
+  const topN = (xs: Row[]) => { let k = 0; for (const r of xs) { const x = es(r); if (x.score == null || x.conf === 'low') break; k++; if (k >= SCORE_TH.TOPN) break; } return k; };
+  /* 상세 판정용 '지금 볼 것' 집합 — 보기와 무관하게 지금 활동 목록(이미 튄 것 제외)의 초기 신호 상위. */
+  const liveFresh = live.filter((r) => !movedWhy(r));
+  const topSet = new Set(liveFresh.slice(0, topN(liveFresh)).map((r) => r.sym));
+  const nTop = topN(listAll);
   const collapsible = nTop > 0 && listAll.length > nTop + 2;
   const collapsed = collapsible && !showRest;
   /* 딥링크 행이 보이도록: 접힘 풀고 페이지 늘리고 스크롤 */
   useEffect(() => {
     if (!sel || !d || !deep.current) return;
-    const i = rows.findIndex((r) => r.sym === sel);
+    const mi = movedList.findIndex((r) => r.sym === sel);
+    if (mi >= 0 && !showMoved) { setShowMoved(true); return; }
+    const i = listAll.findIndex((r) => r.sym === sel);
     if (i >= nTop && collapsed) { setShowRest(true); return; }
     if (i >= limit) { setLimit(Math.ceil((i + 1) / PAGE) * PAGE); return; }
     deep.current = false;
     showPanel(); // 딥링크: 행은 목록에 켜져 있고, 보이는 건 근거 판이어야 한다
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sel, d, rows, limit, collapsed]);
+  }, [sel, d, rows, limit, collapsed, showMoved, movedList.length]);
 
   const head = (a: ReactNode) => (
     <Head name="크라임 레이더" kicker="CRIME RADAR" age={a} question={<b>지금 실제로 움직이는 종목은 어디인가? 그 근거(봉·체결·대금·OI·사건 시각)는 얼마나 최신이고, 어디까지 측정됐나?</b>} />
@@ -179,7 +187,6 @@ export default function CrimeRadar() {
   const unmeasured = (ac.nodata || 0) + (ac.stale || 0);
   const list = listAll;
   const shown = collapsed ? list.slice(0, nTop) : list.slice(0, limit);
-  const nScored = list.filter((r) => sc(r).score != null).length;
 
   return (
     <Shell on="/crime">
@@ -189,81 +196,88 @@ export default function CrimeRadar() {
         <Records d={d} sel={sel} pickSym={pickSym} scoreOf={scoreOf} stale={stale} />
         <div className="cr-bar cv-bar">
           <div className="cr-views" role="tablist" aria-label="보기">
-            <button role="tab" aria-selected={view === 'now'} className={view === 'now' ? 'on' : ''} onClick={() => setView('now')}>지금 활동 <b>{live.length}</b></button>
+            <button role="tab" aria-selected={view === 'now'} className={view === 'now' ? 'on' : ''} onClick={() => setView('now')}>지금 볼 것 <b>{liveFresh.length}</b></button>
             <button role="tab" aria-selected={view === 'all'} className={view === 'all' ? 'on' : ''} onClick={() => setView('all')}>전체 {d.n}종</button>
           </div>
-          <div className="cr-chips" role="group" aria-label="활동 상태 필터">
-            <button className={`cr-chip ${chip === '전체' ? 'on' : ''}`} onClick={() => setChip('전체')}>전체 <b>{view === 'now' ? d.rows.filter((r) => r.act_actionable).length : d.n}</b></button>
-            {CHIP_GROUPS.map((g) => {
-              const cs = g.codes.filter((c) => (ac[c] || 0) > 0 || chip === c);
-              return cs.length ? (
-                <span key={g.k} className="cv-chipg" role="group" aria-label={g.k}>
-                  <span className="cv-chipg-k" aria-hidden="true">{g.k}</span>
-                  {cs.map((c) => <button key={c} className={`cr-chip ${ACLS[c]} ${chip === c ? 'on' : ''}`} onClick={() => setChip(c)}>{ACT_LABEL[c]} <b>{ac[c] || 0}</b></button>)}
-                </span>
-              ) : null;
+          <div className="cr-chips" role="group" aria-label="움직임 방향">
+            <button className={`cr-chip ${chip === '전체' ? 'on' : ''}`} onClick={() => setChip('전체')}>전체</button>
+            {DIR_CHIPS.map((g) => {
+              const n = (view === 'now' ? d.rows.filter((r) => r.act_actionable) : d.rows).filter((r) => g.codes.includes(r.act_code)).length;
+              return n > 0 || chip === g.id ? <button key={g.id} className={`cr-chip ${g.id === 'up' ? 'a-up' : g.id === 'dn' ? 'a-dn' : 'a-mix'} ${chip === g.id ? 'on' : ''}`} onClick={() => setChip(g.id)}>{g.label} <b>{n}</b></button> : null;
             })}
-            {unmeasured > 0 || MISS_CODES.includes(chip as ActCode) ? (
-              <span className="cv-chipg miss" role="group" aria-label="측정 못 함">
-                <button type="button" className={`cr-chip a-miss ${showMiss ? 'on' : ''}`} aria-expanded={showMiss || MISS_CODES.includes(chip as ActCode)} title="측정 못 한 종목 — 정상/조용이 아님" onClick={() => setShowMiss(!showMiss)}>측정 못 함 <b>{unmeasured}</b></button>
-                {showMiss || MISS_CODES.includes(chip as ActCode) ? MISS_CODES.filter((c) => (ac[c] || 0) > 0 || chip === c).map((c) => <button key={c} className={`cr-chip a-miss ${chip === c ? 'on' : ''}`} onClick={() => setChip(c)} title="측정 못 한 종목 — 정상/조용이 아님">{ACT_LABEL[c]} <b>{ac[c] || 0}</b></button>) : null}
-              </span>
-            ) : null}
+            {view === 'all' && (unmeasured > 0 || chip === 'miss') ? <button type="button" className={`cr-chip a-miss ${chip === 'miss' ? 'on' : ''}`} title="측정 못 한 종목 — 정상/조용이 아님" onClick={() => setChip('miss')}>측정 못 함 <b>{unmeasured}</b></button> : null}
           </div>
           <input className="cr-search" placeholder="심볼 검색" value={q} onChange={(e) => setQ(e.target.value)} aria-label="심볼 검색" />
           <a className="cr-leg" href="/crime?legacy=1">옛 화면</a>
         </div>
-        <div className="cr-grid cv-layout">
+        <div className={`cr-grid cv-layout${sel ? '' : ' solo'}`}>
           <section className="cr-p cv-list" aria-label="종목 목록">
-            <div className="cv-scorebar" aria-label="점수 정렬·거르기">
-              {sort === 'score' && nTop > 0 ? <b className="cv-topl">지금 볼 것 <i>{nTop}</i></b> : sort === 'score' && minScore > 0 ? <b className="cv-topl">점수 {minScore} 이상 <i>{nScored}</i></b> : <b className="cv-topl dim">{sort === 'score' ? '지금 볼 것 없음' : '활동 상태순'}</b>}
-              <span className="cv-info" tabIndex={0} role="note" aria-label="점수 읽는 법" title={sort === 'score' ? `활동 점수 0–100 = 규칙 세기, 승률 아님. 상위 ${SCORE_TH.TOPN}에서 신뢰 낮음·점수 없음 제외. 점수 있는 행 ${nScored}/${list.length}.${minScore > 0 ? ' 최소 점수로 거르는 동안 지금 볼 것 접기는 꺼진다.' : ''}` : '활동 상태 → 임계값 대비 세기. 규칙 세기일 뿐, 확률 아님.'}>ⓘ</span>
-              <span className="cv-sortctl" role="group" aria-label="정렬">
-                <button type="button" className={`cr-chip sm ${sort === 'score' ? 'on' : ''}`} aria-pressed={sort === 'score'} onClick={() => setSort('score')}>점수순</button>
-                <button type="button" className={`cr-chip sm ${sort === 'act' ? 'on' : ''}`} aria-pressed={sort === 'act'} onClick={() => setSort('act')}>활동 상태순</button>
-              </span>
-              <label className="cv-minsc">최소 점수 <select value={minScore} onChange={(e) => setMinScore(Number(e.target.value))} aria-label="최소 점수">{[0, 20, 40, 60].map((v) => <option key={v} value={v}>{v === 0 ? '전체' : `${v} 이상`}</option>)}</select></label>
+            <div className="cv-scorebar" aria-label="정렬 기준">
+              {nTop > 0 ? <b className="cv-topl">지금 볼 것 <i>{nTop}</i></b> : <b className="cv-topl dim">지금 볼 것 없음</b>}
+              <span className="cr-sub">가격이 오르기 전에 거래대금·미결제약정이 먼저 쌓이는 순서</span>
+              <span className="cv-info" tabIndex={0} role="note" aria-label="순서 읽는 법" title={`초기 신호 점수 0–100 = 거래대금·미결제약정·체결 쏠림·펀딩이 평소의 몇 배인가(가격 반응은 뺐다). 승률 아님. 이미 튄 것(15분 +${MOVED_TH.M15}% · 1시간 +${MOVED_TH.H1}% · 4시간 +${MOVED_TH.H4}% · 하루 +${MOVED_TH.H24}% 중 하나)은 맨 아래 접힌 칸으로 뺐다.`}>ⓘ</span>
             </div>
             {view === 'all' ? (
-              <div className="cr-subbar">
-                <span className="cr-sub">배경 라벨 거르기(활동 아님):</span>
+              <details className="cr-subbar cv-bgf">
+                <summary className="cr-sub">배경 라벨로 거르기(활동 아님){bgChip !== '전체' || hideEst ? ' · 적용 중' : ''}</summary>
                 {['전체', ...BADGES].map((b) => <button key={b} className={`cr-chip sm ${BCLS[b] || ''} ${bgChip === b ? 'on' : ''}`} onClick={() => setBgChip(b)}>{b} <b>{b === '전체' ? d.n : d.counts[b] || 0}</b></button>)}
                 <label className="cr-tog"><input type="checkbox" checked={hideEst} onChange={(e) => setHideEst(e.target.checked)} /> 추정 숨김</label>
-              </div>
+              </details>
             ) : null}
             {!list.length ? (
-              <Empty why={view === 'now' ? (stale ? `보드 자료가 오래돼(${isNum(bAge) ? ageLabel(bAge) : '시각 미상'}) 판독하지 않았다 — 판단 보류` : d.coverage.measured === 0 ? '측정된 종목이 없다 — 판단 보류' : `기준을 넘은 종목 없음 — 측정된 ${d.coverage.measured}종 모두 기준 미달`) : '조건에 맞는 종목 없음'}
+              <Empty why={view === 'now' ? (stale ? `보드 자료가 오래돼(${isNum(bAge) ? ageLabel(bAge) : '시각 미상'}) 판독하지 않았다 — 판단 보류` : d.coverage.measured === 0 ? '측정된 종목이 없다 — 판단 보류' : movedList.length ? `막 움직이기 시작한 종목 없음 — 이미 튄 ${movedList.length}종은 아래 접힌 칸` : `기준을 넘은 종목 없음 — 측정된 ${d.coverage.measured}종 모두 기준 미달`) : '조건에 맞는 종목 없음'}
                 next={view === 'now' ? (stale || d.coverage.measured === 0 ? '30초마다 다시 확인한다. 보드가 들어오면 이 자리에 바로 뜬다.' : '30초마다 다시 확인한다.') : '거르기를 풀거나 검색어를 지워 보세요.'}
-                acts={view === 'now' ? [{ label: `전체 ${d.n}종 보기`, on: () => setView('all') }, ...(unmeasured > 0 ? [{ label: `측정 못 한 ${unmeasured}종 보기`, on: () => { setView('all'); setShowMiss(true); setChip((ac.stale || 0) >= (ac.nodata || 0) ? 'stale' : 'nodata'); } }] : [])]
-                  : [{ label: '거르기 풀기', on: () => { setChip('전체'); setBgChip('전체'); setQ(''); setHideEst(false); setMinScore(0); } }]} />
+                acts={view === 'now' ? [{ label: `전체 ${d.n}종 보기`, on: () => setView('all') }, ...(unmeasured > 0 ? [{ label: `측정 못 한 ${unmeasured}종 보기`, on: () => { setView('all'); setChip('miss'); } }] : [])]
+                  : [{ label: '거르기 풀기', on: () => { setChip('전체'); setBgChip('전체'); setQ(''); setHideEst(false); } }]} />
             ) : (
               <table className="cv-tbl">
                 <thead>
-                  <tr><th className="c-sym">종목</th><th className="c-act">지금 상태</th><th className="scth" title="크라임 활동 점수 0–100 — 측정된 활동의 규칙 세기. 승률·기대수익 아님">점수</th><th className="c-why">이유</th></tr>
+                  <tr><th className="c-n">#</th><th className="c-sym">종목</th><th className="c-act">지금 상태</th><th className="scth" title="초기 신호 점수 0–100 — 거래대금·미결제약정·체결·펀딩이 평소의 몇 배인가(가격 반응은 뺌). 승률·기대수익 아님">초기 신호</th><th className="c-why">이유</th></tr>
                 </thead>
                 <tbody>
-                  {shown.map((r) => { const s = sc(r); return (
+                  {shown.map((r, i) => { const s = es(r); return (
                     <tr key={r.sym} id={`cr-row-${r.sym}`} className={`${sel === r.sym ? 'sel' : ''} ${r.act_measured ? '' : 'unm'}`} onClick={() => pickSym(r.sym)} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') pickSym(r.sym); }}>
+                      <td className="c-n">{i + 1}</td>
                       <td className="sym" title={r.sym}>{r.sym}</td>
                       <td className="c-act"><ActChip code={r.act_code} title={r.act_reasons.join(' · ')} /></td>
                       <td className="sct"><ScoreCell s={s} compact /></td>
-                      <td className="c-why" title={s.reason}>{whyLine(s)}</td>
+                      <td className="c-why" title={s.score != null ? s.reason : sc(r).reason}>{s.score != null ? s.reason : whyLine(sc(r))}</td>
                     </tr>
                   ); })}
                 </tbody>
               </table>
             )}
             <div className="cr-foot cv-foot">
-              <span title={sort === 'score' ? '정렬: 활동 점수(규칙 세기 0–100, 승률 아님) → 신뢰 낮음 → 점수 없음 · 측정 못 한 행은 흐리게' : '정렬: 활동 상태 → 임계값 대비 세기(규칙 세기일 뿐, 확률 아님) · 측정 못 한 행은 흐리게'}>{shown.length}/{list.length}종 표시</span>
+              <span title="순서: 초기 신호 점수(가격 반응 뺀 규칙 세기 0–100, 승률 아님) → 신뢰 낮음 → 점수 없음 · 측정 못 한 행은 흐리게">{shown.length}/{list.length}종 표시</span>
               {collapsed ? <button type="button" className="cv-more cv-rest" onClick={() => setShowRest(true)}>나머지 {list.length - nTop}개 펼치기</button>
                 : collapsible ? <button type="button" className="cv-more" onClick={() => { setShowRest(false); setLimit(PAGE); }}>지금 볼 것 {nTop}개만</button> : null}
               {!collapsed && list.length > limit ? <button type="button" className="cv-more" onClick={() => setLimit(limit + PAGE)}>더 보기 (+{Math.min(PAGE, list.length - limit)})</button> : null}
             </div>
+            {movedList.length ? (
+              <div className="cv-moved">
+                <button type="button" className="cv-more cv-movedbtn" aria-expanded={showMoved} onClick={() => setShowMoved(!showMoved)}>이미 튄 것 {movedList.length}종 {showMoved ? '접기' : '펼치기'}</button>
+                <span className="cr-sub"> 이미 올라서 지금 따라 사는 자리가 아니다</span>
+                {showMoved ? (
+                  <table className="cv-tbl cv-tbl-moved">
+                    <tbody>
+                      {movedList.map((r) => (
+                        <tr key={r.sym} id={`cr-row-${r.sym}`} className={sel === r.sym ? 'sel' : ''} onClick={() => pickSym(r.sym)} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') pickSym(r.sym); }}>
+                          <td className="sym" title={r.sym}>{r.sym}</td>
+                          <td className="c-act"><ActChip code={r.act_code} title={r.act_reasons.join(' · ')} /></td>
+                          <td className="c-why"><b className="up">{movedWhy(r)}</b> 이미 오름</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                ) : null}
+              </div>
+            ) : null}
           </section>
-          <section className="cr-symp cv-sel" aria-label="선택 종목">
-            {sel ? <SymPanel key={sel} sym={sel} row={row} d={d} dtab={dtab} setDtab={pickTab} boardAge={bAge} stale={stale} score={scoreOf(sel)} top={topSet.has(sel)} />
-              : <p className="cr-hint cr-p cv-selhint"><b>종목을 고르면 근거가 열린다</b><span>봉 차트 위 사건 시각 · 요소별 근거 · {(DTABS as readonly DTab[]).map((t) => DTAB_LABEL[t]).join(' / ')}</span></p>}
-          </section>
+          {sel ? (
+            <section className="cr-symp cv-sel" aria-label="선택 종목">
+              <SymPanel key={sel} sym={sel} row={row} d={d} dtab={dtab} setDtab={pickTab} boardAge={bAge} stale={stale} score={scoreOf(sel)} top={topSet.has(sel)} />
+            </section>
+          ) : null}
         </div>
         <ReverseBook sel={sel} pickSym={pickSym} />
       </div>
@@ -340,15 +354,41 @@ function Records({ d, sel, pickSym, scoreOf, stale }: { d: Radar; sel: string | 
   const [openSym, setOpenSym] = useState<string | null>(null);
   /* 우리 신호 가격도 보드에서 온다 — 보드가 늦으면 '이후 가격'은 지연값이라 굵은 0.0% 대신 흐리게 '지연'. */
   const pxLate = stale || (isNum(sf?.board_age_s) && sf!.board_age_s! > d.freshness.stale_after_s);
-  /* 우리 신호 먼저 — 활동 점수순(같은 레이더 행 값), 상위 8 + 나머지 접힘. 긴 글 사유 대신 점수 한 줄 근거. */
-  const cands = useMemo(() => rankByScore(sf?.candidates || [], (c) => scoreOf(c.sym), (a, b) => (b.first_on_ts || 0) - (a.first_on_ts || 0)), [sf, scoreOf]);
-  const candTop = topCount(cands, (c) => scoreOf(c.sym), SCORE_TH.TOPN);
-  const candCollapsed = candTop > 0 && cands.length > candTop + 2 && !candAll;
+  /* 우리 신호 먼저 — 초기 신호 점수순(가격 반응 뺀 같은 레이더 행 값), 이미 튄 것은 따로 접고, 위 5개 + 나머지 접힘. 긴 글 사유 대신 한 줄 근거. */
+  const rowOf = useMemo(() => new Map((d.rows || []).map((r) => [r.sym, r] as const)), [d]);
+  const ES = (sym: string) => earlyScore(scoreOf(sym));
+  const movedOfCand = (c: Cand) => movedWhy(rowOf.get(c.sym) ?? { ret_1h: c.ret_1h, ret_24h: c.ret_24h }, c.chg_since_pct);
+  const rankedCands = useMemo(() => rankEarly(sf?.candidates || [], (c) => ES(c.sym), (a, b) => (b.first_on_ts || 0) - (a.first_on_ts || 0)), [sf, scoreOf]);
+  const cands = rankedCands.filter((c) => !movedOfCand(c));
+  const candMoved = rankedCands.filter((c) => !!movedOfCand(c));
+  const standAll = sf?.standby || [], driveAll = sf?.driving || [];
+  const movedOfRet = (c: { sym: string } & Rets) => movedWhy(rowOf.get(c.sym) ?? c);
+  const stand = standAll.filter((c) => !movedOfRet(c)), standMoved = standAll.filter((c) => !!movedOfRet(c));
+  const drive = driveAll.filter((c) => !movedOfRet(c)), driveMoved = driveAll.filter((c) => !!movedOfRet(c));
+  const [movedOpen, setMovedOpen] = useState(false);
+  const CAND_TOP = 5;
+  const candTop = Math.min(CAND_TOP, cands.length);
+  const candCollapsed = cands.length > candTop + 2 && !candAll;
   const candShown = candCollapsed ? cands.slice(0, candTop) : cands;
   const groups: { id: 'cand' | 'standby' | 'driving' | 'lab'; label: string; n: number }[] = [
-    { id: 'cand', label: '우리 신호 먼저', n: sf?.candidates?.length || 0 }, { id: 'standby', label: '크라임 대기', n: sf?.standby?.length || 0 }, { id: 'driving', label: '운전 중', n: sf?.driving?.length || 0 }, { id: 'lab', label: '연구소 모의 자리', n: lab?.orphan?.length || 0 },
+    { id: 'cand', label: '우리 신호 먼저', n: cands.length }, { id: 'standby', label: '크라임 대기', n: stand.length }, { id: 'driving', label: '운전 중', n: drive.length }, { id: 'lab', label: '연구소 모의 자리', n: lab?.orphan?.length || 0 },
   ];
   const cls = (s: string) => `cv-rec ${sel === s ? 'sel' : ''}`;
+  const movedBox = (items: { sym: string; why: string | null; note: string }[]) => (items.length ? (
+    <div className="cv-moved">
+      <button type="button" className="cv-more cv-movedbtn" aria-expanded={movedOpen} onClick={() => setMovedOpen(!movedOpen)}>이미 튄 것 {items.length}개 {movedOpen ? '접기' : '펼치기'}</button>
+      <span className="cr-sub"> 이미 올라서 지금 따라 사는 자리가 아니다</span>
+      {movedOpen ? (
+        <ul className="cv-reclist cv-movedlist">
+          {items.map((m) => (
+            <li key={m.sym} className={`cv-mv ${sel === m.sym ? 'sel' : ''}`} tabIndex={0} onClick={() => pickSym(m.sym)} onKeyDown={(e) => { if (e.key === 'Enter') pickSym(m.sym); }}>
+              <span><b className="sym">{m.sym}</b></span><span><b className="up">{m.why}</b> 이미 오름</span><span className="cv-dim">{m.note}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  ) : null);
   const labN = (l?: LabEntry[]) => (l?.length ? <span className="cv-tag lab">모의 {l.length}장</span> : null);
   return (
     <section className="cv-recs" aria-label="우리 쪽 기록 (추천 아님)">
@@ -361,12 +401,13 @@ function Records({ d, sel, pickSym, scoreOf, stale }: { d: Radar; sel: string | 
         {groups.map((g) => <button key={g.id} role="tab" aria-selected={open === g.id} className={`${open === g.id ? 'on' : ''} ${g.n ? '' : 'zero'}`} onClick={() => setOpen(g.id)}>{g.label} <b>{g.n}</b></button>)}
       </div>
       <div className="cv-recs-body" role="tabpanel">
-        {open === 'cand' ? (!sf?.candidates?.length ? <p className="cr-hint">지금은 해당하는 종목이 없다.</p> : (
+        {open === 'cand' ? (!cands.length && !candMoved.length ? <p className="cr-hint">지금은 해당하는 종목이 없다.</p> : (
           <>
-            <div className="cv-cand-h"><b>{candCollapsed ? `상위 ${candShown.length}` : `${candShown.length}개`}</b> <span className="cr-sub">{pxLate ? '보드 지연 — 켜진 시각순 · 점수·가격 판독 안 함' : `활동 점수순(승률 아님)${candCollapsed ? ` · 전체 ${cands.length}개` : ''}`}</span></div>
+            {!cands.length ? <p className="cr-hint">막 켜진 신호는 없다 — 이미 튄 {candMoved.length}개는 아래 접힌 칸</p> : <>
+            <div className="cv-cand-h"><b>{candCollapsed ? `상위 ${candShown.length}` : `${candShown.length}개`}</b> <span className="cr-sub">{pxLate ? '보드 지연 — 켜진 시각순 · 점수·가격 판독 안 함' : `초기 신호 점수순(가격 반응 뺀 규칙 세기, 승률 아님)${candCollapsed ? ` · 전체 ${cands.length}개` : ''}`}</span></div>
             <ol className="cv-rank" aria-label="우리 신호 순위">
               <li className="cv-rk head" aria-hidden="true"><span>#</span><span>종목</span><span>시그널</span><span>시각</span><span className="cv-px">이후 가격</span><span>근거</span></li>
-              {candShown.map((c, i) => { const s = scoreOf(c.sym); const ex = openSym === c.sym; const why = c.reasons?.length ? c.reasons : []; return (
+              {candShown.map((c, i) => { const s = scoreOf(c.sym); const se = ES(c.sym); const ex = openSym === c.sym; const why = c.reasons?.length ? c.reasons : []; return (
                 <li key={c.sym} className={`cv-rk ${sel === c.sym ? 'sel' : ''} ${ex ? 'ex' : ''}`} tabIndex={0} onClick={() => pickSym(c.sym)} onKeyDown={(e) => { if (e.key === 'Enter') pickSym(c.sym); }}>
                   <span className="cv-rk-n">{i + 1}</span>
                   <span className="cv-rk-sym"><b className="sym">{c.sym}</b>{c.channel_mentioned ? <span className="cv-tag ch" title={`채널 언급 ${c.channel_kst || ''}`}>채널</span> : null}{labN(c.lab)}</span>
@@ -374,8 +415,8 @@ function Records({ d, sel, pickSym, scoreOf, stale }: { d: Radar; sel: string | 
                   <span className="cv-rk-t mono" title={c.first_on_kst ? `처음 켜진 시각 ${c.first_on_kst} KST` : undefined}>{c.first_on_kst ? c.first_on_kst.slice(5, 16) : '모름'}</span>
                   <span className="cv-px">{pxLate ? <b className="late" title="보드가 늦어 지금 가격을 판독하지 않았다 — 지연값은 근거 더보기에">지연</b> : <><b className={isNum(c.chg_since_pct) && Number(c.chg_since_pct.toFixed(1)) !== 0 ? tone(c.chg_since_pct) : ''}>{fmtPct(c.chg_since_pct)}</b>{isNum(c.px_at_on) ? <small className="cv-dim">{fmtPx(c.px_at_on)} → {fmtPx(c.px_now)}</small> : null}</>}</span>
                   <span className="cv-rk-why">
-                    {s.score != null ? <ScoreCell s={s} /> : null}
-                    <small className="cv-line1" title={why.length ? `켜질 때 사유: ${why.join(' · ')}` : undefined}>{s.score != null ? s.reason : why[0] ? `켜질 때 ${why[0]}` : '—'}</small>
+                    {se.score != null ? <ScoreCell s={se} compact /> : null}
+                    <small className="cv-line1" title={why.length ? `켜질 때 사유: ${why.join(' · ')}` : s.reason}>{se.score != null ? se.reason : why[0] ? `켜질 때 ${why[0]}` : '—'}</small>
                     <button type="button" className="cv-rk-more" aria-expanded={ex} onClick={(e) => { e.stopPropagation(); setOpenSym(ex ? null : c.sym); }}>{ex ? '접기' : '근거 더보기'}</button>
                   </span>
                   {ex ? (
@@ -396,11 +437,14 @@ function Records({ d, sel, pickSym, scoreOf, stale }: { d: Radar; sel: string | 
               ); })}
             </ol>
             {candTop > 0 && cands.length > candTop + 2 ? <button type="button" className="cv-more cv-rest" onClick={() => setCandAll(!candAll)}>{candCollapsed ? `신호 나머지 ${cands.length - candTop}개 펼치기` : `신호 상위 ${candTop}개만`}</button> : null}
+            </>}
+            {movedBox(candMoved.map((c) => ({ sym: c.sym, why: movedOfCand(c), note: `켜진 ${c.first_on_kst ? c.first_on_kst.slice(5, 16) : '모름'} · ${(c.kind_labels || []).join(' · ') || '—'}` })))}
           </>
-        )) : open === 'standby' ? (!sf?.standby?.length ? <p className="cr-hint">지금은 해당하는 종목이 없다.</p> : (
-          <ul className="cv-reclist">
+        )) : open === 'standby' ? (!stand.length && !standMoved.length ? <p className="cr-hint">지금은 해당하는 종목이 없다.</p> : (
+          <>
+          {!stand.length ? <p className="cr-hint">막 대기에 든 종목은 없다 — 이미 튄 {standMoved.length}개는 아래 접힌 칸</p> : <ul className="cv-reclist">
             <li className="cv-rec head"><span>심볼</span><span>채널 최근 언급(KST)</span><span>왜 대기</span><span>4h / 24h</span><span>30일 최대</span></li>
-            {sf.standby.map((c) => (
+            {stand.map((c) => (
               <li key={c.sym} className={cls(c.sym)} tabIndex={0} onClick={() => pickSym(c.sym)} onKeyDown={(e) => { if (e.key === 'Enter') pickSym(c.sym); }}>
                 <span><b className="sym">{c.sym}</b>{labN(c.lab)}</span>
                 <span>{c.channel_url ? <a href={c.channel_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{c.channel_kst || '모름'}</a> : c.channel_kst || '모름'}{c.channel_n ? <small className="cv-dim"> · {c.channel_n}번</small> : null}</span>
@@ -409,11 +453,14 @@ function Records({ d, sel, pickSym, scoreOf, stale }: { d: Radar; sel: string | 
                 <span>{isNum(c.drawup_30d_pct) ? `상승 ${fmtPct(c.drawup_30d_pct)}` : <span className="cr-na">측정 없음</span>}{isNum(c.vol_max_30d_x) ? ` · 대금 ${fmtX(c.vol_max_30d_x)}` : ''}</span>
               </li>
             ))}
-          </ul>
-        )) : open === 'driving' ? (!sf?.driving?.length ? <p className="cr-hint">지금은 운전 중으로 보이는 종목이 없다.</p> : (
-          <ul className="cv-reclist">
+          </ul>}
+          {movedBox(standMoved.map((c) => ({ sym: c.sym, why: movedOfRet(c), note: `4h ${fmtPct(c.ret_4h)} · 하루 ${fmtPct(c.ret_24h)}` })))}
+          </>
+        )) : open === 'driving' ? (!drive.length && !driveMoved.length ? <p className="cr-hint">지금은 운전 중으로 보이는 종목이 없다.</p> : (
+          <>
+          {!drive.length ? <p className="cr-hint">막 운전이 시작된 종목은 없다 — 이미 튄 {driveMoved.length}개는 아래 접힌 칸</p> : <ul className="cv-reclist">
             <li className="cv-rec head"><span>심볼</span><span>근거(측정값)</span><span>1h / 4h / 24h</span><span>2주 고저 추정 (검증 아님)</span><span>채널 언급</span></li>
-            {sf.driving.map((c) => (
+            {drive.map((c) => (
               <li key={c.sym} className={cls(c.sym)} tabIndex={0} onClick={() => pickSym(c.sym)} onKeyDown={(e) => { if (e.key === 'Enter') pickSym(c.sym); }}>
                 <span><b className="sym">{c.sym}</b><span className="cr-act a-up">운전 중</span>{labN(c.lab)}</span>
                 <span>{(c.why || []).join(' · ') || c.reason || '—'}</span>
@@ -422,7 +469,9 @@ function Records({ d, sel, pickSym, scoreOf, stale }: { d: Radar; sel: string | 
                 <span>{c.channel_url ? <a href={c.channel_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{c.channel_kst || '있음'}</a> : c.channel_kst || '없음'}</span>
               </li>
             ))}
-          </ul>
+          </ul>}
+          {movedBox(driveMoved.map((c) => ({ sym: c.sym, why: movedOfRet(c), note: `1h ${fmtPct(c.ret_1h)} · 4h ${fmtPct(c.ret_4h)} · 하루 ${fmtPct(c.ret_24h)}` })))}
+          </>
         )) : (!lab?.orphan?.length ? <p className="cr-hint">겹치지 않는 모의 자리가 없다.{lab ? ` (보이는 ${lab.n_visible} · 기한지남 ${lab.n_hidden_expired} · 실거래아님 ${lab.n_hidden_nonpaper})` : ''}</p> : (
           <ul className="cv-reclist">
             <li className="cv-rec head"><span>심볼</span><span>기록 시각(KST)</span><span>모의 자리(가상)</span><span>유효 기한(KST)</span><span>상태</span></li>

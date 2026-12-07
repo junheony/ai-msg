@@ -16,3 +16,28 @@
 .nxr .kn-how { font-size: 14px; color: var(--v2-mut, var(--muted)); }
 .nxr .kn-how summary { cursor: pointer; padding: 6px 0; }
 .nxr .kn-how p { margin: 4px 0 0; line-height: 1.5; }
+
+/* ── 12/07 다듬기: 실시간 이동 — 넓게 쓰고, 방향은 색(받음 초록·보냄 빨강), 금액은 오른쪽에 크게, 국내 입금은 눈에 띄게 ── */
+.nxr .kn-feed { list-style: none; margin: 0; padding: 0; display: grid; }
+.nxr .kn-r { display: grid; grid-template-columns: 52px 50px minmax(0, 1fr) minmax(88px, auto); gap: 2px 12px; align-items: center; padding: 9px 10px; border-bottom: 1px solid var(--v2-line, var(--line)); font-size: 15px; line-height: 1.4; }
+.nxr .kn-r.kr { background: rgba(240, 136, 62, .09); box-shadow: inset 3px 0 0 var(--v2-warn, #f0883e); }
+.nxr .kn-r .kn-t { color: var(--v2-mut, var(--muted)); font-size: 14px; }
+.nxr .kn-dir { font-size: 13px; font-weight: 700; border-radius: 4px; padding: 1px 6px; text-align: center; }
+.nxr .kn-dir.in { color: var(--v2-ok, #3fb950); background: rgba(63, 185, 80, .14); }
+.nxr .kn-dir.out { color: var(--v2-bad, #f85149); background: rgba(248, 81, 73, .14); }
+.nxr .kn-who { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 7px; }
+.nxr .kn-who .kn-p { font-weight: 700; }
+.nxr .kn-who .kn-ar, .nxr .kn-who .kn-dot { color: var(--v2-mut, var(--muted)); }
+.nxr .kn-who .kn-kr { color: var(--v2-warn, #f0883e); }
+.nxr .kn-who .kn-ch { color: var(--v2-dim, var(--muted)); font-size: 13px; }
+.nxr .kn-coinlink { color: inherit; text-decoration: underline; text-decoration-color: var(--v2-line, var(--line)); text-underline-offset: 3px; }
+.nxr .kn-coinlink:hover { text-decoration-color: currentColor; }
+.nxr .kn-badge { font-size: 12.5px; font-weight: 700; color: var(--v2-warn, #f0883e); border: 1px solid var(--v2-warn, #f0883e); border-radius: 999px; padding: 0 8px; }
+.nxr .kn-amt { text-align: right; font-family: var(--mono, ui-monospace, monospace); font-size: 18px; font-variant-numeric: tabular-nums; }
+.nxr .kn-amt .kn-dash { color: var(--v2-dim, var(--muted)); font-size: 15px; }
+.nxr .kn-grp { grid-column: 3 / -1; color: var(--v2-mut, var(--muted)); font-size: 13.5px; }
+.nxr .kn-legend { margin: 2px 0 0; font-size: 13.5px; color: var(--v2-mut, var(--muted)); line-height: 1.45; }
+@media (min-width: 1100px) { .nxr .kn-grid { grid-template-columns: minmax(0, 1.5fr) minmax(380px, 34%); } }
+@media (max-width: 640px) { .nxr .kn-r { grid-template-columns: 46px 46px minmax(0, 1fr); } .nxr .kn-amt { grid-column: 3; text-align: left; } .nxr .kn-grp { grid-column: 3; } }
+.nxr .kn-coins th:nth-child(2), .nxr .kn-coins th:nth-child(3), .nxr .kn-coins th:nth-child(4) { width: 58px; } .nxr .kn-coins th:nth-child(5) { width: 70px; }
+.nxr .kn-persons th:nth-child(2), .nxr .kn-persons th:nth-child(3), .nxr .kn-persons th:nth-child(4) { width: 56px; }
