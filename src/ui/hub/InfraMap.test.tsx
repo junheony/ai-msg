@@ -3,8 +3,8 @@
  *  the time), static roles and flows marked with their document; unmeasured machines say 「측정 안 됨」, never healthy. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { InfraMap } from './InfraMap';
-import { FLOWS, MAP_NODES, NAS_SPEC, buildInfraMap, josaGa, specShort } from './infraMap';
+import { InfraMap, slotText } from './InfraMap';
+import { FLOWS, MAP_NODES, MOVING_SAY, NAS_SPEC, buildInfraMap, josaGa, specShort } from './infraMap';
 import { buildInfraView, type FeedInput, type InfraView } from '../../shared/infra-health';
 
 afterEach(cleanup);
@@ -121,7 +121,7 @@ describe('InfraMap (screen)', () => {
     const map = screen.getByTestId('infra-map');
     expect(map.textContent).toContain('리눅스 서버가 꽉 찼어요');
     expect(screen.getByTestId('im-when').textContent).toMatch(/실측 .*1분 전/);
-    for (const z of ['집', '서울 AWS', 'Vercel']) expect(within(map).getByLabelText(z)).toBeTruthy();
+    for (const z of [/^집/, /^서울 AWS/, /^Vercel/]) expect(within(map).getByRole('heading', { name: z })).toBeTruthy();
     expect(screen.getByTestId('im-node-quanthub').getAttribute('data-lamp')).toBe('none');
     expect(screen.getByTestId('im-node-quanthub').textContent).toContain('측정');
     expect(map.textContent).toContain('PAPER ONLY');
@@ -193,7 +193,8 @@ describe('InfraMap v2 (EVO models, NAS shares, backup tables)', () => {
     render(<InfraMap view={view({ llm })} now={NOW} onOpenCards={() => {}} />);
     const plate = screen.getByTestId('im-node-evo').textContent ?? '';
     expect(plate).toContain('평균 43.0/초');
-    expect(plate).toContain('생성 중 1/2');
+    expect(plate).toContain('슬롯 0/2');
+    expect(plate).toContain('슬롯 1/2 생성 중');
     expect(plate).toContain('61.2/초');
     fireEvent.click(screen.getByTestId('im-node-evo'));
     const t = screen.getByTestId('im-llm').textContent ?? '';
@@ -283,7 +284,9 @@ describe('InfraMap v3 (사양, moving lines, reduced motion)', () => {
     expect(screen.queryByTestId('im-spec-han')).toBeNull();
     fireEvent.click(screen.getByTestId('im-node-nas'));
     const d = screen.getByTestId('im-dspec');
-    expect(d.textContent).toContain('오너 메모');
+    expect(d.textContent).toContain('NAS 사양 확인');
+    expect(d.textContent).toContain('12/7 15:04');
+    expect(d.textContent).not.toContain('14:56');
     expect(d.textContent).toContain('실측 아님');
     expect(d.querySelectorAll('[data-pending="1"]').length).toBe(0);
     expect(d.textContent).toContain('43.6TB');
@@ -305,7 +308,8 @@ describe('InfraMap v3 (사양, moving lines, reduced motion)', () => {
     render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
     const rows = [...screen.getByTestId('im-flist').querySelectorAll('li')];
     // trouble first (cold backup exit 3, the broken proxy), then what moves (the measured feeds, the recent backup)
-    expect(rows.map((r) => r.getAttribute('data-motion'))).toEqual(['warn', 'warn', 'live', 'live', 'live']);
+    // …then the plans, never moving
+    expect(rows.map((r) => r.getAttribute('data-motion'))).toEqual(['warn', 'warn', 'live', 'live', 'live', 'off', 'off']);
     expect(rows.map((r) => r.textContent).join('|')).toContain('리눅스 서버 → 백업 HDD');
     for (const r of rows) expect(!!r.querySelector('.im-wf')).toBe(r.getAttribute('data-motion') === 'live');
     expect(rows.some((r) => r.textContent!.includes('맥북'))).toBe(true); // bk-off moves
@@ -330,3 +334,57 @@ describe('InfraMap v3 (사양, moving lines, reduced motion)', () => {
     expect(screen.getByTestId('im-when').getAttribute('data-fresh')).toBe('0');
   });
 });
+
+describe('InfraMap v4 (lines lead: shapes, labels, the S3 copy moving to the NAS)', () => {
+  const flow = (id: string) => FLOWS.find((f) => f.id === id)!;
+  it('the S3 orderbook copy is planned onto the NAS; the qbk5 path is marked as moving away', () => {
+    const plan = flow('ob-archive');
+    expect(plan).toMatchObject({ from: 's3', to: 'nas', kind: 'plan' });
+    expect(plan.src.doc).toBe('오너 결정');
+    expect(flow('bk-s3')).toMatchObject({ from: 's3', to: 'hdd', movingTo: 'ob-archive' });
+    expect(flow('bk-s3').say).toContain('NAS로 옮겨 갈 예정');
+    const m = buildInfraMap(view(), NOW);
+    expect(m.flows.find((f) => f.def.id === 'ob-archive')!.motion).toBe('off'); // a plan never moves
+    render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
+    const rows = [...screen.getByTestId('im-flist').querySelectorAll('li')];
+    const arch = rows.find((r) => r.textContent!.includes('S3 사본 → NAS'))!;
+    expect(arch.getAttribute('data-motion')).toBe('off');
+    expect(arch.textContent).toContain('계획');
+    fireEvent.click(screen.getByTestId('im-node-nas'));
+    const plans = screen.getByTestId('im-nas-plans').textContent ?? '';
+    expect(plans).toContain('qbk5 대신 NAS');
+    expect(plans).toContain('아직 연결 전');
+    fireEvent.click(screen.getByTestId('im-node-hdd'));
+    expect(screen.getByTestId('im-disks').textContent).toContain('S3 오더북 사본 → NAS로 옮길 예정');
+    expect(MOVING_SAY).toBe('옮겨 갈 예정');
+  });
+  it('every flow on the map has a short name for its line', () => {
+    for (const f of FLOWS) expect(f.short, f.id).toBeTruthy();
+    expect(['S3 받아오기', '원장 복사', '매일 백업', '시세 피드', '따리 이전'].every((w) => FLOWS.some((f) => f.short === w))).toBe(true);
+  });
+  it('EVO slots read as words: 슬롯 busy/total', () => {
+    expect(slotText({ busy: 0, slots: 2 })).toBe('슬롯 0/2');
+    expect(slotText({ busy: 1, slots: 2 })).toBe('슬롯 1/2');
+    expect(slotText({ busy: null, slots: null })).toBe('슬롯 0/?');
+  });
+  it('spec sources are per device: NAS 12/7 15:04, EVO 12/7 14:56', () => {
+    const m = buildInfraMap(view(), NOW);
+    expect(node(m, 'nas').def.spec!.src).toMatchObject({ doc: 'NAS 사양 확인', at: '12/7 15:04' });
+    expect(node(m, 'evo').def.spec!.src.at).toBe('12/7 14:56');
+    render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
+    fireEvent.click(screen.getByTestId('im-node-evo'));
+    expect(screen.getByTestId('im-dspec').textContent).toContain('14:56');
+    expect(screen.getByTestId('im-dspec').textContent).not.toContain('15:04');
+  });
+  it('each kind of machine is drawn with its own silhouette', () => {
+    const want: Record<string, string> = { linux: 'core', macbook: 'laptop', macmini: 'mini', nas: 'nas', evo: 'ai', hdd: 'shelf', obcollector: 'vm', s3: 'bucket', watch: 'rack' };
+    for (const [id, shape] of Object.entries(want)) expect(MAP_NODES.find((n) => n.id === id)!.shape, id).toBe(shape);
+    render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
+    for (const [id, shape] of Object.entries(want)) {
+      const g = screen.getByTestId(`im-node-${id}`).querySelector('svg.im-g');
+      expect(g?.getAttribute('data-shape'), id).toBe(shape);
+    }
+    expect(new Set(Object.values(want)).size).toBe(9);
+  });
+});
+

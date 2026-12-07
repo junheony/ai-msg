@@ -22,6 +22,10 @@ export const DOCS = {
   msg: { doc: 'MSG 인프라 조사', at: '12/7 07:50' },
   units: { doc: '백업 작업 설정 파일', at: '12/7' },
   owner: { doc: '오너 메모', at: '12/7 14:56' },
+  /** the NAS was checked on its own, later than the other boxes */
+  nas: { doc: 'NAS 사양 확인', at: '12/7 15:04' },
+  /** 「이거 5번 HDD 쓰지 말고 나스로 가는게 맞는거 같은데」 */
+  archive: { doc: '오너 결정', at: '12/7 15:40경' },
 } as const satisfies Record<string, DocRef>;
 
 /*
@@ -39,7 +43,7 @@ export const NAS_SPEC: NasSpec = {
   cpu: 'i3-1315U 6코어/8스레드', ram: '8GB DDR5-5600', drives: '16TB HDD ×4 · M.2 비어 있음', pool: 'Btrfs · 43.6TB 사용 가능',
 };
 const nasSpec = (n: NasSpec): Spec => ({
-  model: n.model, src: DOCS.owner,
+  model: n.model, src: DOCS.nas,
   parts: [{ k: '베이', v: n.bays }, { k: 'RAID', v: n.raid }, { k: 'CPU', v: n.cpu }, { k: '메모리', v: n.ram }, { k: '드라이브', v: n.drives }, { k: '풀', v: n.pool }],
 });
 const box = (model: string | null, cpu: string | null, ram: string | null, disk: string | null, src: DocRef): Spec => ({
@@ -63,8 +67,10 @@ export type LiveHow =
   | { kind: 'disks' }
   | { kind: 'rack'; slots: string[] }
   | { kind: 'none'; why: string };
+/** How a machine is drawn on the map: one silhouette per kind of box, so the map reads without the names. */
+export type NodeShape = 'core' | 'laptop' | 'mini' | 'nas' | 'ai' | 'shelf' | 'vm' | 'bucket' | 'rack' | 'web';
 export interface MapNodeDef {
-  id: string; zone: Zone; name: string; role: string; spec?: Spec;
+  id: string; zone: Zone; name: string; role: string; shape: NodeShape; spec?: Spec;
   owner: string[]; runs: MapRun[]; note?: string;
   live: LiveHow; src: DocRef;
 }
@@ -72,7 +78,7 @@ export interface MapNodeDef {
 const ttariRuns: MapRun[] = [{ bot: '따리', what: '엔진·감시 수백 개, 도커 DB(Postgres 155GB)' }];
 export const MAP_NODES: readonly MapNodeDef[] = [
   {
-    id: 'linux', zone: 'home', name: '리눅스 서버', role: '허브·대시보드·페이퍼 거래, 거의 모든 봇이 여기 상주', spec: box('AMD Ryzen 7 7800X3D', '16스레드', '187GiB', 'NVMe 1.8TB × 3', DOCS.cleanup),
+    id: 'linux', shape: 'core', zone: 'home', name: '리눅스 서버', role: '허브·대시보드·페이퍼 거래, 거의 모든 봇이 여기 상주', spec: box('AMD Ryzen 7 7800X3D', '16스레드', '187GiB', 'NVMe 1.8TB × 3', DOCS.cleanup),
     owner: ['MSG', '퀀트', '따리', '트레이딩룸'],
     runs: [
       { bot: 'MSG', what: '허브·사용량 덱·Hermes·야핑·게임 큐·워커' },
@@ -85,69 +91,69 @@ export const MAP_NODES: readonly MapNodeDef[] = [
     live: { kind: 'device', slot: 'linux' }, src: DOCS.cleanup,
   },
   {
-    id: 'macbook', zone: 'home', name: '맥북 M4 Max', role: '빌드·테스트·서명, 따리 백업을 매일 당겨 옴', spec: box('M4 Max', '16코어', '128GB', '1TB', DOCS.cleanup),
+    id: 'macbook', shape: 'laptop', zone: 'home', name: '맥북 M4 Max', role: '빌드·테스트·서명, 따리 백업을 매일 당겨 옴', spec: box('M4 Max', '16코어', '128GB', '1TB', DOCS.cleanup),
     owner: ['MSG', '따리'],
     runs: [{ bot: 'MSG', what: '개발·GitHub 올리기·서명 빌드·바이낸스 우회 터널 경유' }, { bot: '따리', what: '서버 밖 백업 당김 07:30' }, { bot: '트레이딩룸', what: 'RiseX 프린터 2개', paper: true }],
     note: '전원 연결해도 1분 뒤 잠자기 (끄려면 오너 승인)',
     live: { kind: 'device', slot: 'macbook' }, src: DOCS.cleanup,
   },
   {
-    id: 'macmini', zone: 'home', name: '맥미니', role: '오너 데스크톱, 가벼운 잡만', spec: box('M4', '10코어', '16GB', '245GB', DOCS.cleanup),
+    id: 'macmini', shape: 'mini', zone: 'home', name: '맥미니', role: '오너 데스크톱, 가벼운 잡만', spec: box('M4', '10코어', '16GB', '245GB', DOCS.cleanup),
     owner: ['오너'],
     runs: [{ bot: '오너', what: 'TradingView·Chrome' }, { bot: 'MSG', what: '일요일 교훈 점검 1개' }],
     note: '실패한 우회 에이전트 1개, 42일째 도는 옛 프록시 3개 — 정리 후보',
     live: { kind: 'device', slot: 'macmini' }, src: DOCS.cleanup,
   },
   {
-    id: 'nas', zone: 'home', name: 'UGREEN NAS', role: '옛 아카이브·2차 백업 자리 (아직 연결 전)', spec: nasSpec(NAS_SPEC),
+    id: 'nas', shape: 'nas', zone: 'home', name: 'UGREEN NAS', role: '집의 두 번째 사본 자리 — S3 오더북 사본도 여기로 옮길 계획 (아직 연결 전)', spec: nasSpec(NAS_SPEC),
     owner: ['오너', 'MSG'], runs: [],
     note: '리눅스에 아직 마운트 안 됨 · 공유·계정 만들기는 오너 승인 대기',
     live: { kind: 'nas', match: /ugreen|^nas$/i, why: 'CPU·메모리는 측정 안 됨 — NAS 관리 화면에 로그인하지 않아요' }, src: DOCS.cleanup,
   },
   {
-    id: 'evo', zone: 'home', name: 'EVO 로컬 LLM', role: '로컬 LLM 추론만', spec: { model: 'GMKtec EVO-X5 Pro', src: DOCS.owner, parts: [{ k: 'CPU', v: 'AMD Ryzen AI Max+ PRO 495' }, { k: '메모리', v: '192GB' }, { k: '저장', v: 'Lexar 2TB' }, { k: 'OS', v: 'Ubuntu' }, { k: '서빙', v: 'qwen4-35b-a3b, -fast' }] },
+    id: 'evo', shape: 'ai', zone: 'home', name: 'EVO 로컬 LLM', role: '로컬 LLM 추론만', spec: { model: 'GMKtec EVO-X5 Pro', src: DOCS.owner, parts: [{ k: 'CPU', v: 'AMD Ryzen AI Max+ PRO 495' }, { k: '메모리', v: '192GB' }, { k: '저장', v: 'Lexar 2TB' }, { k: 'OS', v: 'Ubuntu' }, { k: '서빙', v: 'qwen4-35b-a3b, -fast' }] },
     owner: ['MSG'], runs: [{ bot: 'MSG', what: 'LLM 추론 (리눅스 ollama와 겹침)' }],
     live: { kind: 'llm', match: /csnas|evo/i, why: 'CPU·메모리·디스크는 측정 안 됨 — 테일넷 정책상 이 서버에서 EVO로 접속할 수 없어요' }, src: DOCS.cleanup,
   },
   {
-    id: 'hdd', zone: 'home', name: '백업 HDD', role: '리눅스에 꽂힌 1차 콜드백업 (같은 장소)', spec: { model: null, src: DOCS.cleanup, parts: [{ k: '구성', v: '8TB HDD × 5 + T7 SSD 1TB' }] },
+    id: 'hdd', shape: 'shelf', zone: 'home', name: '백업 HDD', role: '리눅스에 꽂힌 1차 콜드백업 (같은 장소)', spec: { model: null, src: DOCS.cleanup, parts: [{ k: '구성', v: '8TB HDD × 5 + T7 SSD 1TB' }] },
     owner: ['퀀트', '따리', 'MSG'], runs: [],
     live: { kind: 'disks' }, src: DOCS.cleanup,
   },
   {
-    id: 'obcollector', zone: 'aws', name: '오더북 수집', role: '빗썸·업비트·바이낸스·OKX·바이비트 호가를 받아 S3에 보관', spec: box(null, '4코어', '16GB', '40GB + 2TB', DOCS.plan),
+    id: 'obcollector', shape: 'vm', zone: 'aws', name: '오더북 수집', role: '빗썸·업비트·바이낸스·OKX·바이비트 호가를 받아 S3에 보관', spec: box(null, '4코어', '16GB', '40GB + 2TB', DOCS.plan),
     owner: ['퀀트'], runs: [{ bot: '퀀트', what: '오더북 수집기 (재시작 금지)' }], note: '여유 없음 — 새 일 올리지 않음',
     live: { kind: 'device', slot: 'obcollector' }, src: DOCS.plan,
   },
   {
-    id: 'obxcollector', zone: 'aws', name: '새 수집 서버', role: '게이트·비트겟 전체 호가 (12/4부터)', spec: box(null, '16코어', '32GB', '30GB + 2TB', DOCS.plan),
+    id: 'obxcollector', shape: 'vm', zone: 'aws', name: '새 수집 서버', role: '게이트·비트겟 전체 호가 (12/4부터)', spec: box(null, '16코어', '32GB', '30GB + 2TB', DOCS.plan),
     owner: ['퀀트'], runs: [{ bot: '퀀트', what: '수집기 (재시작 금지)' }],
     live: { kind: 'device', slot: 'obxcollector' }, src: DOCS.plan,
   },
   {
-    id: 'quanthub', zone: 'aws', name: '새 시세 허브', role: '빗썸·업비트·바이낸스 시세를 한 번 받아 나눠 줌 — 리눅스와 병행 시험', spec: box(null, '8코어', '16GB', '250GB', DOCS.setup),
+    id: 'quanthub', shape: 'vm', zone: 'aws', name: '새 시세 허브', role: '빗썸·업비트·바이낸스 시세를 한 번 받아 나눠 줌 — 리눅스와 병행 시험', spec: box(null, '8코어', '16GB', '250GB', DOCS.setup),
     owner: ['퀀트'], runs: [{ bot: '퀀트', what: '시세 수신·내부 시세 캐시 (주문·키 없음)' }],
     live: { kind: 'device', slot: 'quanthub' }, src: DOCS.setup,
   },
   {
-    id: 'ttari', zone: 'aws', name: '새 따리 서버', role: '따리 감시를 옮겨 올 자리 — 지금은 시험 1개', spec: box(null, '8코어', '32GB', '600GB', DOCS.setup),
+    id: 'ttari', shape: 'vm', zone: 'aws', name: '새 따리 서버', role: '따리 감시를 옮겨 올 자리 — 지금은 시험 1개', spec: box(null, '8코어', '32GB', '600GB', DOCS.setup),
     owner: ['따리'], runs: [{ bot: '따리', what: '스테이블 페그 감시 1개 (공개 시세만, 알림 없음)' }],
     live: { kind: 'device', slot: 'ttari' }, src: DOCS.setup,
   },
   {
-    id: 'han', zone: 'aws', name: '빗썸 한 서버', role: '실거래 엔진 — 허브는 읽기만', owner: ['퀀트'], runs: [],
+    id: 'han', shape: 'vm', zone: 'aws', name: '빗썸 한 서버', role: '실거래 엔진 — 허브는 읽기만', owner: ['퀀트'], runs: [],
     live: { kind: 'device', slot: 'han' }, src: DOCS.plan,
   },
   {
-    id: 'bswife', zone: 'aws', name: '빗썸 천억 서버', role: '실거래 엔진 — 허브는 읽기만', owner: ['퀀트'], runs: [],
+    id: 'bswife', shape: 'vm', zone: 'aws', name: '빗썸 천억 서버', role: '실거래 엔진 — 허브는 읽기만', owner: ['퀀트'], runs: [],
     live: { kind: 'device', slot: 'bswife' }, src: DOCS.plan,
   },
   {
-    id: 'watch', zone: 'aws', name: '계정 감시 상자', role: '거래소 계정별 작은 감시 서버', owner: ['퀀트'], runs: [],
+    id: 'watch', shape: 'rack', zone: 'aws', name: '계정 감시 상자', role: '거래소 계정별 작은 감시 서버', owner: ['퀀트'], runs: [],
     live: { kind: 'rack', slots: ['bithumb1', 'bithumb2', 'will', 'bs3', 'upbit'] }, src: DOCS.plan,
   },
   {
-    id: 's3', zone: 'aws', name: 'S3 오더북 보관함', role: '수집 원본 보관, 매주 qbk5로 사본', owner: ['퀀트'], runs: [],
+    id: 's3', shape: 'bucket', zone: 'aws', name: 'S3 오더북 보관함', role: '수집 원본 보관 — 집 사본은 qbk5에서 NAS로 옮길 예정', owner: ['퀀트'], runs: [],
     live: { kind: 'none', why: 'AWS 권한을 쓰지 않아서 측정 안 함' }, src: DOCS.cleanup,
   },
 ];
@@ -174,21 +180,25 @@ export interface FlowDef {
   /** how often it should run; a job older than 1.5× this is late */ everyH?: number;
   /** the disk(s) on the HDD shelf this backup writes to */ disk?: string;
   broken?: boolean;
+  /** this line is going away: the id of the planned flow that takes over, and the words drawn on it */
+  movingTo?: string;
   src: DocRef;
 }
+export const MOVING_SAY = '옮겨 갈 예정';
 export const FLOWS: readonly FlowDef[] = [
-  { id: 'ob-mirror', from: 'obcollector', to: 'linux', kind: 'feed', short: '시세 미러', say: '오더북 수집 원본을 리눅스가 미러로 받아요 (따리 갭 감시가 씀)', src: DOCS.cleanup },
+  { id: 'ob-mirror', from: 'obcollector', to: 'linux', kind: 'feed', short: '시세 피드', say: '오더북 수집 원본을 리눅스가 미러로 받아요 (따리 갭 감시가 씀)', src: DOCS.cleanup },
   { id: 'ob-s3', from: 'obcollector', to: 's3', kind: 'feed', short: 'S3 보관', say: '수집한 오더북을 S3 보관함에 쌓아요', src: DOCS.cleanup },
   { id: 'hub-par', from: 'quanthub', to: 'linux', kind: 'move', short: '병행 시험', say: '새 시세 허브가 리눅스와 같은 시세를 받아 지연을 비교 중 (리눅스 수신은 그대로)', src: DOCS.setup },
-  { id: 'ttari-move', from: 'ttari', to: 'linux', kind: 'move', short: '옮길 준비', say: '따리 감시 묶음을 옮길 준비 — 코드 전송·기동은 오너 승인 뒤', src: DOCS.setup },
+  { id: 'ttari-move', from: 'ttari', to: 'linux', kind: 'move', short: '따리 이전', say: '따리 감시 묶음을 옮길 준비 — 코드 전송·기동은 오너 승인 뒤', src: DOCS.setup },
   { id: 'vc-cblabs', from: 'vercel:cblabs-demo', to: 'linux', kind: 'depends', short: '실시간 원장', say: 'cblabs 공개 사이트의 실시간 화면이 리눅스 원장 스냅샷에 기대요', src: DOCS.cleanup },
   { id: 'vc-desk', from: 'vercel:trading-research-desk', to: 'linux', kind: 'depends', short: '프록시 끊김?', say: 'trading-research-desk가 리눅스 프록시를 부르는데 받는 쪽이 꺼져 있어 끊긴 것으로 보여요', broken: true, src: DOCS.cleanup },
-  { id: 'bk-cold', from: 'linux', to: 'hdd', kind: 'backup', short: '04:00', name: '따리 콜드백업', say: '따리 콜드백업 (DB 207개) → qbk4', job: 'nexus-coldbackup', everyH: 24, disk: '/mnt/qbk4', src: DOCS.cleanup },
-  { id: 'bk-off', from: 'linux', to: 'macbook', kind: 'backup', short: '05:10 → 07:30', name: '따리 묶음 → 맥북', say: '따리 묶음 백업을 리눅스가 05:10에 만들고 맥북이 07:30에 당겨 가요 (7일 보관)', job: 'nexus-backup', everyH: 24, src: DOCS.cleanup },
-  { id: 'bk-s3', from: 's3', to: 'hdd', kind: 'backup', short: '일요일 01:00', name: 'S3 오더북 주간', say: 'S3 오더북 보관함 → qbk5 주간 사본 (리눅스가 수집 서버를 거쳐 당김, 58일)', job: 'aws-qbk-backup', everyH: 24 * 7, disk: '/mnt/qbk5', src: DOCS.cleanup },
-  { id: 'bk-msg', from: 'linux', to: 'hdd', kind: 'backup', short: '위키 매일', name: '위키·MSG 매일', say: '위키·MSG 기록 → qbk1 (NAS가 연결되면 NAS에도), 30일', job: 'msg-daily-backup', everyH: 24, disk: '/mnt/qbk1', src: DOCS.units },
-  { id: 'bk-ledger', from: 'linux', to: 'hdd', kind: 'backup', short: '원장 매일', name: '원장 매일', say: '거래 원장 읽기 전용 사본 → qbk1, 30일 (원장은 건드리지 않음)', job: 'trading-ledger-backup', disk: '/mnt/qbk1', src: DOCS.units },
-  { id: 'bk-nas', from: 'linux', to: 'nas', kind: 'plan', short: '계획', say: '2차 백업·옛 아카이브를 NAS로 — 아직 연결 안 됨 (오너 승인 대기)', src: DOCS.cleanup },
+  { id: 'bk-cold', from: 'linux', to: 'hdd', kind: 'backup', short: '콜드백업', name: '따리 콜드백업', say: '따리 콜드백업 (DB 207개) → qbk4', job: 'nexus-coldbackup', everyH: 24, disk: '/mnt/qbk4', src: DOCS.cleanup },
+  { id: 'bk-off', from: 'linux', to: 'macbook', kind: 'backup', short: '따리 묶음', name: '따리 묶음 → 맥북', say: '따리 묶음 백업을 리눅스가 05:10에 만들고 맥북이 07:30에 당겨 가요 (7일 보관)', job: 'nexus-backup', everyH: 24, src: DOCS.cleanup },
+  { id: 'bk-s3', from: 's3', to: 'hdd', kind: 'backup', short: 'S3 받아오기', name: 'S3 오더북 주간', say: 'S3 오더북 보관함 → qbk5 주간 사본 (리눅스가 수집 서버를 거쳐 당김, 58일) — NAS로 옮겨 갈 예정', job: 'aws-qbk-backup', everyH: 24 * 7, disk: '/mnt/qbk5', movingTo: 'ob-archive', src: DOCS.cleanup },
+  { id: 'bk-msg', from: 'linux', to: 'hdd', kind: 'backup', short: '매일 백업', name: '위키·MSG 매일', say: '위키·MSG 기록 → qbk1 (NAS가 연결되면 NAS에도), 30일', job: 'msg-daily-backup', everyH: 24, disk: '/mnt/qbk1', src: DOCS.units },
+  { id: 'bk-ledger', from: 'linux', to: 'hdd', kind: 'backup', short: '원장 복사', name: '원장 매일', say: '거래 원장 읽기 전용 사본 → qbk1, 30일 (원장은 건드리지 않음)', job: 'trading-ledger-backup', disk: '/mnt/qbk1', src: DOCS.units },
+  { id: 'bk-nas', from: 'linux', to: 'nas', kind: 'plan', short: '2차 백업', say: '2차 백업·옛 아카이브를 NAS로 — 아직 연결 안 됨 (오너 승인 대기)', src: DOCS.cleanup },
+  { id: 'ob-archive', from: 's3', to: 'nas', kind: 'plan', short: 'S3 사본 → NAS', name: 'S3 오더북 → NAS', say: 'S3 오더북 아카이브의 집 사본을 qbk5 대신 NAS 백업 공유로 — 원본은 S3, NAS가 두 번째 사본 (아직 연결 전)', src: DOCS.archive },
 ];
 
 /** What each backup HDD holds (document), keyed by mount. */
@@ -197,7 +207,7 @@ export const DISK_ROLES: Readonly<Record<string, string>> = {
   '/mnt/qbk2': '옛 작업',
   '/mnt/qbk3': '압축 아카이브',
   '/mnt/qbk4': '따리 콜드백업',
-  '/mnt/qbk5': 'S3 오더북 사본',
+  '/mnt/qbk5': 'S3 오더북 사본 → NAS로 옮길 예정',
   '/mnt/t7': '따리 라이브 DB',
 };
 const SHELF = ['/mnt/qbk1', '/mnt/qbk2', '/mnt/qbk3', '/mnt/qbk4', '/mnt/qbk5', '/mnt/t7'];
