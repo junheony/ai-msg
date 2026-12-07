@@ -72,6 +72,7 @@
 .im-why { color: var(--muted); }
 .im-iss { font-size: var(--fs-xs); line-height: 1.4; color: var(--warn); }
 .im-iss[data-tone="bad"] { color: var(--danger); }
+.im-isl { display: flex; flex-direction: column; gap: 2px; }
 .im-paper { margin-left: 6px; font-style: normal; font-size: var(--fs-xs); font-weight: 600; color: var(--fg-strong); padding: 0 5px; border: 1px solid var(--line-strong); border-radius: 3px; white-space: nowrap; }
 
 /* the lamp: hollow when nobody measured it, a ring when only known to be on */

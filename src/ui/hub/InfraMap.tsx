@@ -179,7 +179,7 @@ function Linux({ n, sel, onPick, now }: { n: NodeLive; sel: string | null; onPic
         <span className="im-w" data-lamp={n.lamp}>{n.word}</span>
         {n.at ? <time className="num" dateTime={n.at}>실측 {stamp(n.at)} · {relTime(n.at, now)}</time> : n.why && <span className="im-why">{n.why}</span>}
       </span>
-      {n.issues.length > 0 && <span className="im-iss" data-tone={n.issues[0]!.tone}>{n.issues.map((i) => i.say).join(' · ')}</span>}
+      {n.issues.length > 0 && <span className="im-isl">{n.issues.map((i) => <span key={i.say} className="im-iss" data-tone={i.tone}>{i.say}</span>)}</span>}
     </button>
   );
 }

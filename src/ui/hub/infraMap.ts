@@ -305,7 +305,7 @@ function nodeLive(def: MapNodeDef, view: InfraView | null | undefined, now: numb
   if (!d) return { ...base, why: '이 장비 값을 읽는 연결이 아직 없어요' };
   const st = deviceState(d);
   const figures = d.measuredAt ? deviceFigures(d) : [];
-  let issues: NodeLive['issues'] = issuesOf(d, now).filter((i) => !i.quiet).map((i) => ({ say: `${i.fig} · ${i.say}`, tone: i.tone }));
+  let issues: NodeLive['issues'] = issuesOf(d, now).filter((i) => !i.quiet).map((i) => ({ say: `${i.fig} · ${i.say}`.replace(/\/mnt\/([\w.-]+)/g, '$1'), tone: i.tone }));
   // more work queued than the cores can take: say it in those words, first (the headline reads it)
   const x = d.measuredAt && d.load1 !== null && d.cores ? d.load1 / d.cores : 0;
   if (x >= 1.5) {
