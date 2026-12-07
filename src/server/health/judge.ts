@@ -74,6 +74,7 @@ export interface Facts {
   /** The machine's 1-minute load and core count: past HOST_BUSY × cores a timeout is the box, not ai-msg. */
   host?: { load1: number; cores: number } | null;
   timers: { unit: string; result: string }[] | null;
+  build?: { distAt: number; mainAt: number; main: string } | null;
 }
 
 /** A ~/jobs/* item the health watch should surface: process gone with no REPORT, or past -t + 15 min. */
@@ -184,6 +185,11 @@ export function judge(f: Facts): Judged {
   if (f.disk && f.disk.total > 0) {
     const free = f.disk.free / f.disk.total;
     checks.push({ id: 'disk', label: '디스크', level: free < DISK_BAD_FREE ? 'bad' : free < DISK_WARN_FREE ? 'warn' : 'ok', say: `${Math.round(free * 100)}% 비어 있어요 (${Math.round(f.disk.free / 1e9)}GB)`, raw: `free ${f.disk.free} / ${f.disk.total}` });
+  }
+  if (f.build) {
+    const behind = f.build.mainAt - f.build.distAt;
+    const t = (ms: number) => new Date(ms).toISOString();
+    checks.push({ id: 'build', label: '배포 반영', level: behind > 0 ? 'warn' : 'ok', say: behind > 0 ? `main ${f.build.main} 이 서버 빌드보다 ${mins(behind)}분 새로워요 — 머지는 됐는데 반영 안 됐어요` : '서버 빌드가 main 보다 새로워요', raw: `dist/server/bin.js ${t(f.build.distAt)} · main ${f.build.main} ${t(f.build.mainAt)}` });
   }
   if (f.timers) {
     const bad = f.timers.filter((t) => t.result !== 'success');

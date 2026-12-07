@@ -112,6 +112,13 @@ describe('judge', () => {
     const c = judge(full({ ...healthy(), deploy: { pending: [{ id: 'q1', by: 'x', ref: 'abc1234', at: T0 - 20 * MIN }], applyAt: Date.UTC(2026, 10, 16, 5, 33) } })).checks.find((x) => x.id === 'deploy');
     expect(c).toMatchObject({ level: 'ok', say: '배포 대기 1건 · 14:33 적용' });
   });
+  it('배포 반영: a server build older than the main tip commit is 주의 (merged, not served yet), never danger', () => {
+    const behind = judge(full({ ...healthy(), build: { distAt: T0 - 6 * MIN, mainAt: T0, main: '1d76f716' } }));
+    expect(behind.checks.find((c) => c.id === 'build')).toMatchObject({ level: 'warn', say: 'main 1d76f716 이 서버 빌드보다 6분 새로워요 — 머지는 됐는데 반영 안 됐어요' });
+    expect(behind.danger).toEqual([]);
+    expect(judge(full({ ...healthy(), build: { distAt: T0, mainAt: T0 - MIN, main: '1d76f716' } })).checks.find((c) => c.id === 'build')).toMatchObject({ level: 'ok', say: '서버 빌드가 main 보다 새로워요' });
+    expect(judge(full({ ...healthy(), build: null })).checks.find((c) => c.id === 'build')).toBeUndefined();
+  });
   it('raw facts stay out of the plain line', () => {
     const j = judge(full(leaking(T0)));
     expect(sayOf(j)).not.toMatch(/ERR_|500 GET|fd \d/);
