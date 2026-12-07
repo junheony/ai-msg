@@ -53,6 +53,8 @@ describe('slotOf', () => {
     expect(slotOf('ob-collector')).toBe('obcollector');
     expect(slotOf('bithumb-han')).toBe('han');
     expect(slotOf('bithumb-bswife')).toBe('bswife');
+    expect(slotOf('quant-hub')).toBe('quanthub');
+    expect(slotOf('nexus-ttari')).toBe('ttari');
     expect(slotOf('quant-seoul')).toBeNull();
     expect(slotOf('옛 맥북')).toBeNull();
   });
@@ -141,5 +143,31 @@ describe('buildInfraView', () => {
     const v = buildInfraView(none, q, NOW);
     expect(v.tailnet.ok).toBe(true);
     expect(v.tailnet.devices[0]).toMatchObject({ name: '리눅스 서버', pinned: true });
+  });
+});
+
+describe('readFeed (구조도 additions: backup jobs, file-count fill)', () => {
+  const doc = {
+    generated_at: '2026-12-07T00:24:00Z',
+    devices: [{ id: 'linux', name: '리눅스 서버', cpu_pct: 99, measured_at: '2026-12-07T00:24:00Z', disks: [{ mount: '/mnt/qbk4', used_pct: 4, inode_pct: 97 }] }],
+    jobs: { as_of: '2026-12-07T00:24:00Z', ok: true, items: [
+      { unit: 'nexus-coldbackup', active: 'inactive', result: 'success', exit_status: 3, started_at: '2026-12-06T19:00:00Z', finished_at: '2026-12-06T21:38:53Z', next_at: '2026-12-07T19:00:00Z', known: true },
+      { unit: 'msg-daily-backup', active: 'inactive', exit_status: 0, started_at: null, finished_at: null, next_at: '2026-12-07T18:21:00Z', known: true },
+      { unit: 'gone-unit', known: false },
+      { unit: 'bad unit; rm', known: true },
+    ] },
+  };
+  it('reads each known job; an exit status only counts once the run finished; odd unit names are dropped', () => {
+    const f = readFeed(doc, null);
+    expect(f.jobs?.items.map((j) => j.unit)).toEqual(['nexus-coldbackup', 'msg-daily-backup']);
+    expect(f.jobs?.items[0]).toMatchObject({ exitStatus: 3, lastRunAt: '2026-12-06T19:00:00.000Z', nextAt: '2026-12-07T19:00:00.000Z' });
+    expect(f.jobs?.items[1]).toMatchObject({ exitStatus: null, lastRunAt: null });
+    expect(f.devices[0]!.dev.disks[0]!.inodePct).toBe(97);
+  });
+  it('the view carries the jobs of our own feed only; an older file without them leaves jobs out', () => {
+    const v = buildInfraView({ doc, mtimeIso: null, error: null }, none, NOW);
+    expect(v.jobs?.items).toHaveLength(2);
+    const old = buildInfraView({ doc: { ...doc, jobs: undefined }, mtimeIso: null, error: null }, none, NOW);
+    expect(old.jobs).toBeUndefined();
   });
 });

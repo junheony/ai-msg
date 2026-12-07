@@ -16,6 +16,7 @@ import { activityVerdict, tabActivityOf } from './tabActivity';
 import { ownerDecisionsOf } from './glance';
 import { overviewBoardOn } from '../features';
 import { InfraStrip } from './InfraStrip';
+import { InfraMap } from './InfraMap';
 import { useInfra } from './infraApi';
 import { ApprovalInbox, inboxFoldNote } from './controls/Approvals';
 import { useCtl } from './controls/context';
@@ -365,6 +366,14 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
     if (el instanceof HTMLDetailsElement) el.open = true;
     el?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   };
+  // 구조도 → 상세 카드: open the fold, then bring the machine's own card (or block) into view
+  const openInfraCard = (target: string | null) => {
+    const fold = document.getElementById('ov-fold-infra');
+    if (fold instanceof HTMLDetailsElement) fold.open = true;
+    const el = target ? document.querySelector(`#ov-fold-infra [data-testid="${CSS.escape(target)}"]`) : null;
+    if (el instanceof HTMLDetailsElement) el.open = true;
+    (el ?? fold)?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  };
   // 확인 필요 → one request card: #decide=<id> brings it into view (the pinned card, else its row in 승인함 전체), once
   const loaded = status !== null;
   useEffect(() => {
@@ -411,7 +420,12 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
       {!status && !error && <div className="hub-notice muted hub-loading" role="status">상태를 불러오는 중…</div>}
       {status && (
         <>
-          <InfraStrip view={infra} now={now} />
+          <InfraMap view={infra} now={now} onOpenCards={openInfraCard} />
+          {/* the per-machine cards, folded under the map (구조도 2026-12-07): a machine on the map opens them at its own card */}
+          <details className="sec ov-fold" id="ov-fold-infra" data-testid="ov-fold-infra">
+            <summary><span className="sec-title">장비별 상세 카드</span><span className="n">디스크·스왑·경고 전체, 테일넷 기기 목록</span></summary>
+            <div className="b"><InfraStrip view={infra} now={now} /></div>
+          </details>
           <Glance st={st} feed={ctl?.feed ?? null} runs={runs} now={now} held={held} onHold={hold} onUnhold={unhold}
             onReport={(id) => { const r = runs?.find((x) => x.id === id); if (r) setReport(r); }} onNext={onNext} onOpenInbox={() => openFold('ov-fold-inbox')}
             modes={modes} game={game} onOpenMode={(m) => onOpenMode(m as HubModeKey)}

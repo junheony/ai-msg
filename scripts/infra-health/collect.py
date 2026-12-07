@@ -27,12 +27,20 @@ TARGETS = [
     {"id": "obcollector", "name": "오더북 수집 AWS", "group": "collector", "kind": "linux", "ssh": "ob-collector", "ts": None},
     {"id": "han", "name": "빗썸 한 서버 (감시)", "group": "watch", "kind": "linux", "ssh": "bithumb-han", "ts": "100.107.12.14"},
     {"id": "bswife", "name": "빗썸 천억 서버 (감시)", "group": "watch", "kind": "linux", "ssh": "bithumb-bswife", "ts": "100.119.112.23"},
+    # 2026-12-07 new Seoul servers (QUANT setup log): read through the existing ssh aliases, short timeout so a slow one
+    # never stretches the 3-minute tick. Same fixed read-only command as every other Linux host.
+    {"id": "quanthub", "name": "새 시세 허브", "group": "compute", "kind": "linux", "ssh": "quant-hub-max", "ts": None, "timeout": 15},
+    {"id": "ttari", "name": "새 따리 서버", "group": "compute", "kind": "linux", "ssh": "nexus-ttari-max", "ts": None, "timeout": 15},
 ]
 TS_LABELS = {  # tailnet address -> owner-facing name
     "100.125.168.94": "리눅스 서버", "100.106.182.94": "맥북 M4 Max", "100.72.114.70": "맥미니",
     "100.110.43.111": "옛 맥북", "100.107.12.14": "빗썸 한 서버", "100.119.112.23": "빗썸 천억 서버",
 }
 TS_KEY = {"100.125.168.94", "100.106.182.94", "100.72.114.70", "100.107.12.14", "100.119.112.23"}
+
+# Backup jobs on this server (systemd --user, read with ONE `systemctl --user show`): last run, exit code, next run.
+# The hub's 인프라 구조도 draws them as the backup chain. Read only: nothing is started, stopped or reset.
+BACKUP_UNITS = ["nexus-coldbackup", "nexus-backup", "aws-qbk-backup", "msg-daily-backup", "trading-ledger-backup"]
 
 # Extra read-only ssh targets that live outside the repo (host addresses never go into git): a JSON list of
 # {"id","name","group","kind","ssh","ts"} in ~/.config/msg-infra/targets.json. Missing file = none.
@@ -117,7 +125,57 @@ def local_linux():
                 d["disks"].append({"mount": m, "size_gb": None, "used_gb": None, "avail_gb": None, "used_pct": None, "note": "읽지 못함"})
         except Exception:
             d["disks"].append({"mount": m, "size_gb": None, "used_gb": None, "avail_gb": None, "used_pct": None, "note": "읽지 못함(시간 초과)"})
+    inodes(d["disks"])
     return d
+
+
+def inodes(disks):
+    """File-count fill (`df -P -i`) of the mounted local disks, one call. A disk can be "full" with free space left
+    (qbk4, 2026-12-07: 6% used, inodes 97%). Unknown stays null."""
+    live = [k["mount"] for k in disks if k.get("used_pct") is not None]
+    for k in disks:
+        k["inode_pct"] = None
+    if not live:
+        return
+    try:
+        r = run(["df", "-P", "-i"] + live, 8)
+        rows = [l.split() for l in r.stdout.splitlines()[1:]]
+        for k, f in zip(live, rows):
+            if len(f) >= 6 and f[1].isdigit() and int(f[1]) > 0:
+                next(x for x in disks if x["mount"] == k)["inode_pct"] = round(100.0 * int(f[2]) / int(f[1]), 1)
+    except Exception:
+        pass
+
+
+def systemd_ts(v):
+    """`Mon 2026-12-07 06:38:53 KST` -> ISO (KST), empty/n/a -> None."""
+    m = re.search(r"(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})", v or "")
+    return f"{m.group(1)}T{m.group(2)}+09:00" if m else None
+
+
+def backup_jobs():
+    """The backup units' last result, from systemd's own record. One local call, no journal reads."""
+    out = {"as_of": now_iso(), "ok": False, "items": []}
+    props = "Id,LoadState,ActiveState,Result,ExecMainStatus,ExecMainExitTimestamp,ExecMainStartTimestamp,LastTriggerUSec,NextElapseUSecRealtime"
+    try:
+        names = [u + ".service" for u in BACKUP_UNITS] + [u + ".timer" for u in BACKUP_UNITS]
+        r = run(["systemctl", "--user", "show", "-p", props] + names, 8)
+        blocks = [dict(l.split("=", 1) for l in b.splitlines() if "=" in l) for b in r.stdout.strip().split("\n\n")]
+        by = {b.get("Id"): b for b in blocks}
+        for u in BACKUP_UNITS:
+            sv, tm = by.get(u + ".service", {}), by.get(u + ".timer", {})
+            ran = systemd_ts(sv.get("ExecMainExitTimestamp")) or None
+            out["items"].append({
+                "unit": u, "active": sv.get("ActiveState") or None, "result": sv.get("Result") or None,
+                "exit_status": int(sv["ExecMainStatus"]) if (sv.get("ExecMainStatus") or "").isdigit() and ran else None,
+                "started_at": systemd_ts(sv.get("ExecMainStartTimestamp")), "finished_at": ran,
+                "last_trigger": systemd_ts(tm.get("LastTriggerUSec")), "next_at": systemd_ts(tm.get("NextElapseUSecRealtime")),
+                "known": bool(sv.get("Id")) and sv.get("LoadState", "loaded") != "not-found",
+            })
+        out["ok"] = True
+    except Exception:
+        pass
+    return out
 
 
 REMOTE_LINUX = ("nproc; cat /proc/loadavg; grep -E '^(MemTotal|MemAvailable|SwapTotal|SwapFree):' /proc/meminfo; head -1 /proc/stat; sleep 1; head -1 /proc/stat; "
@@ -171,7 +229,9 @@ def parse_mac(out):
 def remote(t):
     d = base(t)
     try:
-        r = run(SSH + [t["ssh"], REMOTE_MAC if t["kind"] == "mac" else REMOTE_LINUX], 40)
+        short = t.get("timeout")
+        ssh = SSH if not short else [("ConnectTimeout=5" if x == "ConnectTimeout=8" else x) for x in SSH]
+        r = run(ssh + [t["ssh"], REMOTE_MAC if t["kind"] == "mac" else REMOTE_LINUX], short or 40)
         if r.returncode != 0:
             raise RuntimeError("ssh 접속이 안 됐어요" if r.returncode == 255 else f"ssh 종료 {r.returncode}")
         d.update((parse_mac if t["kind"] == "mac" else parse_linux)(r.stdout))
@@ -225,8 +285,9 @@ def main():
     TG = targets()
     tn = tailnet()
     online_by_ip = {d["_ip"]: d["online"] for d in tn["devices"]}
-    with cf.ThreadPoolExecutor(max_workers=len(TG) + 1) as ex:
+    with cf.ThreadPoolExecutor(max_workers=len(TG) + 2) as ex:
         fut_local = ex.submit(local_linux)
+        fut_jobs = ex.submit(backup_jobs)
         futs = [(t, ex.submit(remote, t)) for t in TG]
         devices = [fut_local.result()]
         for t, f in futs:
@@ -238,10 +299,11 @@ def main():
                 if ts and d["memo"] is None:
                     d["memo"] = "켜져 있는데 값을 읽지 못했어요"
             devices.append(d)
+        jobs = fut_jobs.result()
     for d in tn["devices"]:
         d.pop("_ip", None)
     doc = {"schema": "msg-infra-health/1", "generated_at": now_iso(), "took_ms": int((time.time() - t0) * 1000),
-           "read_only": True, "devices": devices, "tailnet": tn}
+           "read_only": True, "devices": devices, "tailnet": tn, "jobs": jobs}
     os.makedirs(OUT_DIR, mode=0o700, exist_ok=True)
     tmp = OUT + ".tmp"
     with open(tmp, "w") as f:

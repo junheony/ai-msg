@@ -17,8 +17,8 @@ export const INFRA_STALE_S = 15 * 60;
 /** MSG's collector is preferred while it is this fresh; past it Quant's newer sweep may win a device. */
 export const INFRA_PREFER_OWN_S = 10 * 60;
 
-export type InfraGroup = 'main' | 'watch' | 'collector';
-export interface InfraDisk { mount: string; sizeGb: number | null; usedGb: number | null; availGb: number | null; usedPct: number | null; note: string | null }
+export type InfraGroup = 'main' | 'watch' | 'collector' | 'compute';
+export interface InfraDisk { mount: string; sizeGb: number | null; usedGb: number | null; availGb: number | null; usedPct: number | null; note: string | null; /** file-count fill (df -i); null = not read */ inodePct?: number | null }
 export interface InfraWarn { kind: 'disk' | 'memory' | 'swap' | 'offline' | 'stale'; /** easy Korean, one line */ say: string }
 export interface InfraDevice {
   id: string; name: string; group: InfraGroup;
@@ -31,8 +31,12 @@ export interface InfraDevice {
 }
 export interface InfraTailDevice { name: string; os: string | null; online: boolean; lastSeen: string | null; /** one of the owner's own machines: an offline one is a warning */ pinned: boolean }
 export interface InfraSource { id: 'msg' | 'quant'; asOf: string | null; ageS: number | null; ok: boolean; note: string | null }
+/** One backup job on the Linux server, as systemd last saw it (MSG's collector; read only). */
+export interface InfraJob { unit: string; /** ISO */ lastRunAt: string | null; finishedAt: string | null; exitStatus: number | null; /** systemd's verdict: success | exit-code | timeout … */ result: string | null; active: string | null; nextAt: string | null }
 export interface InfraView {
   generatedAt: string;
+  /** backup jobs (absent from an older collector file: then nobody measured them) */
+  jobs?: { asOf: string | null; ok: boolean; items: InfraJob[] };
   devices: InfraDevice[];
   tailnet: { asOf: string | null; ok: boolean; error: string | null; devices: InfraTailDevice[] };
   sources: InfraSource[];
@@ -53,6 +57,8 @@ export const INFRA_SLOTS: readonly { id: string; name: string; group: InfraGroup
   { id: 'bswife', name: '빗썸 천억 서버 (감시)', group: 'watch', placeholder: false },
   { id: 'obcollector', name: '오더북 수집 AWS', group: 'collector', placeholder: false },
   { id: 'obxcollector', name: '새 수집 서버', group: 'collector', placeholder: false },
+  { id: 'quanthub', name: '새 시세 허브', group: 'compute', placeholder: false },
+  { id: 'ttari', name: '새 따리 서버', group: 'compute', placeholder: false },
 ];
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -86,6 +92,8 @@ export function slotOf(raw: string | null | undefined): string | null {
   if (/맥미니|macmini|mac-mini/.test(s)) return 'macmini';
   if (/맥북|macbook/.test(s)) return 'macbook';
   if (/obx|obcx|새수집서버|collector#2/.test(s)) return 'obxcollector';
+  if (/^quant-?hub|^quanthub|시세허브/.test(s)) return 'quanthub';
+  if (/^nexus-?ttari|^ttari|따리서버/.test(s)) return 'ttari';
   if (/오더북|orderbook|ob-collector|obcollector|수집aws/.test(s)) return 'obcollector';
   if (/빗썸1|bithumb1(?!\d)/.test(s)) return 'bithumb1';
   if (/빗썸2|bithumb2/.test(s)) return 'bithumb2';
@@ -110,7 +118,8 @@ function diskOf(o: unknown, mountHint?: string): InfraDisk | null {
   const avail = gbOf(pick(o, ['avail_gb', 'availGb', 'free_gb', 'freeGb', 'avail', 'free']));
   let pct = numOf(pick(o, ['used_pct', 'usedPct', 'use_pct', 'pct', 'percent', 'usage_pct', '사용률']));
   if (pct === null && size && avail !== null && size > 0) pct = ((size - avail) / size) * 100;
-  return { mount, sizeGb: round1(size), usedGb: round1(used), availGb: round1(avail), usedPct: round1(pct), note: strOf(pick(o, ['note', 'memo', '메모']), 80) };
+  const ino = numOf(pick(o, ['inode_pct', 'inodePct', 'iuse_pct']));
+  return { mount, sizeGb: round1(size), usedGb: round1(used), availGb: round1(avail), usedPct: round1(pct), note: strOf(pick(o, ['note', 'memo', '메모']), 80), ...(ino !== null ? { inodePct: round1(ino) } : {}) };
 }
 
 /** Quant's text notes are English/mixed: only a note with Hangul reaches the card (easy Korean rule). */
@@ -165,10 +174,10 @@ export function readDevice(o: unknown, fallbackName?: string): { slot: string | 
 const TAIL_KO: Record<string, string> = { 'max-linuxserver': '리눅스 서버', 'max-macbookpro': '맥북 M4 Max', 'max-macmini': '맥미니', 'bithumb-han': '빗썸 한 서버', 'bithumb-bswife': '빗썸 천억 서버' };
 const PINNED_NAMES = new Set(Object.keys(TAIL_KO));
 
-export interface FeedRead { asOf: string | null; devices: ReturnType<typeof readDevice>[]; tail: InfraView['tailnet'] | null }
+export interface FeedRead { asOf: string | null; devices: ReturnType<typeof readDevice>[]; tail: InfraView['tailnet'] | null; jobs: NonNullable<InfraView['jobs']> | null }
 /** A whole feed file → device records (+ the tailnet when it is MSG's own file). Anything else → no devices. */
 export function readFeed(doc: unknown, fileMtimeIso: string | null): FeedRead {
-  const out: FeedRead = { asOf: null, devices: [], tail: null };
+  const out: FeedRead = { asOf: null, devices: [], tail: null, jobs: null };
   let list: unknown[] = [];
   let top: Record<string, unknown> = {};
   if (Array.isArray(doc)) list = doc;
@@ -190,6 +199,18 @@ export function readFeed(doc: unknown, fileMtimeIso: string | null): FeedRead {
         const name = strOf(x.name, 60); if (!name) return [];
         const pinned = x.pinned === true || (x.pinned === undefined && PINNED_NAMES.has(name));
         return [{ name: TAIL_KO[name] ?? name, os: strOf(x.os, 20), online: x.online === true, lastSeen: iso(x.last_seen) ?? iso(x.last_seen_iso), pinned }];
+      }),
+    };
+  }
+  const jb = isObj(top.jobs) ? top.jobs : null;
+  if (jb && Array.isArray(jb.items)) {
+    out.jobs = {
+      asOf: iso(jb.as_of) ?? out.asOf, ok: jb.ok !== false,
+      items: jb.items.slice(0, 20).flatMap((x): InfraJob[] => {
+        if (!isObj(x) || x.known === false) return [];
+        const unit = strOf(x.unit, 60); if (!unit || !/^[\w@.-]+$/.test(unit)) return [];
+        const finishedAt = iso(x.finished_at);
+        return [{ unit, lastRunAt: iso(x.started_at) ?? iso(x.last_trigger), finishedAt, exitStatus: finishedAt ? numOf(x.exit_status) : null, result: strOf(x.result, 30), active: strOf(x.active, 20), nextAt: iso(x.next_at) }];
       }),
     };
   }
@@ -263,7 +284,7 @@ export function buildInfraView(own: FeedInput, quant: FeedInput, nowMs: number):
   const warnings = devices.reduce((n, d) => n + d.warnings.length, 0);
   const tailPinnedOffline = tailDevices.filter((t) => t.pinned && !t.online).length;
   return {
-    generatedAt: new Date(nowMs).toISOString(), devices, tailnet, sources,
+    generatedAt: new Date(nowMs).toISOString(), devices, tailnet, sources, ...(feeds.msg.jobs ? { jobs: feeds.msg.jobs } : {}),
     summary: { warnings: warnings + tailPinnedOffline, devicesWithWarn: devices.filter((d) => d.warnings.length > 0).length + (tailPinnedOffline > 0 ? 1 : 0), tailOnline: tailDevices.filter((t) => t.online).length, tailTotal: tailDevices.length, tailPinnedOffline },
   };
 }

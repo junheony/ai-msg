@@ -19,6 +19,8 @@ export const INFRA_LOAD_WARN_PER_CORE = 1.5;
 export const INFRA_CPU_HOT_PCT = 90;
 /** A backup HDD is cold storage: it only becomes a (quiet) warning past this, not at the live-disk 85%. */
 export const INFRA_BACKUP_WARN_PCT = 90;
+/** A disk whose file-count (inode) fill passes this cannot take new files even with space left (qbk4, 2026-12-07). */
+export const INFRA_INODE_WARN_PCT = 90;
 export const isBackupMount = (mount: string): boolean => /^\/mnt\/qbk\d*$/.test(mount);
 const liveDiskHot = (d: InfraDevice): boolean => d.disks.some((k) => !isBackupMount(k.mount) && k.usedPct !== null && k.usedPct > INFRA_DISK_WARN_PCT);
 const backupHot = (d: InfraDevice): InfraDisk[] => d.disks.filter((k) => isBackupMount(k.mount) && k.usedPct !== null && k.usedPct > INFRA_BACKUP_WARN_PCT);
@@ -101,7 +103,7 @@ function Backups({ disks }: { disks: InfraDisk[] }) {
         {disks.map((k) => (
           <li key={k.mount} data-hot={(k.usedPct ?? 0) > INFRA_BACKUP_WARN_PCT ? '1' : '0'}>
             <span className="ib-dm">{k.mount}</span>
-            {k.usedPct === null ? <span className="ib-dn">{k.note ?? '값 없음'}</span> : <><span className="ib-bar" aria-hidden="true"><i style={{ width: `${Math.min(100, Math.max(0, k.usedPct))}%` }} /></span><b className="num">{pct(k.usedPct)}</b><span className="ib-dl num">{k.availGb !== null ? `${gb(k.availGb)} 남음` : ''}</span></>}
+            {k.usedPct === null ? <span className="ib-dn">{k.note ?? '값 없음'}</span> : <><span className="ib-bar" aria-hidden="true"><i style={{ width: `${Math.min(100, Math.max(0, k.usedPct))}%` }} /></span><b className="num">{pct(k.usedPct)}</b><span className="ib-dl num">{k.availGb !== null ? `${gb(k.availGb)} 남음` : ''}{(k.inodePct ?? 0) >= INFRA_INODE_WARN_PCT ? ` · 파일 수 ${pct(k.inodePct ?? null)}` : ''}</span></>}
           </li>
         ))}
       </ul>
@@ -169,7 +171,7 @@ function Card({ d, now }: { d: InfraDevice; now: number }) {
   );
 }
 
-const GROUP_NAME: Record<InfraGroup, string> = { main: '내 기기', watch: '감시 서버', collector: '수집 서버' };
+const GROUP_NAME: Record<InfraGroup, string> = { main: '내 기기', watch: '감시 서버', collector: '수집 서버', compute: '새 서버 (병행)' };
 /** The mount in plain words: a bare "/" is the system disk. */
 const mountWord = (m: string): string => (m === '/' ? '시스템' : m.startsWith('/ ') ? `시스템 ${m.slice(2)}` : m);
 
@@ -289,7 +291,7 @@ export function InfraStrip({ view, now }: { view: InfraView | null | undefined; 
         )}
       </div>
       <Section id="own" title="내 인프라" devices={view.devices.filter((d) => !isAws(d))} groups={['main']} now={now} />
-      <Section id="aws" title="AWS" devices={view.devices.filter(isAws)} groups={['watch', 'collector']} now={now} />
+      <Section id="aws" title="AWS" devices={view.devices.filter(isAws)} groups={['watch', 'collector', 'compute']} now={now} />
       <p className="ib-foot">{src} · 읽기만 해요 (끄거나 바꾸지 않아요) · 기준: 디스크 {INFRA_DISK_WARN_PCT}% 넘음(백업 HDD는 {INFRA_BACKUP_WARN_PCT}%), 부하가 코어의 {INFRA_LOAD_WARN_PER_CORE}배 넘음, 리눅스 서버 남은 메모리 {INFRA_LINUX_MEM_WARN_GB}GB 미만, 기기 꺼짐</p>
     </section>
   );

@@ -1,0 +1,179 @@
+// @vitest-environment jsdom
+/** 개요 맨 위 인프라 구조도: every machine the owner named is on the map; numbers only where something measured them (with
+ *  the time), static roles and flows marked with their document; unmeasured machines say 「측정 안 됨」, never healthy. */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { InfraMap } from './InfraMap';
+import { FLOWS, MAP_NODES, buildInfraMap, josaGa } from './infraMap';
+import { buildInfraView, type FeedInput, type InfraView } from '../../shared/infra-health';
+
+afterEach(cleanup);
+const NOW = Date.parse('2026-12-07T00:30:00Z');
+const iso = (m: number) => new Date(NOW - m * 60_000).toISOString();
+const dev = (id: string, name: string, o: Record<string, unknown> = {}) => ({ id, name, online: true, cpu_pct: 20, load1: 1, cores: 4, mem_total_gb: 16, mem_avail_gb: 8, swap_pct: 5, measured_at: iso(1), disks: [{ mount: '/', used_pct: 40, avail_gb: 100 }], ...o });
+const doc = (o: Record<string, unknown> = {}) => ({
+  generated_at: iso(1),
+  devices: [
+    dev('linux', '리눅스 서버', { cpu_pct: 99.8, load1: 121.3, cores: 16, mem_total_gb: 201.8, mem_avail_gb: 155.9, swap_pct: 88.6, disks: [
+      { mount: '/', used_pct: 84 }, { mount: '/mnt/qbk1', used_pct: 3.6, avail_gb: 7000 }, { mount: '/mnt/qbk4', used_pct: 3.7, inode_pct: 1 }, { mount: '/mnt/qbk5', used_pct: 46.6 }, { mount: '/mnt/t7', used_pct: 74.4 },
+    ] }),
+    dev('macbook', '맥북 M4 Max', { cores: 16 }),
+    dev('macmini', '맥미니'),
+    dev('ob-collector', '오더북 수집'),
+  ],
+  tailnet: { as_of: iso(1), ok: true, error: null, devices: [{ name: 'ugreen-nas', os: 'linux', online: true, last_seen: null, pinned: false }, { name: 'csnas', os: 'linux', online: true, last_seen: null, pinned: false }] },
+  jobs: { as_of: iso(1), ok: true, items: [
+    { unit: 'nexus-coldbackup', active: 'inactive', result: 'success', exit_status: 3, started_at: iso(300), finished_at: iso(150), next_at: iso(-600), known: true },
+    { unit: 'nexus-backup', active: 'inactive', exit_status: 0, started_at: iso(320), finished_at: iso(318), next_at: iso(-900), known: true },
+    { unit: 'msg-daily-backup', active: 'inactive', started_at: null, finished_at: null, next_at: iso(-1000), known: true },
+  ] },
+  ...o,
+});
+const none: FeedInput = { doc: null, mtimeIso: null, error: '아직 파일이 없어요' };
+const view = (o: Record<string, unknown> = {}): InfraView => buildInfraView({ doc: doc(o), mtimeIso: iso(1), error: null }, none, NOW);
+const node = (m: ReturnType<typeof buildInfraMap>, id: string) => m.nodes.find((n) => n.def.id === id)!;
+
+describe('buildInfraMap (the join)', () => {
+  it('has every machine the owner named, once', () => {
+    const ids = MAP_NODES.map((n) => n.id);
+    for (const id of ['linux', 'macbook', 'macmini', 'nas', 'hdd', 'evo', 'obcollector', 'obxcollector', 'quanthub', 'ttari', 'han', 'bswife', 'watch']) expect(ids).toContain(id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const f of FLOWS) for (const end of [f.from, f.to]) expect(end.startsWith('vercel:') || ids.includes(end)).toBe(true);
+  });
+  it('headline leads with the overloaded Linux server in plain words', () => {
+    const m = buildInfraMap(view(), NOW);
+    expect(m.head.tone).toBe('warn');
+    expect(m.head.lead).toBe('리눅스 서버가 꽉 찼어요 — 코어 16개에 일 121개, 감당할 양의 7.6배');
+    expect(m.head.leadId).toBe('linux');
+    expect(node(m, 'linux').load).toEqual({ load: 121.3, cores: 16 });
+  });
+  it('a machine nothing measures says so, with no numbers — never healthy', () => {
+    const m = buildInfraMap(view(), NOW);
+    for (const id of ['quanthub', 'ttari', 's3']) {
+      const n = node(m, id);
+      expect(n.lamp).toBe('none');
+      expect(n.figures).toEqual([]);
+      expect(n.why).toBeTruthy();
+    }
+    expect(node(m, 'quanthub').why).toContain('배포되면');
+  });
+  it('NAS and EVO: on/off from the tailnet only, no load figures; a machine off outranks a busy one', () => {
+    expect(node(buildInfraMap(view(), NOW), 'nas')).toMatchObject({ lamp: 'on', word: '켜짐', figures: [] });
+    const tailnet = { as_of: iso(1), ok: true, error: null, devices: [{ name: 'csnas', os: 'linux', online: false, last_seen: iso(600), pinned: false }] };
+    const m = buildInfraMap(view({ tailnet }), NOW);
+    expect(node(m, 'evo').lamp).toBe('bad');
+    expect(node(m, 'evo').issues[0]!.say).toContain('꺼져 있어요');
+    expect(node(m, 'nas').lamp).toBe('none'); // not in the tailnet list: unmeasured, not off
+    expect(m.head).toMatchObject({ tone: 'bad', leadId: 'evo' });
+    expect(m.head.rest.map((r) => r.id)).toContain('linux');
+  });
+  it('backups read from their systemd record: a non-zero exit is a warning, a never-run job says so', () => {
+    const m = buildInfraMap(view(), NOW);
+    const f = (id: string) => m.flows.find((x) => x.def.id === id)!;
+    expect(f('bk-cold')).toMatchObject({ lamp: 'warn', basis: 'live' });
+    expect(f('bk-cold').say).toContain('종료 코드 3');
+    expect(f('bk-off')).toMatchObject({ lamp: 'ok', basis: 'live' });
+    expect(f('bk-msg').lamp).toBe('none');
+    expect(f('bk-msg').say).toContain('한 번도 안 돌았어요');
+    expect(f('bk-ledger').say).toBe('이 백업 작업을 찾지 못했어요');
+    // the failing cold backup marks its disk on the shelf
+    const qbk4 = node(m, 'hdd').shelf!.find((k) => k.mount === '/mnt/qbk4')!;
+    expect(qbk4.lamp).toBe('warn');
+    expect(node(m, 'hdd').lamp).toBe('warn');
+  });
+  it('a run systemd itself marks failed is red, and the headline puts it ahead of every warning', () => {
+    const d = doc();
+    d.jobs.items[1] = { unit: 'nexus-backup', active: 'failed', result: 'exit-code', exit_status: 1, started_at: iso(320), finished_at: iso(318), next_at: iso(-900), known: true };
+    const m = buildInfraMap(buildInfraView({ doc: d, mtimeIso: iso(1), error: null }, none, NOW), NOW);
+    const f = m.flows.find((x) => x.def.id === 'bk-off')!;
+    expect(f).toMatchObject({ lamp: 'bad', basis: 'live' });
+    expect(f.say).toContain('실패했어요 (종료 코드 1)');
+    // the busy Linux server is amber here; a failed backup is red, so it leads
+    expect(m.head).toMatchObject({ tone: 'bad', leadId: 'flow:bk-off' });
+    expect(m.head.lead).toContain('실패했어요');
+    expect(m.head.rest[0]).toMatchObject({ id: 'linux', tone: 'warn' });
+  });
+  it('an older collector file (no jobs): backups are 측정 안 됨, not ok', () => {
+    const m = buildInfraMap(view({ jobs: undefined }), NOW);
+    for (const f of m.flows.filter((x) => x.def.kind === 'backup')) expect(f.lamp).toBe('none');
+  });
+  it('a full file-count on a backup disk is a warning even when the space is fine', () => {
+    const d = doc();
+    (d.devices[0] as { disks: Record<string, unknown>[] }).disks[2] = { mount: '/mnt/qbk4', used_pct: 3.7, inode_pct: 97 };
+    const m = buildInfraMap(buildInfraView({ doc: d, mtimeIso: iso(1), error: null }, none, NOW), NOW);
+    expect(node(m, 'hdd').shelf!.find((k) => k.mount === '/mnt/qbk4')!.say).toContain('파일 수 한도 97%');
+  });
+  it('loading, error and stale states', () => {
+    expect(buildInfraMap(undefined, NOW)).toMatchObject({ read: 'loading', head: { tone: 'none' } });
+    const err = buildInfraMap(null, NOW);
+    expect(err.read).toBe('error');
+    expect(err.nodes.every((n) => n.figures.length === 0 && n.lamp === 'none')).toBe(true);
+    const old = buildInfraView({ doc: doc({ generated_at: iso(60) }), mtimeIso: iso(60), error: null }, none, NOW);
+    expect(buildInfraMap(old, NOW).stale).toBe(true);
+    expect(buildInfraMap(view(), NOW).stale).toBe(false);
+  });
+  it('이/가', () => { expect(josaGa('리눅스 서버')).toBe('가'); expect(josaGa('오더북 수집')).toBe('이'); });
+});
+
+describe('InfraMap (screen)', () => {
+  it('first screen: the sentence, the measuring time, every place', () => {
+    render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
+    const map = screen.getByTestId('infra-map');
+    expect(map.textContent).toContain('리눅스 서버가 꽉 찼어요');
+    expect(screen.getByTestId('im-when').textContent).toMatch(/실측 .*1분 전/);
+    for (const z of ['집', '서울 AWS', 'Vercel']) expect(within(map).getByLabelText(z)).toBeTruthy();
+    expect(screen.getByTestId('im-node-quanthub').getAttribute('data-lamp')).toBe('none');
+    expect(screen.getByTestId('im-node-quanthub').textContent).toContain('측정');
+    expect(map.textContent).toContain('PAPER ONLY');
+  });
+  it('no control buttons: nothing that starts, stops or orders', () => {
+    render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
+    const words = screen.getAllByRole('button').map((b) => b.textContent ?? '');
+    expect(words.filter((w) => /시작|정지|재시작|주문|중지/.test(w) && !/재시작 금지/.test(w))).toEqual([]);
+  });
+  it('no addresses or instance ids reach the screen', () => {
+    render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
+    const t = screen.getByTestId('infra-map').textContent ?? '';
+    expect(t).not.toMatch(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b|i-[0-9a-f]{8,}|\.ts\.net|100\.\d+\.\d+/);
+  });
+  it('a click opens the machine: what it runs (with its document), live values (with the time), and a way to its card', () => {
+    const open = vi.fn();
+    render(<InfraMap view={view()} now={NOW} onOpenCards={open} />);
+    fireEvent.click(screen.getByTestId('im-node-linux'));
+    const d = screen.getByTestId('im-detail');
+    expect(d.textContent).toContain('구성: 인프라 정리안 12/7 08:45');
+    expect(d.textContent).toMatch(/실측 .*\(1분 전\)/);
+    expect(d.textContent).toContain('오더북 수집 → 리눅스 서버');
+    fireEvent.click(screen.getByTestId('im-open-cards'));
+    expect(open).toHaveBeenCalledWith('ib-card-linux');
+    fireEvent.click(screen.getByTestId('im-node-linux'));
+    expect(screen.queryByTestId('im-detail')).toBeNull();
+  });
+  it('HDD shelf opens the backup block; S3 has no card to go to', () => {
+    const open = vi.fn();
+    render(<InfraMap view={view()} now={NOW} onOpenCards={open} />);
+    fireEvent.click(screen.getByTestId('im-node-hdd'));
+    fireEvent.click(screen.getByTestId('im-open-cards'));
+    expect(open).toHaveBeenCalledWith('ib-backup');
+    fireEvent.click(screen.getByTestId('im-node-s3'));
+    expect(screen.queryByTestId('im-open-cards')).toBeNull();
+    expect(screen.getByTestId('im-detail').textContent).toContain('측정 안 함');
+  });
+  it('error: a banner, and the map still shows the documented layout', () => {
+    render(<InfraMap view={null} now={NOW} onOpenCards={() => {}} />);
+    expect(screen.getByRole('alert').textContent).toContain('실측을 읽지 못했어요');
+    expect(screen.getByTestId('im-node-linux')).toBeTruthy();
+    expect(screen.getByTestId('infra-map').getAttribute('data-read')).toBe('error');
+  });
+  it('stale: a banner that says not to trust the numbers', () => {
+    const old = buildInfraView({ doc: doc({ generated_at: iso(60) }), mtimeIso: iso(60), error: null }, none, NOW);
+    render(<InfraMap view={old} now={NOW} onOpenCards={() => {}} />);
+    expect(screen.getByRole('alert').textContent).toContain('믿지 마세요');
+  });
+  it('loading: the layout with 읽는 중, no numbers', () => {
+    render(<InfraMap view={undefined} now={NOW} onOpenCards={() => {}} />);
+    expect(screen.getByTestId('im-when').textContent).toBe('실측 읽는 중');
+    expect(screen.getByTestId('im-node-linux').textContent).toContain('읽는 중');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});

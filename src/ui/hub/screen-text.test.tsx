@@ -123,6 +123,7 @@ function read(root: Element): string[] {
   return out;
 }
 
+/** PAPER ONLY is a verdict the owner asked to see on every trading bot — 퀀트 탭, and the 개요 infra map's trading room. */
 const QUANT_ALLOW = new Set([...ALLOW, 'PAPER ONLY']);
 
 // 개발자 글자 (owner, 2026-11-15: "함수 명 써잇는곳들 좀 없애자 ... 너가 보는거 아니고 내가 보는거잖아")
@@ -133,7 +134,7 @@ describe('screen text: no function names, paths, ids or status codes on the hub 
     const { container } = render(<HubView mode={mode} onChangeMode={() => {}} feed={feed} pushOn={false} controls={api()} />);
     await waitFor(() => expect(container.textContent!.length).toBeGreaterThan(40), { timeout: 20_000 });
     await new Promise((r) => setTimeout(r, 50));
-    const hits = read(container).flatMap((l) => findDevText(l, mode === 'quant' ? QUANT_ALLOW : ALLOW).map((h) => `${h.kind}:${h.text} ⟵ ${l.slice(0, 120)}`));
+    const hits = read(container).flatMap((l) => findDevText(l, mode === 'quant' || mode === 'home' ? QUANT_ALLOW : ALLOW).map((h) => `${h.kind}:${h.text} ⟵ ${l.slice(0, 120)}`));
     expect(hits).toEqual([]);
   });
 
