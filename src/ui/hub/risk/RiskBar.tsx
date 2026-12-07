@@ -7,6 +7,8 @@ import { Why } from '../HudParts';
 import type { LimitRow, LimitState } from '../../../shared/risk-sizing';
 import type { RiskFeed } from './api';
 import './risk.css';
+import { Gauge } from '../game/Gauge';
+import '../game/game.css';
 
 const ok = (v: number | null | undefined): v is number => v !== null && v !== undefined && Number.isFinite(v);
 const usd = (v: number | null | undefined, d = 0): string => (ok(v) ? `$${v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d })}` : '—');
@@ -50,6 +52,12 @@ export function RiskBar({ feed }: { feed: RiskFeed }) {
       <p className="rk-l1" data-testid="rk-verdict">{vd.text}</p>
       <div className="rk-l2">
         <Meter r={v.limits.rows[0]!} /><Meter r={v.limits.rows[1]!} /><Meter r={v.limits.rows[2]!} />
+        {(() => {
+          const worst = v.limits.rows.reduce<(typeof v.limits.rows)[number] | null>((a, r) => (r.used !== null && (a === null || (a.used ?? -1) < r.used) ? r : a), null);
+          return worst && worst.used !== null
+            ? <Gauge pct={Math.min(100, worst.used * 100)} label={`${NAME[worst.key]} 한도 소진`} valueText={`${Math.round(worst.used * 100)}%`} tick={80} testId="gm-trading-limit" />
+            : null;
+        })()}
         <div className="rk-m" data-testid="rk-sleeve">
           <span className="k">거래 슬리브 <em>정책(추정) 총 자산의 40%</em></span>
           <b>{usd(sleeve)}</b>

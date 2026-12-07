@@ -12,6 +12,8 @@ import { loadErrorText } from './plain';
 import { screenWords } from './screenWords';
 import './stable.css';
 import { ownerText } from '../../shared/devtext';
+import { Ring } from './game/Ring';
+import './game/game.css';
 
 export interface StableApi { get(): Promise<StableResponse> }
 
@@ -268,6 +270,7 @@ function Launch({ launch }: { launch: StableResponse['launch'] }) {
   const next = nextOpen(launch.items);
   return (
     <Section id="launch" title="출시 체크리스트" aside={<span className="st-aside">{launch.done} / {launch.total} 완료</span>}>
+      <Ring value={launch.total ? (launch.done / launch.total) * 100 : null} goal={100} label="출시 체크리스트" sub={`${launch.done} / ${launch.total}`} emptyText="출시 항목이 아직 없어요" size={56} pulseKey="stable.launch" testId="gm-stable-launch" />
       <div className="st-bar" role="progressbar" aria-label="출시 체크리스트 진행" aria-valuemin={0} aria-valuemax={launch.total} aria-valuenow={launch.done}>
         <span style={{ width: `${launch.total ? (launch.done / launch.total) * 100 : 0}%` }} />
       </div>

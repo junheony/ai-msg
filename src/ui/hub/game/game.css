@@ -123,3 +123,32 @@
 
 .gm-oldest { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
 .gm-oldest b { color: var(--fg-strong); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* 탭 머리 고리·7일 띠·3겹 고리·단계 칸 */
+.gm-tabhead { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px 24px; margin: 0 0 16px; }
+.gm-tabhead-stages { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1 1 240px; }
+.gm-days { display: flex; flex-direction: column; gap: 8px; }
+.gm-days-l { margin: 0; font-size: 13px; color: var(--muted); }
+.gm-strip li.mix i { background: var(--warn); }
+.gm-triple { display: flex; align-items: center; gap: 12px; margin: 0; min-width: 0; }
+.gm-triple .gm-ring-arc { stroke: var(--gauge-warn); }
+.gm-triple .gm-ring-arc.met { stroke: var(--ok); }
+.gm-triple-l { margin: 4px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.gm-triple-l li { display: flex; align-items: center; gap: 6px; }
+.gm-triple-l li i { width: 8px; height: 8px; border-radius: 50%; background: var(--gauge-warn); flex: none; }
+.gm-triple-l li:nth-child(1) i { background: var(--ok); }
+.gm-triple-l li:nth-child(2) i { background: var(--accent); }
+.gm-triple-l li b { color: var(--fg-strong); font-weight: 600; }
+.gm-cells { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.gm-cells-l { display: block; font-size: 12px; color: var(--muted); }
+.gm-cells-l b { color: var(--fg-strong); font-weight: 600; font-variant-numeric: tabular-nums; }
+.gm-cells-row { display: flex; flex-wrap: wrap; gap: 3px; margin: 4px 0 0; padding: 0; list-style: none; }
+.gm-cells-row li { width: 12px; height: 12px; border-radius: 3px; position: relative; }
+.gm-cells-row li i { position: absolute; inset: 0; border-radius: 3px; border: 1px solid var(--chart-mute); }
+.gm-cells-row li.on i { border: 0; background: var(--ok); }
+.gm-cells li[data-state="blocked"] .gm-cells-row li.on i { background: var(--danger); }
+.gm-cells li[data-state="active"] .gm-cells-row li.on i { background: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  .gm-triple .gm-ring-arc { transition: none; }
+}

@@ -431,6 +431,12 @@
   .im-use { min-width: 0; }
   .im-use .im-mbar { display: none; }
 }
+/* 디자이너 §3-5: 뷰포트 1280 이하에서는 선 대신 목록 (맵 위치는 그대로). */
+@media (max-width: 1279.98px) {
+  .im-lane-l, .im-lane-r, .im-wires { display: none; }
+  .im-flist { display: flex; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .im *, .im *::before, .im *::after { animation: none !important; transition: none !important; }
 }

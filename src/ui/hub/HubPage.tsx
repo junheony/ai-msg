@@ -37,6 +37,7 @@ import { liveBinanceApi, useBinanceFeed, type BinanceApi } from './binance/api';
 import { BinancePanel } from './binance/BinancePanel';
 import { liveRiskApi, useRiskFeed, type RiskApi } from './risk/api';
 import { RiskBar } from './risk/RiskBar';
+import { TabGameHead } from './game/TabGameHead';
 import { TradingGlance } from './TradingGlance';
 import { TradingLabMenu } from './TradingLabMenu';
 import { liveEdgeVcApi, useEdgeVcFeed, type EdgeVcApi } from './vc/api';
@@ -669,6 +670,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
       {reportId !== null && <QuantReportView id={reportId} />}
       {/* 리포트 카드는 「지난 자료」 접힘 안으로 (2026-11-16 라이브 판정: 390 첫 화면 주인공이 설명 카드가 되지 않게) — 결론 → 고리·손익 → 칩 → 퀘스트 */}
       {!quantAlertsLate && (yapping && view ? null /* X·Telegram 은 결론 줄 아래에 그린다 (XtgTabs) */ : <TabTop focus={focus} />)}
+      {mode && <TabGameHead mode={mode} view={view} />}
       {labSeg !== null && <div className="tr-lab-view" data-testid="trading-lab-view" data-seg={labSeg}><LabEmbed chrome="inset" path={labPathOf(labSeg)} onPath={onLabPath} /></div>}
       {flowView && <FlowWatch api={flowApi} />}
       {pumpView && <CrimeDriver api={crimeApi} hash={hash} />}

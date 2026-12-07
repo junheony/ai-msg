@@ -88,7 +88,7 @@ export const HubView = memo(function HubView({ mode, onChangeMode, feed, pushOn,
           : mode === 'stock' ? <StockPage />
         : mode === 'research' ? <ResearchPage />
           : mode === 'design' ? <DesignPage />
-          : mode === 'attn' && attn ? <AttentionPage a={attn} now={now} onOpenMode={onChangeMode} />
+          : mode === 'attn' && attn ? <AttentionPage a={attn} now={now} onOpenMode={onChangeMode} resolvedToday={feed.status?.game?.resolvedToday} />
           : mode === 'home' || mode === 'attn'
             ? <HubOverview status={feed.status} error={feed.error} loading={feed.loading} fetchedAt={feed.fetchedAt} now={now} pushOn={pushOn} onOpenMode={onChangeMode} onRefresh={feed.refresh} />
             : <HubPage key={mode} modeKey={dataMode} view={mode === 'x' || mode === 'telegram' ? mode : undefined} mode={feed.status?.modes.find((m) => m.id === dataMode)} now={now} error={feed.error} loading={feed.loading} onRefresh={feed.refresh} generatedAt={feed.status?.generated_at ?? null} nexusPanel={feed.status?.modes.find((m) => m.id === 'nexus')?.nexus?.panel ?? null} readOnlyGuest={!controls} />;

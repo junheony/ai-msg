@@ -6,6 +6,8 @@ import { ExternalIcon } from '../HubIcons';
 import { relTime } from '../time';
 import { AgentAvatar, agentStateText } from './AgentAvatar';
 import './game-studio.css';
+import { StageCells } from '../game/StageCells';
+import '../game/game.css';
 
 const KST = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
 export function kst(iso: string | null): string {
@@ -84,6 +86,7 @@ function QuestTrack({ stages, ownerCall }: { stages: StudioStage[]; ownerCall: b
     {stages.length > 0 && <ol className="gs-track" aria-label={`진행 단계 ${done}/${stages.length}`}>
       {stages.map((s) => <li key={s.id} className={`gs-dot ${s.state}`} aria-label={`${STAGE_LABEL[s.id]} ${STAGE_STATE[s.state]}`} />)}
     </ol>}
+    <StageCells stages={stages} testId="gm-game-stage-cells" />
     <p className="gs-quest-now"><b>{statusLine(stages, ownerCall)}</b>{stages.length > 0 && <span> {done}/{stages.length}</span>}</p>
   </div>;
 }
