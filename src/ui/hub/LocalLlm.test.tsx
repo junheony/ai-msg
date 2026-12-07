@@ -15,8 +15,7 @@ describe('LocalLlm', () => {
   it('lists each job with its own numbers and notes a skipped box', () => {
     render(<LocalLlm view={{ ...view, breaker: true }} />);
     expect(screen.getByText('카드 문구')).toBeTruthy();
-    expect(screen.getByText('7건 로컬 · 1건 되돌림')).toBeTruthy();
-    expect(screen.getByText(/17\.0초/)).toBeTruthy();
+    expect(screen.getByText('7건 로컬 · 1건 되돌림 · 평균 17.0초 · 40k 토큰 아낌')).toBeTruthy();
     expect(screen.getByText(/잠시 건너뛰고/)).toBeTruthy();
   });
 });

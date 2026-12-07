@@ -19,12 +19,11 @@ export function LocalLlm({ view }: { view: LocalLlmView }) {
         {view.breaker ? ' 지금은 EVO 가 답이 없어 잠시 건너뛰고 있어요.' : ''}
       </p>
       {view.jobs.length > 0 && (
-        <ul className="ba-list">
+        <ul className="ll-list">
           {view.jobs.map((j) => (
-            <li key={j.job} className="ba-item ll-row">
-              <span className="ba-kind">{JOB_LABEL[j.job] ?? j.job}</span>
-              <span className="ba-problem">{j.ok}건 로컬 · {j.fallback}건 되돌림</span>
-              <span className="ba-evi">평균 {j.avgMs ? `${(j.avgMs / 1000).toFixed(1)}초` : '—'} · {fmtTokens(j.tokens)} 토큰 아낌</span>
+            <li key={j.job} className="ll-row">
+              <span className="ll-label">{JOB_LABEL[j.job] ?? j.job}</span>
+              <span className="ll-nums">{j.ok}건 로컬 · {j.fallback}건 되돌림 · 평균 {j.avgMs ? `${(j.avgMs / 1000).toFixed(1)}초` : '—'} · {fmtTokens(j.tokens)} 토큰 아낌</span>
             </li>
           ))}
         </ul>

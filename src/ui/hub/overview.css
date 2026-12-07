@@ -286,6 +286,14 @@
 .ba-say { font-size: var(--fs-sm, 13px); color: var(--muted); }
 .ba-say.bad { color: var(--bad, var(--fg)); }
 
-/* 로컬 LLM fold: rows reuse the bot-audit list; only the row layout differs */
-.ll-row { display: grid; grid-template-columns: 9em 1fr; gap: 2px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
-.ll-row .ba-evi { grid-column: 2; }
+/* 로컬 LLM fold
+   The first glyph of a keep-all line can paint just left of the box; .ov-folds uses
+   content-visibility (paint containment) and would clip it (간단한→단한, 느리거나→리거나).
+   Padding lines the body up with the summary title (which already clears the chevron). */
+.ll { min-width: 0; padding-inline-start: 24px; }
+.ll .ba-lead { overflow: visible; }
+.ll-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.ll-row { display: grid; grid-template-columns: 9em minmax(0, 1fr); align-items: baseline; gap: 2px 16px; width: 100%; min-width: 0; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.ll-label { font-size: var(--fs-xs); color: var(--muted); }
+.ll-nums { min-width: 0; font-size: var(--fs-sm, 13px); line-height: 1.5; color: var(--fg-strong, var(--fg)); font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
+@media (min-width: 721px) { .ll-nums { white-space: nowrap; } }
