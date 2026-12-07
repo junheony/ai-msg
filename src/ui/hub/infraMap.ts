@@ -21,7 +21,32 @@ export const DOCS = {
   setup: { doc: '새 서버 세팅 기록', at: '12/7 08:40' },
   msg: { doc: 'MSG 인프라 조사', at: '12/7 07:50' },
   units: { doc: '백업 작업 설정 파일', at: '12/7' },
+  owner: { doc: '오너 메모', at: '12/7 14:56' },
 } as const satisfies Record<string, DocRef>;
+
+/*
+ * 사양 (spec): what the box is, from the documents or the owner — never measured, always labelled 사양 on screen and drawn
+ * apart from the live figures. A part nobody has written down yet is null and reads 「확인 중」; nothing is guessed.
+ */
+export interface SpecPart { k: string; v: string | null }
+export interface Spec { model: string | null; parts: SpecPart[]; src: DocRef }
+/** UGREEN NAS: the owner's model, bays and RAID level. CPU, memory, drives and pool size come from a separate check — fill
+ *  them in here (null = 「확인 중」 on screen). */
+export interface NasSpec { model: string; bays: string; raid: string; cpu: string | null; ram: string | null; drives: string | null; pool: string | null }
+export const NAS_SPEC: NasSpec = { model: 'UGREEN DXP4800 Pro', bays: '4베이', raid: 'RAID 5', cpu: null, ram: null, drives: null, pool: null };
+const nasSpec = (n: NasSpec): Spec => ({
+  model: n.model, src: DOCS.owner,
+  parts: [{ k: '베이', v: n.bays }, { k: 'RAID', v: n.raid }, { k: 'CPU', v: n.cpu }, { k: '메모리', v: n.ram }, { k: '드라이브', v: n.drives }, { k: '풀', v: n.pool }],
+});
+const box = (model: string | null, cpu: string | null, ram: string | null, disk: string | null, src: DocRef): Spec => ({
+  model, src, parts: [{ k: 'CPU', v: cpu }, { k: '메모리', v: ram }, { k: '저장', v: disk }],
+});
+/** Short form for a faceplate: the written parts, then everything still unknown folded into one 「… 확인 중」. */
+export function specShort(s: Spec): { known: string[]; pending: string | null } {
+  const known = [...(s.model ? [s.model] : []), ...s.parts.filter((p) => p.v !== null).map((p) => p.v!)];
+  const miss = s.parts.filter((p) => p.v === null).map((p) => p.k);
+  return { known, pending: miss.length ? `${miss.join('·')} 확인 중` : null };
+}
 
 export interface MapRun { bot: string; what: string; /** a trading bot: always paper here */ paper?: boolean }
 export type LiveHow =
@@ -35,7 +60,7 @@ export type LiveHow =
   | { kind: 'rack'; slots: string[] }
   | { kind: 'none'; why: string };
 export interface MapNodeDef {
-  id: string; zone: Zone; name: string; role: string; spec?: string;
+  id: string; zone: Zone; name: string; role: string; spec?: Spec;
   owner: string[]; runs: MapRun[]; note?: string;
   live: LiveHow; src: DocRef;
 }
@@ -43,7 +68,7 @@ export interface MapNodeDef {
 const ttariRuns: MapRun[] = [{ bot: '따리', what: '엔진·감시 수백 개, 도커 DB(Postgres 155GB)' }];
 export const MAP_NODES: readonly MapNodeDef[] = [
   {
-    id: 'linux', zone: 'home', name: '리눅스 서버', role: '허브·대시보드·페이퍼 거래, 거의 모든 봇이 여기 상주', spec: '16스레드 · 187GiB · NVMe 3개',
+    id: 'linux', zone: 'home', name: '리눅스 서버', role: '허브·대시보드·페이퍼 거래, 거의 모든 봇이 여기 상주', spec: box('AMD Ryzen 7 7800X3D', '16스레드', '187GiB', 'NVMe 1.8TB × 3', DOCS.cleanup),
     owner: ['MSG', '퀀트', '따리', '트레이딩룸'],
     runs: [
       { bot: 'MSG', what: '허브·사용량 덱·Hermes·야핑·게임 큐·워커' },
@@ -56,52 +81,52 @@ export const MAP_NODES: readonly MapNodeDef[] = [
     live: { kind: 'device', slot: 'linux' }, src: DOCS.cleanup,
   },
   {
-    id: 'macbook', zone: 'home', name: '맥북 M4 Max', role: '빌드·테스트·서명, 따리 백업을 매일 당겨 옴', spec: '16코어 · 128GB · 1TB',
+    id: 'macbook', zone: 'home', name: '맥북 M4 Max', role: '빌드·테스트·서명, 따리 백업을 매일 당겨 옴', spec: box('M4 Max', '16코어', '128GB', '1TB', DOCS.cleanup),
     owner: ['MSG', '따리'],
     runs: [{ bot: 'MSG', what: '개발·GitHub 올리기·서명 빌드·바이낸스 우회 터널 경유' }, { bot: '따리', what: '서버 밖 백업 당김 07:30' }, { bot: '트레이딩룸', what: 'RiseX 프린터 2개', paper: true }],
     note: '전원 연결해도 1분 뒤 잠자기 (끄려면 오너 승인)',
     live: { kind: 'device', slot: 'macbook' }, src: DOCS.cleanup,
   },
   {
-    id: 'macmini', zone: 'home', name: '맥미니', role: '오너 데스크톱, 가벼운 잡만', spec: '10코어 · 16GB · 245GB',
+    id: 'macmini', zone: 'home', name: '맥미니', role: '오너 데스크톱, 가벼운 잡만', spec: box('M4', '10코어', '16GB', '245GB', DOCS.cleanup),
     owner: ['오너'],
     runs: [{ bot: '오너', what: 'TradingView·Chrome' }, { bot: 'MSG', what: '일요일 교훈 점검 1개' }],
     note: '실패한 우회 에이전트 1개, 42일째 도는 옛 프록시 3개 — 정리 후보',
     live: { kind: 'device', slot: 'macmini' }, src: DOCS.cleanup,
   },
   {
-    id: 'nas', zone: 'home', name: 'UGREEN NAS', role: '옛 아카이브·2차 백업 자리 (아직 연결 전)', spec: 'RAID5 · 디스크 4개',
+    id: 'nas', zone: 'home', name: 'UGREEN NAS', role: '옛 아카이브·2차 백업 자리 (아직 연결 전)', spec: nasSpec(NAS_SPEC),
     owner: ['오너', 'MSG'], runs: [],
     note: '리눅스에 아직 마운트 안 됨 · 공유·계정 만들기는 오너 승인 대기',
     live: { kind: 'nas', match: /ugreen|^nas$/i, why: 'CPU·메모리는 측정 안 됨 — NAS 관리 화면에 로그인하지 않아요' }, src: DOCS.cleanup,
   },
   {
-    id: 'evo', zone: 'home', name: 'EVO 로컬 LLM', role: '로컬 LLM 추론만', spec: 'Qwen 서버 2개 (12/4 기준)',
+    id: 'evo', zone: 'home', name: 'EVO 로컬 LLM', role: '로컬 LLM 추론만', spec: { model: 'GMKtec EVO-X5 Pro', src: DOCS.owner, parts: [{ k: 'CPU', v: 'AMD Ryzen AI Max+ PRO 495' }, { k: '메모리', v: '192GB' }, { k: '저장', v: 'Lexar 2TB' }, { k: 'OS', v: 'Ubuntu' }, { k: '서빙', v: 'qwen4-35b-a3b, -fast' }] },
     owner: ['MSG'], runs: [{ bot: 'MSG', what: 'LLM 추론 (리눅스 ollama와 겹침)' }],
     live: { kind: 'llm', match: /csnas|evo/i, why: 'CPU·메모리·디스크는 측정 안 됨 — 테일넷 정책상 이 서버에서 EVO로 접속할 수 없어요' }, src: DOCS.cleanup,
   },
   {
-    id: 'hdd', zone: 'home', name: '백업 HDD', role: '리눅스에 꽂힌 1차 콜드백업 (같은 장소)', spec: '8TB × 5 + T7 SSD 1TB',
+    id: 'hdd', zone: 'home', name: '백업 HDD', role: '리눅스에 꽂힌 1차 콜드백업 (같은 장소)', spec: { model: null, src: DOCS.cleanup, parts: [{ k: '구성', v: '8TB HDD × 5 + T7 SSD 1TB' }] },
     owner: ['퀀트', '따리', 'MSG'], runs: [],
     live: { kind: 'disks' }, src: DOCS.cleanup,
   },
   {
-    id: 'obcollector', zone: 'aws', name: '오더북 수집', role: '빗썸·업비트·바이낸스·OKX·바이비트 호가를 받아 S3에 보관', spec: '4코어 · 16GB',
+    id: 'obcollector', zone: 'aws', name: '오더북 수집', role: '빗썸·업비트·바이낸스·OKX·바이비트 호가를 받아 S3에 보관', spec: box(null, '4코어', '16GB', '40GB + 2TB', DOCS.plan),
     owner: ['퀀트'], runs: [{ bot: '퀀트', what: '오더북 수집기 (재시작 금지)' }], note: '여유 없음 — 새 일 올리지 않음',
     live: { kind: 'device', slot: 'obcollector' }, src: DOCS.plan,
   },
   {
-    id: 'obxcollector', zone: 'aws', name: '새 수집 서버', role: '게이트·비트겟 전체 호가 (12/4부터)', spec: '16코어 · 32GB',
+    id: 'obxcollector', zone: 'aws', name: '새 수집 서버', role: '게이트·비트겟 전체 호가 (12/4부터)', spec: box(null, '16코어', '32GB', '30GB + 2TB', DOCS.plan),
     owner: ['퀀트'], runs: [{ bot: '퀀트', what: '수집기 (재시작 금지)' }],
     live: { kind: 'device', slot: 'obxcollector' }, src: DOCS.plan,
   },
   {
-    id: 'quanthub', zone: 'aws', name: '새 시세 허브', role: '빗썸·업비트·바이낸스 시세를 한 번 받아 나눠 줌 — 리눅스와 병행 시험', spec: '8코어 · 16GB · 12/7 생성',
+    id: 'quanthub', zone: 'aws', name: '새 시세 허브', role: '빗썸·업비트·바이낸스 시세를 한 번 받아 나눠 줌 — 리눅스와 병행 시험', spec: box(null, '8코어', '16GB', '250GB', DOCS.setup),
     owner: ['퀀트'], runs: [{ bot: '퀀트', what: '시세 수신·내부 시세 캐시 (주문·키 없음)' }],
     live: { kind: 'device', slot: 'quanthub' }, src: DOCS.setup,
   },
   {
-    id: 'ttari', zone: 'aws', name: '새 따리 서버', role: '따리 감시를 옮겨 올 자리 — 지금은 시험 1개', spec: '8코어 · 32GB · 12/7 생성',
+    id: 'ttari', zone: 'aws', name: '새 따리 서버', role: '따리 감시를 옮겨 올 자리 — 지금은 시험 1개', spec: box(null, '8코어', '32GB', '600GB', DOCS.setup),
     owner: ['따리'], runs: [{ bot: '따리', what: '스테이블 페그 감시 1개 (공개 시세만, 알림 없음)' }],
     live: { kind: 'device', slot: 'ttari' }, src: DOCS.setup,
   },
@@ -178,6 +203,8 @@ const SHELF = ['/mnt/qbk1', '/mnt/qbk2', '/mnt/qbk3', '/mnt/qbk4', '/mnt/qbk5', 
 /** ok · warn · bad, `none` = nobody measured it, `on` = only known to be switched on (no figures). */
 export type Lamp = 'ok' | 'warn' | 'bad' | 'none' | 'on';
 export interface Figure { k: string; v: string; hot: boolean }
+/** A live figure drawn as a segment meter: how full (0–100), the words beside it, and whether it is the trouble. */
+export interface Meter { k: string; pct: number; v: string; hot: boolean }
 export interface LoadBar { load: number; cores: number }
 export interface ShelfDisk { mount: string; label: string; role: string; usedPct: number | null; inodePct: number | null; availGb: number | null; lamp: Lamp; say: string | null; jobs: FlowLive[] }
 export interface RackBox { id: string; name: string; lamp: Lamp; cpuPct: number | null }
@@ -192,7 +219,7 @@ export interface NodeLive {
   lamp: Lamp; word: string;
   /** the measuring time (ISO) of the figures, or null */
   at: string | null;
-  figures: Figure[]; load: LoadBar | null;
+  figures: Figure[]; meters: Meter[]; load: LoadBar | null;
   /** the problems, most serious first, in one line each */
   issues: { say: string; tone: 'warn' | 'bad'; lead?: string }[];
   /** why there are no figures (none/on) */ why: string | null;
@@ -207,7 +234,31 @@ export interface FlowLive {
   /** live: from the job record or the two ends; doc: the document's word only */
   lamp: Lamp; say: string; basis: 'live' | 'doc'; at: string | null;
   /** a backup's run in short form (null for the other kinds) */ run: RunState | null;
+  /** how the line is drawn: see flowMotion */ motion: FlowMotion;
 }
+
+/**
+ * A line's motion on the map, from what the data says — nothing moves for show:
+ *  run  — a backup running right now (fast)
+ *  live — data that is flowing: a feed whose sending end is measured on, a backup that finished well within FLOW_RECENT_H
+ *  idle — fine but not moving now: a backup that ran on time hours ago, a documented dependency or move
+ *  warn / bad — the run or the far end is in trouble: coloured, still
+ *  off  — nothing to show: a plan, a job not run yet, a sender nobody measures
+ */
+export type FlowMotion = 'run' | 'live' | 'idle' | 'warn' | 'bad' | 'off';
+export const FLOW_RECENT_H = 6;
+export function flowMotion(f: Omit<FlowLive, 'motion'>, now: number): FlowMotion {
+  if (f.lamp === 'bad') return 'bad';
+  if (f.lamp === 'warn') return 'warn';
+  if (f.run?.result === 'running') return 'run';
+  if (f.def.kind === 'feed') return f.lamp === 'on' && f.basis === 'live' ? 'live' : 'off';
+  if (f.def.kind === 'backup') {
+    if (f.lamp !== 'ok') return 'off';
+    return f.at && now - Date.parse(f.at) <= FLOW_RECENT_H * 3600_000 ? 'live' : 'idle';
+  }
+  return f.def.kind === 'plan' ? 'off' : 'idle';
+}
+export const MOTION_SAY: Record<FlowMotion, string> = { run: '지금 도는 중', live: '흐르는 중', idle: '조용', warn: '확인', bad: '문제', off: '아직 없음' };
 export interface InfraMapModel {
   nodes: NodeLive[]; flows: FlowLive[]; vercel: readonly VercelDef[];
   /** the one sentence: the worst thing now, then how many more */
@@ -237,12 +288,33 @@ function deviceFigures(d: InfraDevice): Figure[] {
   return out;
 }
 
+const clamp = (n: number) => Math.max(0, Math.min(100, n));
+/** The meters a faceplate draws: CPU and memory in use for every machine; swap and the working disks for the big one. */
+function deviceMeters(d: InfraDevice, all: boolean): Meter[] {
+  const out: Meter[] = [];
+  const busy = d.load1 !== null && d.cores ? d.load1 / d.cores >= 1.5 : (d.cpuPct ?? 0) >= 95;
+  if (d.cpuPct !== null) out.push({ k: 'CPU', pct: clamp(d.cpuPct), v: pct(d.cpuPct), hot: busy });
+  if (d.memAvailGb !== null && d.memTotalGb) {
+    out.push({ k: '메모리', pct: clamp(100 - (d.memAvailGb / d.memTotalGb) * 100), v: `${gb(d.memAvailGb)} 남음`, hot: d.warnings.some((w) => w.kind === 'memory') });
+  }
+  if (d.swapPct !== null && (all || d.swapPct >= 80)) out.push({ k: '스왑', pct: clamp(d.swapPct), v: pct(d.swapPct), hot: d.swapPct >= 80 });
+  const disks = d.disks.filter((k) => !isBackupMount(k.mount) && k.mount !== '/mnt/t7' && k.usedPct !== null);
+  for (const k of disks.slice(0, all ? 3 : 1)) {
+    out.push({ k: k.mount === '/' || k.mount.startsWith('/ ') ? '시스템 디스크' : k.mount.replace('/mnt/', ''), pct: clamp(k.usedPct!), v: pct(k.usedPct), hot: (k.usedPct ?? 0) > INFRA_DISK_WARN_PCT });
+  }
+  return out;
+}
+
 function jobOf(view: InfraView | null | undefined, unit: string | undefined): InfraJob | null {
   return unit ? view?.jobs?.items.find((j) => j.unit === unit) ?? null : null;
 }
 
 /** A flow's state: a backup from its systemd record, a feed from its two ends, a dependency or a plan from the document. */
 export function flowLive(def: FlowDef, view: InfraView | null | undefined, ends: Map<string, NodeLive>, now: number): FlowLive {
+  const f = flowState(def, view, ends, now);
+  return { ...f, motion: flowMotion(f, now) };
+}
+function flowState(def: FlowDef, view: InfraView | null | undefined, ends: Map<string, NodeLive>, now: number): Omit<FlowLive, 'motion'> {
   if (def.kind === 'backup' && def.job) {
     const R = (result: RunResult, j: InfraJob | null): RunState => ({ result, code: j?.exitStatus ?? null, last: j?.lastRunAt ?? null, next: j?.nextAt ?? null });
     if (!view?.jobs) return { def, lamp: 'none', say: view ? '실행 기록은 수집기 갱신(이 변경) 배포 후 보여요' : '실행 기록을 아직 못 읽었어요', basis: 'doc', at: null, run: R('unread', null) };
@@ -312,7 +384,7 @@ function shelfOf(linux: InfraDevice | null, flows: FlowLive[]): ShelfDisk[] {
 
 /** EVO and the NAS: the tailnet says on/off; the collector's GETs (models) or the /mnt/nas mounts say the rest. */
 function boxLive(def: MapNodeDef, L: Extract<LiveHow, { kind: 'llm' | 'nas' }>, view: InfraView): NodeLive {
-  const base: NodeLive = { def, lamp: 'none', word: '측정 안 됨', at: null, figures: [], load: null, issues: [], why: null, device: null, blind: L.why };
+  const base: NodeLive = { def, lamp: 'none', word: '측정 안 됨', at: null, figures: [], meters: [], load: null, issues: [], why: null, device: null, blind: L.why };
   const t = tailFind(view, L.match);
   const off = view.tailnet.ok && t && !t.online;
   if (off) return { ...base, lamp: 'bad', word: '꺼짐', at: view.tailnet.asOf, issues: [{ say: `꺼져 있어요${t.lastSeen ? ` · 마지막 접속 ${stamp(t.lastSeen)}` : ''}`, tone: 'bad' }], why: '테일넷에서 꺼져 있어요' };
@@ -344,7 +416,7 @@ function boxLive(def: MapNodeDef, L: Extract<LiveHow, { kind: 'llm' | 'nas' }>, 
 const RANK: Record<Lamp, number> = { bad: 0, warn: 1, none: 2, on: 3, ok: 4 };
 
 function nodeLive(def: MapNodeDef, view: InfraView | null | undefined, now: number): NodeLive {
-  const base: NodeLive = { def, lamp: 'none', word: '측정 안 됨', at: null, figures: [], load: null, issues: [], why: null, device: null };
+  const base: NodeLive = { def, lamp: 'none', word: '측정 안 됨', at: null, figures: [], meters: [], load: null, issues: [], why: null, device: null };
   const L = def.live;
   if (L.kind === 'none') return { ...base, why: L.why };
   if (view === undefined) return { ...base, word: '읽는 중', why: '실측을 읽는 중이에요' };
@@ -386,7 +458,7 @@ function nodeLive(def: MapNodeDef, view: InfraView | null | undefined, now: numb
     ? '새 수집기(이 변경)가 배포되면 3분마다 측정돼요'
     : (d.memo ?? '값을 읽지 못했어요');
   return {
-    ...base, lamp: st.lamp, word: st.word, at: d.measuredAt, figures, issues, why, device: d,
+    ...base, lamp: st.lamp, word: st.word, at: d.measuredAt, figures, meters: d.measuredAt ? deviceMeters(d, L.slot === 'linux') : [], issues, why, device: d,
     load: d.measuredAt && d.load1 !== null && d.cores ? { load: d.load1, cores: d.cores } : null,
   };
 }

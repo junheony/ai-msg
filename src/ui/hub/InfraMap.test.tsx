@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { InfraMap } from './InfraMap';
-import { FLOWS, MAP_NODES, buildInfraMap, josaGa } from './infraMap';
+import { FLOWS, MAP_NODES, NAS_SPEC, buildInfraMap, josaGa, specShort } from './infraMap';
 import { buildInfraView, type FeedInput, type InfraView } from '../../shared/infra-health';
 
 afterEach(cleanup);
@@ -246,5 +246,82 @@ describe('InfraMap v2 (EVO models, NAS shares, backup tables)', () => {
     fireEvent.click(screen.getByTestId('im-node-evo'));
     const t = screen.getByTestId('infra-map').textContent ?? '';
     expect(t).not.toMatch(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b|\.ts\.net|:808\d|csnas/);
+  });
+});
+
+describe('InfraMap v3 (사양, moving lines, reduced motion)', () => {
+  const motionOf = (m: ReturnType<typeof buildInfraMap>, id: string) => m.flows.find((f) => f.def.id === id)!.motion;
+  const withJob = (i: number, job: Record<string, unknown>) => {
+    const d = doc();
+    d.jobs.items[i] = job as (typeof d.jobs.items)[number];
+    return buildInfraMap(buildInfraView({ doc: d, mtimeIso: iso(1), error: null }, none, NOW), NOW);
+  };
+  const reduce = (on: boolean) => vi.stubGlobal('matchMedia', (q: string) => ({ matches: on && q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {} }));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('사양: EVO and NAS carry the owner\'s spec; empty NAS fields say 확인 중; nothing invented for unknown boxes', () => {
+    const m = buildInfraMap(view(), NOW);
+    const evo = specShort(node(m, 'evo').def.spec!);
+    expect(evo.known).toEqual(['GMKtec EVO-X5 Pro', 'AMD Ryzen AI Max+ PRO 495', '192GB', 'Lexar 2TB', 'Ubuntu', 'qwen4-35b-a3b, -fast']);
+    expect(evo.pending).toBeNull();
+    const nas = specShort(node(m, 'nas').def.spec!);
+    expect(nas.known).toEqual(['UGREEN DXP4800 Pro', '4베이', 'RAID 5']);
+    expect(nas.pending).toBe('CPU·메모리·드라이브·풀 확인 중');
+    expect(specShort(node(buildInfraMap(view(), NOW), 'nas').def.spec!).known).toContain(NAS_SPEC.model);
+    for (const id of ['han', 'bswife', 'watch', 's3']) expect(node(m, id).def.spec).toBeUndefined();
+  });
+  it('사양 on the screen: labelled, apart from the measured values, and in full with its source when opened', () => {
+    render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
+    const evo = screen.getByTestId('im-spec-evo');
+    expect(evo.textContent).toMatch(/^사양GMKtec EVO-X5 Pro/);
+    expect(within(screen.getByTestId('im-node-evo')).getByTestId('im-spec-evo')).toBe(evo);
+    expect(screen.getByTestId('im-spec-nas').textContent).toContain('확인 중');
+    expect(screen.queryByTestId('im-spec-han')).toBeNull();
+    fireEvent.click(screen.getByTestId('im-node-nas'));
+    const d = screen.getByTestId('im-dspec');
+    expect(d.textContent).toContain('오너 메모');
+    expect(d.textContent).toContain('실측 아님');
+    expect(d.querySelectorAll('[data-pending="1"]').length).toBe(4);
+  });
+  it('flows by state: a warning stays amber, a recent run moves, an old one is quiet, a never-run and a plan are off', () => {
+    const m = buildInfraMap(view(), NOW);
+    expect(motionOf(m, 'bk-cold')).toBe('warn'); // exit 3
+    expect(motionOf(m, 'bk-off')).toBe('live'); // finished 5.3 h ago
+    expect(motionOf(m, 'bk-msg')).toBe('off'); // never run
+    expect(motionOf(m, 'bk-nas')).toBe('off'); // plan
+    expect(motionOf(m, 'vc-cblabs')).toBe('idle'); // a dependency, no run of its own
+    expect(motionOf(withJob(1, { unit: 'nexus-backup', active: 'inactive', exit_status: 0, started_at: iso(620), finished_at: iso(600), next_at: iso(-900), known: true }), 'bk-off')).toBe('idle');
+    expect(motionOf(withJob(1, { unit: 'nexus-backup', active: 'active', started_at: iso(2), finished_at: null, next_at: null, known: true }), 'bk-off')).toBe('run');
+    expect(motionOf(withJob(1, { unit: 'nexus-backup', active: 'failed', result: 'exit-code', exit_status: 1, started_at: iso(320), finished_at: iso(318), next_at: iso(-900), known: true }), 'bk-off')).toBe('bad');
+    // nothing read: nothing moves
+    expect(buildInfraMap(null, NOW).flows.some((f) => f.motion === 'live' || f.motion === 'run')).toBe(false);
+  });
+  it('the phone list and the key carry the same states; only moving lines get the flow dash', () => {
+    render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
+    const rows = [...screen.getByTestId('im-flist').querySelectorAll('li')];
+    // trouble first (cold backup exit 3, the broken proxy), then what moves (the measured feeds, the recent backup)
+    expect(rows.map((r) => r.getAttribute('data-motion'))).toEqual(['warn', 'warn', 'live', 'live', 'live']);
+    expect(rows.map((r) => r.textContent).join('|')).toContain('리눅스 서버 → 백업 HDD');
+    for (const r of rows) expect(!!r.querySelector('.im-wf')).toBe(r.getAttribute('data-motion') === 'live');
+    expect(rows.some((r) => r.textContent!.includes('맥북'))).toBe(true); // bk-off moves
+    const keys = screen.getByTestId('im-fkeys').textContent ?? '';
+    expect(keys).toContain('흐르는 중3');
+    expect(keys).toContain('확인2');
+  });
+  it('motion is on by default and off when the reader asks for reduced motion', () => {
+    reduce(false);
+    const { unmount } = render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
+    expect(screen.getByTestId('infra-map').getAttribute('data-motion')).toBe('on');
+    unmount();
+    reduce(true);
+    render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
+    expect(screen.getByTestId('infra-map').getAttribute('data-motion')).toBe('off');
+  });
+  it('the pulse beats only for a fresh reading', () => {
+    render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
+    expect(screen.getByTestId('im-when').getAttribute('data-fresh')).toBe('1');
+    cleanup();
+    render(<InfraMap view={buildInfraView({ doc: doc({ generated_at: iso(60) }), mtimeIso: iso(60), error: null }, none, NOW)} now={NOW} onOpenCards={() => {}} />);
+    expect(screen.getByTestId('im-when').getAttribute('data-fresh')).toBe('0');
   });
 });
