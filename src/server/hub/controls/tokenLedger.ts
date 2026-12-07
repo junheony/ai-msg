@@ -134,6 +134,20 @@ export async function ledgerMarkdown(f: LedgerFacts, day: string): Promise<strin
     '## 화면 오판 (돌려보냄 연쇄의 주범)',
     `'화면 항목인데 라이브 샷 부족' 으로 55점 캡이 걸린 채점 ${mis.total}건. 그중 REPORT 가 화면을 만지지 않았다고 적은 잡의 것(수정 후엔 걸리지 않음) 약 ${mis.wrong}건${Object.keys(mis.byTab).length ? ` — 탭별 ${Object.entries(mis.byTab).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(' · ')}` : ''}. (REPORT 문장만으로 다시 판정한 추정치; 커밋 diff 는 보지 않음)`,
     '',
+    '## 예상 절감 (게이트별, 주당)',
+    ...(() => {
+      const sb = f.jobs.filter((j) => j.kind === '돌려보냄');
+      const sbTok = sb.reduce((a, j) => a + (j.tokens ?? (j.minutes ?? 0) * tpm), 0);
+      const share = mis.total ? mis.wrong / mis.total : 0;
+      const gated = f.jobs.filter((j) => (j.kind === '목표 실행' || j.kind === '담당 점검') && (j.noChange || j.noOutput));
+      const gTok = gated.reduce((a, j) => a + (j.tokens ?? (j.minutes ?? 0) * tpm), 0);
+      return [
+        `- 화면 오판 고침: 돌려보냄 잡 ${sb.length}개(≈${fmtTok(sbTok)} 토큰 상당, Claude 분은 환산) × 화면 캡 채점 중 오판 비율 ${Math.round(share * 100)}% → 상한 약 ${fmtTok(sbTok * share)} 토큰/주 (돌려보냄 중 화면 사유가 아닌 것도 섞여 있어 실제는 더 작을 수 있음).`,
+        `- 입력 지문 게이트(목표 실행·담당 점검): 변화 없음·산출물 없음으로 끝난 잡 ${gated.length}개 ≈ ${fmtTok(gTok)} 토큰/주가 상한. 입력이 바뀐 경우는 그대로 돌기 때문에 실제는 이 중 일부.`,
+        '- 위 두 값은 겹치지 않게 서로 다른 잡 집합(돌려보냄 / 목표 실행·담당 점검)에서 뽑았다. Claude 잡의 토큰은 기록이 없어 분 × Codex 분당 토큰으로 환산한 추정이다.',
+      ];
+    })(),
+    '',
     '## 같은 입력을 다시 돌린 것 (제목이 3번 이상)',
     ...(rep.length ? ['| 제목 | 횟수 | 2번째부터의 토큰 | 분 |', '|---|---:|---:|---:|', ...rep.map((r) => `| ${cell(r.title)} | ${r.n} | ${r.tokens ? fmtTok(r.tokens) : '—'} | ${r.minutes} |`)] : ['없음']),
     '',
