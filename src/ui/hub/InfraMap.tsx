@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { InfraView } from '../../shared/infra-health';
-import { buildInfraMap, stamp, type FlowLive, type InfraMapModel, type Lamp, type LoadBar, type NodeLive, type VercelDef } from './infraMap';
+import { buildInfraMap, runWord, stamp, type FlowLive, type InfraMapModel, type Lamp, type LoadBar, type NodeLive, type VercelDef } from './infraMap';
 import { relTime } from './time';
 import './infra-map.css';
 
@@ -44,10 +44,10 @@ export function InfraMap({ view, now, onOpenCards }: { view: InfraView | null | 
             <Plate n={node('macmini')} sel={sel} onPick={pick} now={now} />
           </div>
           <Linux n={node('linux')} sel={sel} onPick={pick} now={now} />
-          <Shelf n={node('hdd')} sel={sel} onPick={pick} />
+          <Shelf n={node('hdd')} sel={sel} onPick={pick} now={now} />
           <div className="im-pair">
-            <Plate n={node('nas')} sel={sel} onPick={pick} now={now} />
-            <Plate n={node('evo')} sel={sel} onPick={pick} now={now} />
+            <NasPlate n={node('nas')} sel={sel} onPick={pick} now={now} />
+            <LlmPlate n={node('evo')} sel={sel} onPick={pick} now={now} />
           </div>
         </div>
         <div className="im-lane" aria-hidden="true" />
@@ -58,7 +58,7 @@ export function InfraMap({ view, now, onOpenCards }: { view: InfraView | null | 
               <Plate n={node('obcollector')} sel={sel} onPick={pick} now={now} />
               <Plate n={node('obxcollector')} sel={sel} onPick={pick} now={now} />
               <Plate n={node('s3')} sel={sel} onPick={pick} now={now} />
-              <Rack n={node('watch')} sel={sel} onPick={pick} />
+              <Rack n={node('watch')} sel={sel} onPick={pick} now={now} />
               <Plate n={node('quanthub')} sel={sel} onPick={pick} now={now} fresh />
               <Plate n={node('han')} sel={sel} onPick={pick} now={now} />
               <Plate n={node('ttari')} sel={sel} onPick={pick} now={now} fresh />
@@ -122,22 +122,37 @@ function Lampd({ lamp }: { lamp: Lamp }) { return <i className="im-dot" data-lam
 function plateProps(n: NodeLive, sel: string | null, onPick: (id: string) => void) {
   return {
     type: 'button' as const, 'data-node': n.def.id, 'data-lamp': n.lamp, 'aria-pressed': sel === n.def.id,
-    'data-testid': `im-node-${n.def.id}`, onClick: () => onPick(n.def.id),
+    'data-testid': `im-node-${n.def.id}`, onClick: () => onPick(n.def.id), title: n.def.role,
   };
 }
 
+/** The faceplate's first line: lamp, name, and on the right the state word (only when it is not plain 정상) and the age. */
+function Top({ n, now, fresh, spec }: { n: NodeLive; now: number; fresh?: boolean; spec?: boolean }) {
+  return (
+    <span className="im-top">
+      <Lampd lamp={n.lamp} />
+      <span className="im-pn">{n.def.name}</span>
+      {spec && n.def.spec && <span className="im-spec">{n.def.spec}</span>}
+      {fresh && <em className="im-new">병행</em>}
+      <span className="im-age">
+        {n.lamp !== 'ok' && <span className="im-w" data-lamp={n.lamp}>{n.word}</span>}
+        {n.at && <time className="num" dateTime={n.at}>{relTime(n.at, now)}</time>}
+      </span>
+    </span>
+  );
+}
+
+function Figs({ figs }: { figs: NodeLive['figures'] }) {
+  return figs.length > 0 ? <span className="im-figs">{figs.map((f) => <span key={f.k} data-hot={f.hot ? '1' : '0'}>{f.k} <b className="num">{f.v}</b></span>)}</span> : null;
+}
+
 function Plate({ n, sel, onPick, now, fresh }: { n: NodeLive; sel: string | null; onPick: (id: string) => void; now: number; fresh?: boolean }) {
-  const figs = n.figures.slice(0, 3);
   return (
     <button className="im-plate" {...plateProps(n, sel, onPick)}>
-      <span className="im-pn"><Lampd lamp={n.lamp} />{n.def.name}{fresh && <em className="im-new">병행</em>}</span>
-      <span className="im-pr">{n.def.role}</span>
+      <Top n={n} now={now} fresh={fresh} />
       {n.load && <Load l={n.load} small lamp={n.lamp} />}
-      {figs.length > 0 && <span className="im-figs">{figs.map((f) => <span key={f.k} data-hot={f.hot ? '1' : '0'}>{f.k} <b className="num">{f.v}</b></span>)}</span>}
-      <span className="im-ps">
-        <span className="im-w" data-lamp={n.lamp}>{n.word}</span>
-        {n.at ? <time className="num" dateTime={n.at}>{relTime(n.at, now)}</time> : n.why ? <span className="im-why">{n.why}</span> : null}
-      </span>
+      <Figs figs={n.figures.slice(0, 3)} />
+      {!n.at && n.why && <span className="im-why">{n.why}</span>}
       {n.issues[0] && <span className="im-iss" data-tone={n.issues[0].tone}>{n.issues[0].say}</span>}
     </button>
   );
@@ -162,62 +177,101 @@ function Load({ l, small, lamp }: { l: LoadBar; small?: boolean; lamp: Lamp }) {
     </span>
   );
 }
-const worstOf = (ls: Lamp[]): Lamp => (['bad', 'warn', 'none', 'on', 'ok'] as Lamp[]).find((l) => ls.includes(l)) ?? 'ok';
 const fmt = (n: number) => (n >= 10 ? String(Math.round(n)) : n.toFixed(1));
 
 function Linux({ n, sel, onPick, now }: { n: NodeLive; sel: string | null; onPick: (id: string) => void; now: number }) {
+  const bots = [...new Map(n.def.runs.map((r) => [r.bot, r])).values()];
   return (
     <button className="im-plate im-linux" {...plateProps(n, sel, onPick)}>
-      <span className="im-pn"><Lampd lamp={n.lamp} />{n.def.name}<span className="im-spec">{n.def.spec}</span></span>
-      <span className="im-pr">{n.def.role}</span>
+      <Top n={n} now={now} spec />
       {n.load ? <Load l={n.load} lamp={n.lamp} /> : null}
-      {n.figures.length > 0 && <span className="im-figs">{n.figures.map((f) => <span key={f.k} data-hot={f.hot ? '1' : '0'}>{f.k} <b className="num">{f.v}</b></span>)}</span>}
-      <span className="im-runs">
-        {n.def.runs.map((r) => <span key={r.bot + r.what}><b>{r.bot}</b> {r.what}{r.paper && <em className="im-paper">PAPER ONLY</em>}</span>)}
-      </span>
-      <span className="im-ps">
-        <span className="im-w" data-lamp={n.lamp}>{n.word}</span>
-        {n.at ? <time className="num" dateTime={n.at}>실측 {stamp(n.at)} · {relTime(n.at, now)}</time> : n.why && <span className="im-why">{n.why}</span>}
-      </span>
+      <Figs figs={n.figures} />
+      {!n.at && n.why && <span className="im-why">{n.why}</span>}
       {n.issues.length > 0 && <span className="im-isl">{n.issues.map((i) => <span key={i.say} className="im-iss" data-tone={i.tone}>{i.say}</span>)}</span>}
+      <span className="im-runs">
+        {bots.map((r) => <span key={r.bot}>{r.bot}{r.paper && <em className="im-paper">PAPER ONLY</em>}</span>)}
+      </span>
     </button>
   );
 }
 
-/** The backup HDDs as a row of upright tubes, filled to how full each one is. */
-function Shelf({ n, sel, onPick }: { n: NodeLive; sel: string | null; onPick: (id: string) => void }) {
+/** The backup HDDs as a row of upright tubes, filled to how full each one is; under each, its backup in one word. */
+function Shelf({ n, sel, onPick, now }: { n: NodeLive; sel: string | null; onPick: (id: string) => void; now: number }) {
   const shelf = n.shelf ?? [];
   return (
     <button className="im-plate im-shelf" {...plateProps(n, sel, onPick)}>
-      <span className="im-pn"><Lampd lamp={n.lamp} />{n.def.name}<span className="im-spec">{n.def.spec}</span></span>
+      <Top n={n} now={now} spec />
       <span className="im-tubes">
         {shelf.map((k) => (
-          <span key={k.mount} className="im-tube" data-node={`disk:${k.mount}`} data-lamp={k.lamp} title={`${k.label} · ${k.role}`}>
+          <span key={k.mount} className="im-tube" data-node={`disk:${k.mount}`} data-lamp={k.lamp}>
             <span className="im-tg" aria-hidden="true"><i style={{ height: `${k.usedPct === null ? 0 : Math.max(2, Math.min(100, k.usedPct))}%` }} /></span>
             <span className="im-tl">{k.label}</span>
             <b className="num">{k.usedPct === null ? '—' : `${Math.round(k.usedPct)}%`}</b>
-            {k.jobs.length > 0 && <span className="im-tj" data-lamp={worstOf(k.jobs.map((j) => j.lamp))}>{k.jobs.map((j) => j.def.short).join(' · ')} 백업</span>}
+            {k.jobs.map((j) => j.run && <span key={j.def.id} className="im-tj" data-lamp={j.lamp}>{runWord(j.run)}</span>)}
           </span>
         ))}
       </span>
-      <span className="im-ps">
-        <span className="im-w" data-lamp={n.lamp}>{n.word}</span>
-        {n.at ? <span className="im-why">리눅스 서버가 잰 값</span> : n.why && <span className="im-why">{n.why}</span>}
-      </span>
-      {n.issues[0] && <span className="im-iss" data-tone={n.issues[0].tone}>{n.issues.map((i) => i.say).join(' · ')}</span>}
+      {!n.at && n.why && <span className="im-why">{n.why}</span>}
     </button>
   );
 }
 
+const perS = (n: number) => `${n >= 100 ? Math.round(n) : n.toFixed(1)}`;
+/** EVO: one line per model — up or not, slots in use, and a speed that says which speed it is. */
+function LlmPlate({ n, sel, onPick, now }: { n: NodeLive; sel: string | null; onPick: (id: string) => void; now: number }) {
+  return (
+    <button className="im-plate im-box" {...plateProps(n, sel, onPick)}>
+      <Top n={n} now={now} />
+      {n.llm && n.llm.length > 0 ? (
+        <span className="im-mrows">
+          {n.llm.map((r) => (
+            <span key={r.name} className="im-mrow" data-lamp={r.lamp}>
+              <Lampd lamp={r.lamp} /><span className="im-mn">{r.name}</span>
+              {r.up ? (
+                <span className="im-mv num">{r.busy ? <b>생성 중 {r.busy}/{r.slots ?? '?'}</b> : `쉼 0/${r.slots ?? '?'}`}{r.busy && r.nowPerS !== null ? <> · <b>{perS(r.nowPerS)}</b>/초</> : r.avgPerS !== null ? <> · 평균 <b>{perS(r.avgPerS)}</b>/초</> : null}</span>
+              ) : <span className="im-mv" data-lamp="bad">응답 없음</span>}
+            </span>
+          ))}
+        </span>
+      ) : n.why && <span className="im-why">{n.why}</span>}
+      {n.issues[0] && n.lamp === 'bad' && !n.llm?.length && <span className="im-iss" data-tone="bad">{n.issues[0].say}</span>}
+    </button>
+  );
+}
+
+/** NAS: one line per mounted share with a thin fill bar; nothing mounted yet = 연결 전, said calmly. */
+function NasPlate({ n, sel, onPick, now }: { n: NodeLive; sel: string | null; onPick: (id: string) => void; now: number }) {
+  return (
+    <button className="im-plate im-box" {...plateProps(n, sel, onPick)}>
+      <Top n={n} now={now} />
+      {n.nas && n.nas.length > 0 ? (
+        <span className="im-mrows">
+          {n.nas.map((r) => (
+            <span key={r.name} className="im-mrow" data-lamp={r.lamp}>
+              <span className="im-mn">{r.label}</span>
+              {r.usedPct !== null ? <>
+                <span className="im-mbar" aria-hidden="true"><i style={{ width: `${Math.max(1, Math.min(100, r.usedPct))}%` }} /></span>
+                <span className="im-mv num"><b>{Math.round(r.usedPct)}%</b>{r.availGb !== null && ` · 남은 ${gbs(r.availGb)}`}</span>
+              </> : <span className="im-mv" data-lamp="warn">{r.say}</span>}
+            </span>
+          ))}
+        </span>
+      ) : n.why && <span className="im-why">{n.why}</span>}
+      {n.issues[0] && n.lamp === 'bad' && <span className="im-iss" data-tone="bad">{n.issues[0].say}</span>}
+    </button>
+  );
+}
+const gbs = (n: number): string => (n >= 1000 ? `${(n / 1000).toFixed(1)}TB` : `${Math.round(n)}GB`);
+
 /** The five account-watch boxes: one compact rack, a lamp each. */
-function Rack({ n, sel, onPick }: { n: NodeLive; sel: string | null; onPick: (id: string) => void }) {
+function Rack({ n, sel, onPick, now }: { n: NodeLive; sel: string | null; onPick: (id: string) => void; now: number }) {
   return (
     <button className="im-plate im-rack" {...plateProps(n, sel, onPick)}>
-      <span className="im-pn"><Lampd lamp={n.lamp} />{n.def.name}</span>
+      <Top n={n} now={now} />
       <span className="im-slots">
         {(n.rack ?? []).map((r) => <span key={r.id} data-lamp={r.lamp} title={r.name}><Lampd lamp={r.lamp} />{r.name.replace(/^빗썸 감시 /, '').replace(/ 감시$/, '')}</span>)}
       </span>
-      <span className="im-ps"><span className="im-w" data-lamp={n.lamp}>{n.word}</span>{n.why && <span className="im-why">{n.why}</span>}</span>
+      {n.why && <span className="im-why">{n.why}</span>}
     </button>
   );
 }
@@ -238,42 +292,206 @@ function VercelRow({ v, sel, onPick }: { v: VercelDef; sel: string | null; onPic
 
 const CARD_OF: Record<string, string | null> = { hdd: 'ib-backup', nas: 'ib-tailnet', evo: 'ib-tailnet', s3: null, watch: 'ib-sec-aws' };
 
-function Detail({ n, model, now, onClose, onOpenCards }: { n: NodeLive; model: InfraMapModel; now: number; onClose: () => void; onOpenCards: (target: string | null) => void }) {
-  const flows = model.flows.filter((f) => f.def.from === n.def.id || f.def.to === n.def.id);
+/** 「오늘 04:00」 · 「내일 03:23」 · 「12/13 01:00」 — short enough for a table cell (Seoul time). */
+const KST_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' });
+const KST_T = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false });
+export function when(iso: string | null, now: number): string {
+  if (!iso) return '—';
+  const t = Date.parse(iso);
+  const day = (ms: number) => Date.parse(`${KST_DAY.format(new Date(ms))}T00:00:00Z`);
+  const d = Math.round((day(t) - day(now)) / 86_400_000);
+  const hm = KST_T.format(new Date(t));
+  if (d === 0) return `오늘 ${hm}`;
+  if (d === -1) return `어제 ${hm}`;
+  if (d === 1) return `내일 ${hm}`;
+  const [, m, dd] = KST_DAY.format(new Date(t)).split('-');
+  return `${Number(m)}/${Number(dd)} ${hm}`;
+}
+
+function DHead({ n, onClose, sub }: { n: NodeLive; onClose: () => void; sub?: string }) {
+  return (
+    <div className="im-dh">
+      <h3><Lampd lamp={n.lamp} />{n.def.name}</h3>
+      <p>{sub ?? `${n.def.role}${n.def.spec ? ` · ${n.def.spec}` : ''}`}</p>
+      <button type="button" className="im-x" onClick={onClose} aria-label="닫기">닫기</button>
+    </div>
+  );
+}
+
+function Detail(p: { n: NodeLive; model: InfraMapModel; now: number; onClose: () => void; onOpenCards: (target: string | null) => void }) {
+  const { n, onOpenCards } = p;
   const card = n.def.id in CARD_OF ? CARD_OF[n.def.id]! : n.def.live.kind === 'device' ? `ib-card-${n.def.live.slot}` : null;
+  const body = n.def.id === 'hdd' ? <HddBody {...p} /> : n.def.live.kind === 'llm' ? <LlmBody {...p} /> : n.def.live.kind === 'nas' ? <NasBody {...p} /> : <DeviceBody {...p} />;
   return (
     <div className="im-detail" data-testid="im-detail" data-lamp={n.lamp} role="region" aria-label={`${n.def.name} 자세히`}>
-      <div className="im-dh">
-        <h3><Lampd lamp={n.lamp} />{n.def.name}</h3>
-        <p>{n.def.role}{n.def.spec ? ` · ${n.def.spec}` : ''}</p>
-        <button type="button" className="im-x" onClick={onClose} aria-label="닫기">닫기</button>
-      </div>
-      <div className="im-dcols">
-        <div>
-          <h4>지금 재 본 값</h4>
-          {n.at ? <p className="im-src">실측 <time className="num" dateTime={n.at}>{stamp(n.at)}</time> ({relTime(n.at, now)})</p> : <p className="im-src" data-none="1">{n.why ?? '측정 안 됨'}</p>}
-          {n.load && <Load l={n.load} lamp={n.lamp} />}
-          {n.figures.length > 0 && <dl className="im-dl">{n.figures.map((f) => <div key={f.k} data-hot={f.hot ? '1' : '0'}><dt>{f.k}</dt><dd className="num">{f.v}</dd></div>)}</dl>}
-          {n.shelf && <dl className="im-dl">{n.shelf.map((k) => <div key={k.mount} data-hot={k.lamp === 'warn' || k.lamp === 'bad' ? '1' : '0'}><dt>{k.label} <small>{k.role}</small></dt><dd className="num">{k.usedPct === null ? (k.say ?? '—') : `${Math.round(k.usedPct)}%${k.availGb !== null ? ` · ${Math.round(k.availGb)}GB 남음` : ''}${k.inodePct !== null ? ` · 파일 수 ${Math.round(k.inodePct)}%` : ''}`}</dd></div>)}</dl>}
-          {n.rack && <dl className="im-dl">{n.rack.map((r) => <div key={r.id}><dt><Lampd lamp={r.lamp} />{r.name}</dt><dd className="num">{r.cpuPct === null ? '측정 안 됨' : `CPU ${Math.round(r.cpuPct)}%`}</dd></div>)}</dl>}
-          {n.issues.length > 0 && <ul className="im-dis">{n.issues.map((i) => <li key={i.say} data-tone={i.tone}>{i.say}</li>)}</ul>}
-        </div>
-        <div>
-          <h4>돌리는 것</h4>
-          <p className="im-src">구성: {n.def.src.doc} {n.def.src.at}</p>
-          {n.def.runs.length ? (
-            <ul className="im-druns">{n.def.runs.map((r) => <li key={r.bot + r.what}><b>{r.bot}</b> {r.what}{r.paper && <em className="im-paper">PAPER ONLY</em>}</li>)}</ul>
-          ) : <p className="im-quiet">{n.def.id === 'han' || n.def.id === 'bswife' ? '실거래 엔진 — 허브는 상태만 읽고 손대지 않아요' : '이 장비에서 도는 봇 기록은 문서에 없어요'}</p>}
-          {n.def.note && <p className="im-quiet">{n.def.note}</p>}
-          <p className="im-quiet">담당: {n.def.owner.join(', ')}</p>
-        </div>
-        <div>
-          <h4>오가는 흐름</h4>
-          {flows.length ? <ul className="im-dflows">{flows.map((f) => <FlowItem key={f.def.id} f={f} model={model} />)}</ul> : <p className="im-quiet">문서에 적힌 흐름이 없어요</p>}
-        </div>
-      </div>
+      <DHead n={n} onClose={p.onClose} />
+      {body}
       {card !== null && <button type="button" className="im-cards" data-testid="im-open-cards" onClick={() => onOpenCards(card)}>상세 카드에서 보기</button>}
     </div>
+  );
+}
+
+function Measured({ n, now }: { n: NodeLive; now: number }) {
+  return n.at ? <p className="im-src">실측 <time className="num" dateTime={n.at}>{stamp(n.at)}</time> ({relTime(n.at, now)})</p> : <p className="im-src" data-none="1">{n.why ?? '측정 안 됨'}</p>;
+}
+
+function DeviceBody({ n, model, now }: { n: NodeLive; model: InfraMapModel; now: number }) {
+  const flows = model.flows.filter((f) => f.def.from === n.def.id || f.def.to === n.def.id);
+  return (
+    <div className="im-dcols">
+      <div>
+        <h4>지금 재 본 값</h4>
+        <Measured n={n} now={now} />
+        {n.load && <Load l={n.load} lamp={n.lamp} />}
+        {n.figures.length > 0 && <dl className="im-dl">{n.figures.map((f) => <div key={f.k} data-hot={f.hot ? '1' : '0'}><dt>{f.k}</dt><dd className="num">{f.v}</dd></div>)}</dl>}
+        {n.rack && <dl className="im-dl">{n.rack.map((r) => <div key={r.id}><dt><Lampd lamp={r.lamp} />{r.name}</dt><dd className="num">{r.cpuPct === null ? '측정 안 됨' : `CPU ${Math.round(r.cpuPct)}%`}</dd></div>)}</dl>}
+        {n.issues.length > 0 && <ul className="im-dis">{n.issues.map((i) => <li key={i.say} data-tone={i.tone}>{i.say}</li>)}</ul>}
+      </div>
+      <div>
+        <h4>돌리는 것</h4>
+        <Runs n={n} />
+      </div>
+      <div>
+        <h4>오가는 흐름</h4>
+        {flows.length ? <ul className="im-dflows">{flows.map((f) => <FlowItem key={f.def.id} f={f} model={model} />)}</ul> : <p className="im-quiet">문서에 적힌 흐름이 없어요</p>}
+      </div>
+    </div>
+  );
+}
+
+function Runs({ n }: { n: NodeLive }) {
+  return (
+    <>
+      {n.def.runs.length ? (
+        <ul className="im-druns">{n.def.runs.map((r) => <li key={r.bot + r.what}><b>{r.bot}</b> {r.what}{r.paper && <em className="im-paper">PAPER ONLY</em>}</li>)}</ul>
+      ) : <p className="im-quiet">{n.def.id === 'han' || n.def.id === 'bswife' ? '실거래 엔진 — 허브는 상태만 읽고 손대지 않아요' : '이 장비에서 도는 봇 기록은 문서에 없어요'}</p>}
+      {n.def.note && <p className="im-quiet">{n.def.note}</p>}
+      <p className="im-quiet">담당 {n.def.owner.join(', ')} · 구성: {n.def.src.doc} {n.def.src.at}</p>
+    </>
+  );
+}
+
+/** The backup panel: two tables you can read down — each disk, each backup job — one fact per cell. The why sits folded. */
+function HddBody({ n, model, now }: { n: NodeLive; model: InfraMapModel; now: number }) {
+  const jobs = model.flows.filter((f) => f.def.kind === 'backup' && f.run);
+  const flagged = jobs.filter((f) => f.lamp === 'warn' || f.lamp === 'bad');
+  const dest = (f: FlowLive) => (f.def.disk ? f.def.disk.replace('/mnt/', '').replace(/^t7$/, 'T7') : nameOf(model, f.def.to).replace(/ M4 Max$/, ''));
+  return (
+    <>
+      <div className="im-hdd">
+        <section>
+          <h4>디스크 {n.at && <small>실측 {relTime(n.at, now)}</small>}</h4>
+          <table className="im-t" data-testid="im-disks">
+            <thead><tr><th>디스크</th><th data-c="opt">맡은 것</th><th>사용</th><th className="r">남음</th><th className="r" data-c="opt">파일 수</th><th>상태</th></tr></thead>
+            <tbody>
+              {(n.shelf ?? []).map((k) => (
+                <tr key={k.mount} data-lamp={k.lamp}>
+                  <td className="im-tn"><Lampd lamp={k.lamp} />{k.label}</td>
+                  <td data-c="opt" className="m">{k.role}</td>
+                  <td>{k.usedPct === null ? '—' : <span className="im-use"><span className="im-mbar" aria-hidden="true"><i style={{ width: `${Math.max(1, Math.min(100, k.usedPct))}%` }} /></span><b className="num">{Math.round(k.usedPct)}%</b></span>}</td>
+                  <td className="r num">{k.availGb === null ? '—' : gbs(k.availGb)}</td>
+                  <td className="r num" data-c="opt">{k.inodePct === null ? '—' : `${Math.round(k.inodePct)}%`}</td>
+                  <td className="im-st" data-lamp={k.lamp}>{k.lamp === 'ok' ? '정상' : k.say ?? (k.lamp === 'none' ? '측정 안 됨' : '확인')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+        <section>
+          <h4>백업 작업 <small>시스템 실행 기록</small></h4>
+          <table className="im-t" data-testid="im-jobs">
+            <thead><tr><th>작업</th><th data-c="opt">어디로</th><th>마지막</th><th>결과</th><th>다음</th></tr></thead>
+            <tbody>
+              {jobs.map((f) => (
+                <tr key={f.def.id} data-lamp={f.lamp}>
+                  <td className="im-tn"><Lampd lamp={f.lamp} />{f.def.name}</td>
+                  <td data-c="opt" className="m">{dest(f)}</td>
+                  <td className="num">{when(f.run!.last, now)}</td>
+                  <td className="im-st" data-lamp={f.lamp}>{runWord(f.run!)}</td>
+                  <td className="num m">{when(f.run!.next, now)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      </div>
+      {flagged.length > 0 && (
+        <details className="im-more" data-testid="im-why-more">
+          <summary>확인할 것 {flagged.length}개 이유 보기</summary>
+          <ul>{flagged.map((f) => <li key={f.def.id}><b>{f.def.name}</b> {f.say}</li>)}</ul>
+          <p className="im-quiet">「코드 N」은 백업 스크립트가 0이 아닌 값으로 끝났다는 뜻이에요. 시스템이 성공으로 기록했어도 일부 파일이 빠졌을 수 있어요.</p>
+        </details>
+      )}
+      <p className="im-quiet">디스크 용량·실행 기록은 실측 · 디스크가 맡은 것은 {n.def.src.doc} {n.def.src.at} · 담당 {n.def.owner.join(', ')}</p>
+    </>
+  );
+}
+
+const ctxText = (n: number | null) => (n === null ? '—' : `${Math.round(n / 1024)}K`);
+const countText = (n: number | null) => (n === null ? '—' : n >= 1e8 ? `${(n / 1e8).toFixed(1)}억` : n >= 1e4 ? `${(n / 1e4).toFixed(1)}만` : String(Math.round(n)));
+
+function Blind({ n }: { n: NodeLive }) {
+  return n.blind ? <p className="im-src" data-none="1">{n.blind}</p> : null;
+}
+
+/** EVO: the two model servers side by side in one table, the honest speed, and what this server cannot see. */
+function LlmBody({ n, now }: { n: NodeLive; model: InfraMapModel; now: number }) {
+  const rows = n.llm ?? [];
+  return (
+    <>
+      <Measured n={n} now={now} />
+      {rows.length > 0 && (
+        <table className="im-t" data-testid="im-llm">
+          <thead><tr><th>모델</th><th>상태</th><th className="r">처리 중</th><th className="r" data-c="opt">컨텍스트</th><th className="r">속도 (토큰/초)</th><th className="r" data-c="opt">지금까지 만든 토큰</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.name} data-lamp={r.lamp}>
+                <td className="im-tn"><Lampd lamp={r.lamp} />{r.name}</td>
+                <td className="im-st" data-lamp={r.lamp}>{r.up ? '응답' : r.error ?? '응답 없음'}</td>
+                <td className="r num">{r.up && r.slots !== null ? `${r.busy ?? 0} / ${r.slots}` : '—'}{r.deferred ? <small> 대기 {r.deferred}</small> : null}</td>
+                <td className="r num" data-c="opt">{r.up ? ctxText(r.ctx) : '—'}</td>
+                <td className="r num">{!r.up ? '—' : r.busy && r.nowPerS !== null ? <><b>{perS(r.nowPerS)}</b> <small>지금</small></> : r.avgPerS !== null ? <><b>{perS(r.avgPerS)}</b> <small>누적 평균</small></> : '—'}</td>
+                <td className="r num" data-c="opt">{r.up ? countText(r.outTotal) : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {rows.length > 0 && <p className="im-quiet">누적 평균 = 서버가 켜진 뒤 만든 토큰 ÷ 생성에 쓴 시간. 지금 속도는 생성 중일 때만 보여요. 모델에 일을 시키지 않고 상태만 읽어요.</p>}
+      <Blind n={n} />
+      <Runs n={n} />
+    </>
+  );
+}
+
+/** NAS: each mounted share as a table row; nothing mounted = the calm 연결 전 state. */
+function NasBody({ n, model, now }: { n: NodeLive; model: InfraMapModel; now: number }) {
+  const rows = n.nas ?? [];
+  const plan = model.flows.find((f) => f.def.to === n.def.id && f.def.kind === 'plan');
+  return (
+    <>
+      <Measured n={n} now={now} />
+      {rows.length > 0 ? (
+        <table className="im-t" data-testid="im-nas">
+          <thead><tr><th>공유</th><th className="r" data-c="opt">용량</th><th>사용</th><th className="r">남음</th><th className="r" data-c="opt">파일 수</th><th>상태</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.name} data-lamp={r.lamp}>
+                <td className="im-tn"><Lampd lamp={r.lamp} />{r.label}</td>
+                <td className="r num" data-c="opt">{r.sizeGb === null ? '—' : gbs(r.sizeGb)}</td>
+                <td>{r.usedPct === null ? '—' : <span className="im-use"><span className="im-mbar" aria-hidden="true"><i style={{ width: `${Math.max(1, Math.min(100, r.usedPct))}%` }} /></span><b className="num">{Math.round(r.usedPct)}%</b></span>}</td>
+                <td className="r num">{r.availGb === null ? '—' : gbs(r.availGb)}</td>
+                <td className="r num" data-c="opt">{r.inodePct === null ? '—' : `${Math.round(r.inodePct)}%`}</td>
+                <td className="im-st" data-lamp={r.lamp}>{r.lamp === 'ok' ? '정상' : r.say}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : n.nas ? <p className="im-quiet">리눅스에 NAS 공유를 연결하면 공유마다 용량·사용률·남은 양이 여기에 자동으로 나타나요.</p> : null}
+      <Blind n={n} />
+      {plan && <p className="im-quiet">{plan.def.say}</p>}
+      <Runs n={n} />
+    </>
   );
 }
 
@@ -307,7 +525,8 @@ function FlowItem({ f, model }: { f: FlowLive; model: InfraMapModel }) {
   );
 }
 
-/** Every line on the map as a sentence — the whole map on a phone, where the lines are not drawn. */
+/** Every line on the map as a sentence — the whole map on a phone, where the lines are not drawn. Folded: the headline and
+ * the plates already say what is wrong. */
 function Ledger({ flows, model, sel, onPick }: { flows: FlowLive[]; model: InfraMapModel; sel: string | null; onPick: (id: string) => void }) {
   const groups: [string, FlowLive[]][] = [
     ['데이터·의존', flows.filter((f) => f.def.kind === 'feed' || f.def.kind === 'depends' || f.def.kind === 'move')],
@@ -315,7 +534,7 @@ function Ledger({ flows, model, sel, onPick }: { flows: FlowLive[]; model: Infra
   ];
   const hot = flows.filter((f) => f.lamp === 'warn' || f.lamp === 'bad').length;
   return (
-    <details className="im-ledger" data-testid="im-ledger" open={hot > 0 || undefined}>
+    <details className="im-ledger" data-testid="im-ledger">
       <summary>데이터·백업 흐름 {flows.length}개{hot ? <b> · 확인할 것 {hot}개</b> : ''}</summary>
       <div className="im-lg">
         {groups.map(([t, fs]) => (

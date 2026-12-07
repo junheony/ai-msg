@@ -171,3 +171,39 @@ describe('readFeed (구조도 additions: backup jobs, file-count fill)', () => {
     expect(old.jobs).toBeUndefined();
   });
 });
+
+describe('readFeed (EVO model servers, NAS mounts)', () => {
+  const at = '2026-12-07T04:36:00Z';
+  const base = { generated_at: at, devices: [{ id: 'linux', name: '리눅스 서버', cpu_pct: 10, measured_at: at }] };
+  it('llm: lifetime average from the totals, live speed only while busy, a silent server is down', () => {
+    const f = readFeed({ ...base, llm: { as_of: at, ok: true, reason: null, servers: [
+      { up: true, model: 'qwen4-35b-a3b', slots_total: 2, slots_busy: 0, ctx: 131072, now_per_s: null, out_total: 17007, out_seconds_total: 395.4, in_total: 1407, deferred: 0 },
+      { up: true, model: 'qwen4-35b-a3b-fast', slots_total: 2, slots_busy: 1, ctx: 65536, now_per_s: 54.71, out_total: 100, out_seconds_total: 0 },
+      { up: false, error: '응답 없음' },
+    ] } }, null);
+    expect(f.llm!.servers[0]).toMatchObject({ up: true, model: 'qwen4-35b-a3b', slotsBusy: 0, slotsTotal: 2, ctx: 131072, nowPerS: null, avgPerS: 43, outTotal: 17007 });
+    expect(f.llm!.servers[1]).toMatchObject({ nowPerS: 54.7, avgPerS: null }); // zero seconds: no average invented
+    expect(f.llm!.servers[2]).toMatchObject({ up: false, model: null, avgPerS: null, error: '응답 없음' });
+  });
+  it('llm: unreachable box keeps the reason; an older file has no llm at all', () => {
+    expect(readFeed({ ...base, llm: { ok: false, reason: '테일넷에서 EVO를 찾지 못했어요', servers: [] } }, null).llm).toMatchObject({ ok: false, reason: '테일넷에서 EVO를 찾지 못했어요', servers: [], asOf: '2026-12-07T04:36:00.000Z' });
+    expect(readFeed(base, null).llm).toBeNull();
+    expect(buildInfraView({ doc: base, mtimeIso: at, error: null }, { doc: null, mtimeIso: null, error: 'x' }, Date.parse(at)).llm).toBeUndefined();
+  });
+  it('nas: only /mnt/nas/* mounts, named by their share, unmounted ones kept with the note', () => {
+    const f = readFeed({ ...base, nas: { as_of: at, ok: true, root: true, mounts: [
+      { mount: '/mnt/nas/archive', mounted: true, size_gb: 11900, used_gb: 3100, avail_gb: 8800, used_pct: 26.05, inode_pct: null },
+      { mount: '/mnt/nas/backup', mounted: false, note: '마운트 안 됨' },
+      { mount: '/etc/passwd', mounted: true, used_pct: 1 },
+    ] } }, null);
+    expect(f.nas!.mounts.map((m) => m.name)).toEqual(['archive', 'backup']);
+    expect(f.nas!.mounts[0]).toMatchObject({ usedPct: 26.1, availGb: 8800, inodePct: null, mounted: true });
+    expect(f.nas!.mounts[1]).toMatchObject({ mounted: false, usedPct: null, note: '마운트 안 됨' });
+  });
+  it('the view keeps llm/nas through stripSecrets (no secret-looking field names)', () => {
+    const v = buildInfraView({ doc: { ...base, llm: { ok: true, servers: [{ up: true, out_total: 5, out_seconds_total: 1 }] }, nas: { ok: true, mounts: [] } }, mtimeIso: at, error: null }, { doc: null, mtimeIso: null, error: 'x' }, Date.parse(at));
+    const keys = JSON.stringify({ llm: v.llm, nas: v.nas }).match(/"(\w+)":/g)!.map((k) => k.slice(1, -2));
+    for (const k of keys) expect(/key|token|secret|vault|wallet|password|passwd|credential|cookie|authorization|bearer|seed|mnemonic/i.test(k)).toBe(false);
+    expect(v.llm!.servers[0]!.avgPerS).toBe(5);
+  });
+});

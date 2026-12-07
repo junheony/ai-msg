@@ -6,6 +6,8 @@ Started by the user timer msg-infra-health.timer (deploy/systemd). Lightweight a
   * other computers: ONE `ssh -n -o BatchMode=yes` per host with a fixed read-only command (df / free-style /proc reads /
     vm_stat / sysctl / top -l). Only hosts that already have ssh access from this server; no key is created or copied.
   * tailnet: `tailscale status --json` (read only; no tailscale change of any kind).
+  * EVO local LLM: GET /health, /v1/models, /slots, /metrics on its two llama-servers (3 s timeout, no completions).
+  * UGREEN NAS: `timeout 5 df` on each mount under /mnt/nas (none yet = not connected).
 Never used here: AWS credentials, S3, restart/stop of anything, sudo. A host that cannot be read is written as
 "online: false/null + memo", never as a healthy default. Warnings are NOT decided here (the hub does, shared/infra-health.ts).
 """
@@ -45,6 +47,15 @@ BACKUP_UNITS = ["nexus-coldbackup", "nexus-backup", "aws-qbk-backup", "msg-daily
 # Extra read-only ssh targets that live outside the repo (host addresses never go into git): a JSON list of
 # {"id","name","group","kind","ssh","ts"} in ~/.config/msg-infra/targets.json. Missing file = none.
 EXTRA = os.path.join(HOME, ".config/msg-infra/targets.json")
+
+# EVO (local LLM box): two llama-servers, read with plain GETs only (/health, /v1/models, /slots, /metrics) — never a
+# completion, never ssh (the tailnet policy does not allow it). The box is found by its tailnet machine name at run time;
+# its address is used for the request and never written to the file.
+LLM_TAILNET_NAME = os.environ.get("MSG_INFRA_LLM_NAME", "csnas")
+LLM_PORTS = [8080, 8081]
+# UGREEN NAS: every mount under this folder is read (df with a hard timeout so a dropped SMB share cannot hang the tick).
+# Only the mount point and fs type are read from /proc/mounts — never the source or the options (they can carry a login).
+NAS_ROOT = "/mnt/nas"
 
 
 def now_iso():
@@ -262,10 +273,117 @@ def tailnet():
                 name = "Grok Bot 상자 (" + host[-4:] + ")"
             online = bool(p.get("Online")) or bool(p.get("_self"))
             out["devices"].append({"name": name, "os": p.get("OS") or None, "online": online, "last_seen": None if online else seen,
-                                   "pinned": ip in TS_KEY, "_ip": ip})
+                                   "pinned": ip in TS_KEY, "_ip": ip, "_mname": (dns or host).lower()})
         out["ok"] = True
     except Exception as e:
         out["error"] = str(e) if isinstance(e, RuntimeError) else "tailscale status 를 읽지 못했어요"
+    return out
+
+
+def http_get(url, timeout=3):
+    import urllib.request
+    with urllib.request.urlopen(urllib.request.Request(url, method="GET"), timeout=timeout) as r:
+        return r.read(512 * 1024).decode("utf-8", "replace")
+
+
+def parse_metrics(text):
+    """Prometheus text -> {name: value} for the llama.cpp counters (prefix dropped)."""
+    out = {}
+    for line in text.splitlines():
+        if line.startswith("#"):
+            continue
+        f = line.split()
+        if len(f) == 2:
+            try:
+                out[f[0].split(":", 1)[-1]] = float(f[1])
+            except ValueError:
+                pass
+    return out
+
+
+def llm_server(addr, port):
+    """One llama-server, four GETs. Anything that does not answer stays null."""
+    base = f"http://{addr}:{port}"
+    s = {"up": False, "model": None, "slots_total": None, "slots_busy": None, "ctx": None, "now_per_s": None,
+         "out_total": None, "out_seconds_total": None, "in_total": None, "processing": None, "deferred": None, "error": None}
+    try:
+        s["up"] = json.loads(http_get(base + "/health")).get("status") == "ok"
+    except Exception as e:
+        s["error"] = "응답 없음" if not isinstance(e, ValueError) else "응답 형식이 달라요"
+        return s
+    try:
+        m = json.loads(http_get(base + "/v1/models"))
+        ids = [x.get("id") for x in m.get("data", []) if isinstance(x, dict)] or [x.get("model") for x in m.get("models", []) if isinstance(x, dict)]
+        s["model"] = next((str(i)[:60] for i in ids if i), None)
+    except Exception:
+        pass
+    try:
+        sl = [x for x in json.loads(http_get(base + "/slots")) if isinstance(x, dict)]
+        s["slots_total"], s["slots_busy"] = len(sl), sum(1 for x in sl if x.get("is_processing"))
+        s["ctx"] = max((int(x["n_ctx"]) for x in sl if isinstance(x.get("n_ctx"), int)), default=None)
+    except Exception:
+        pass
+    try:
+        mt = parse_metrics(http_get(base + "/metrics"))
+        s["out_total"], s["out_seconds_total"], s["in_total"] = mt.get("tokens_predicted_total"), mt.get("tokens_predicted_seconds_total"), mt.get("prompt_tokens_total")
+        s["processing"], s["deferred"] = mt.get("requests_processing"), mt.get("requests_deferred")
+        # llama.cpp's live rate is "since the last /metrics read": only meaningful while something is being generated
+        busy = (s["slots_busy"] or 0) > 0 or (s["processing"] or 0) > 0
+        s["now_per_s"] = mt.get("predicted_tokens_seconds") if busy else None
+    except Exception:
+        pass
+    return s
+
+
+def llm(tn):
+    out = {"as_of": now_iso(), "ok": False, "reason": None, "servers": []}
+    if not tn.get("ok"):
+        out["reason"] = "테일넷 목록을 못 읽어서 EVO를 찾지 못했어요"
+        return out
+    box = next((d for d in tn["devices"] if d.get("_mname") == LLM_TAILNET_NAME), None)
+    if not box or not box.get("_ip"):
+        out["reason"] = "테일넷에서 EVO를 찾지 못했어요"
+        return out
+    if not box["online"]:
+        out["reason"] = "EVO가 테일넷에서 꺼져 있어요"
+        return out
+    with cf.ThreadPoolExecutor(max_workers=len(LLM_PORTS)) as ex:
+        out["servers"] = list(ex.map(lambda p: llm_server(box["_ip"], p), LLM_PORTS))
+    out["ok"] = True
+    return out
+
+
+def nas():
+    """Mounts under /mnt/nas: size, use and file-count fill, each df bounded by `timeout 5`. No mount = not connected yet."""
+    out = {"as_of": now_iso(), "ok": False, "root": os.path.isdir(NAS_ROOT), "mounts": []}
+    try:
+        with open("/proc/mounts") as f:
+            live = sorted({(l.split()[1], l.split()[2]) for l in f if len(l.split()) > 2 and l.split()[1].startswith(NAS_ROOT + "/")})
+        live_paths = {m for m, _ in live}
+        dirs = sorted(os.path.join(NAS_ROOT, n) for n in os.listdir(NAS_ROOT)) if out["root"] else []
+        for m in dirs:
+            if m not in live_paths and os.path.isdir(m):
+                out["mounts"].append({"mount": m, "fs": None, "mounted": False, "size_gb": None, "used_gb": None, "avail_gb": None, "used_pct": None, "inode_pct": None, "note": "마운트 안 됨"})
+        for m, fs in live:
+            k = {"mount": m, "fs": fs, "mounted": True, "size_gb": None, "used_gb": None, "avail_gb": None, "used_pct": None, "inode_pct": None, "note": None}
+            try:
+                r = run(["timeout", "5", "df", "-P", "-k", m], 7)
+                got = parse_df(r.stdout)
+                if got:
+                    k.update({x: got[0][x] for x in ("size_gb", "used_gb", "avail_gb", "used_pct")})
+                else:
+                    k["note"] = "응답 없음 (5초)" if r.returncode == 124 else "읽지 못함"
+                if got:
+                    ri = run(["timeout", "5", "df", "-P", "-i", m], 7)
+                    f = (ri.stdout.splitlines()[1:] or [""])[0].split()
+                    if len(f) >= 6 and f[1].isdigit() and int(f[1]) > 0:
+                        k["inode_pct"] = round(100.0 * int(f[2]) / int(f[1]), 1)
+            except Exception:
+                k["note"] = "응답 없음 (5초)"
+            out["mounts"].append(k)
+        out["ok"] = True
+    except Exception:
+        pass
     return out
 
 
@@ -288,6 +406,8 @@ def main():
     with cf.ThreadPoolExecutor(max_workers=len(TG) + 2) as ex:
         fut_local = ex.submit(local_linux)
         fut_jobs = ex.submit(backup_jobs)
+        fut_llm = ex.submit(llm, tn)
+        fut_nas = ex.submit(nas)
         futs = [(t, ex.submit(remote, t)) for t in TG]
         devices = [fut_local.result()]
         for t, f in futs:
@@ -300,10 +420,13 @@ def main():
                     d["memo"] = "켜져 있는데 값을 읽지 못했어요"
             devices.append(d)
         jobs = fut_jobs.result()
+        llm_doc, nas_doc = fut_llm.result(), fut_nas.result()
     for d in tn["devices"]:
         d.pop("_ip", None)
+        d.pop("_mname", None)
     doc = {"schema": "msg-infra-health/1", "generated_at": now_iso(), "took_ms": int((time.time() - t0) * 1000),
-           "read_only": True, "devices": devices, "tailnet": tn, "jobs": jobs}
+           "read_only": True, "devices": devices, "tailnet": tn, "jobs": jobs,
+           "llm": llm_doc, "nas": nas_doc}
     os.makedirs(OUT_DIR, mode=0o700, exist_ok=True)
     tmp = OUT + ".tmp"
     with open(tmp, "w") as f:

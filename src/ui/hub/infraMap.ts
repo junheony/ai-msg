@@ -1,4 +1,4 @@
-import type { InfraDevice, InfraDisk, InfraJob, InfraTailDevice, InfraView } from '../../shared/infra-health';
+import type { InfraDevice, InfraDisk, InfraJob, InfraLlmServer, InfraNasMount, InfraTailDevice, InfraView } from '../../shared/infra-health';
 import { INFRA_DISK_WARN_PCT, INFRA_STALE_S } from '../../shared/infra-health';
 import { INFRA_BACKUP_WARN_PCT, INFRA_INODE_WARN_PCT, deviceState, isBackupMount, issuesOf } from './InfraStrip';
 
@@ -27,6 +27,10 @@ export interface MapRun { bot: string; what: string; /** a trading bot: always p
 export type LiveHow =
   | { kind: 'device'; slot: string }
   | { kind: 'tail'; match: RegExp; why: string }
+  /** EVO: on/off from the tailnet, the model servers from the collector's GETs */
+  | { kind: 'llm'; match: RegExp; why: string }
+  /** UGREEN NAS: on/off from the tailnet, the shares mounted under /mnt/nas */
+  | { kind: 'nas'; match: RegExp; why: string }
   | { kind: 'disks' }
   | { kind: 'rack'; slots: string[] }
   | { kind: 'none'; why: string };
@@ -69,12 +73,12 @@ export const MAP_NODES: readonly MapNodeDef[] = [
     id: 'nas', zone: 'home', name: 'UGREEN NAS', role: '옛 아카이브·2차 백업 자리 (아직 연결 전)', spec: 'RAID5 · 디스크 4개',
     owner: ['오너', 'MSG'], runs: [],
     note: '리눅스에 아직 마운트 안 됨 · 공유·계정 만들기는 오너 승인 대기',
-    live: { kind: 'tail', match: /ugreen|^nas$/i, why: '켜짐만 확인 (테일넷). 용량·부하는 관리 화면 로그인 전이라 측정 안 됨' }, src: DOCS.cleanup,
+    live: { kind: 'nas', match: /ugreen|^nas$/i, why: 'CPU·메모리는 측정 안 됨 — NAS 관리 화면에 로그인하지 않아요' }, src: DOCS.cleanup,
   },
   {
     id: 'evo', zone: 'home', name: 'EVO 로컬 LLM', role: '로컬 LLM 추론만', spec: 'Qwen 서버 2개 (12/4 기준)',
     owner: ['MSG'], runs: [{ bot: 'MSG', what: 'LLM 추론 (리눅스 ollama와 겹침)' }],
-    live: { kind: 'tail', match: /csnas|evo/i, why: '켜짐만 확인 (테일넷). ssh 접속이 안 돼서 부하는 측정 안 됨' }, src: DOCS.cleanup,
+    live: { kind: 'llm', match: /csnas|evo/i, why: 'CPU·메모리·디스크는 측정 안 됨 — 테일넷 정책상 이 서버에서 EVO로 접속할 수 없어요' }, src: DOCS.cleanup,
   },
   {
     id: 'hdd', zone: 'home', name: '백업 HDD', role: '리눅스에 꽂힌 1차 콜드백업 (같은 장소)', spec: '8TB × 5 + T7 SSD 1TB',
@@ -136,6 +140,7 @@ export interface FlowDef {
   id: string; from: string; to: string; kind: FlowKind;
   /** a few words, drawn next to the line */ short: string;
   /** the full sentence for the list */ say: string;
+  /** a backup's short name (tables) */ name?: string;
   /** the backup unit whose systemd record is this flow's live state */ job?: string;
   /** how often it should run; a job older than 1.5× this is late */ everyH?: number;
   /** the disk(s) on the HDD shelf this backup writes to */ disk?: string;
@@ -149,22 +154,22 @@ export const FLOWS: readonly FlowDef[] = [
   { id: 'ttari-move', from: 'ttari', to: 'linux', kind: 'move', short: '옮길 준비', say: '따리 감시 묶음을 옮길 준비 — 코드 전송·기동은 오너 승인 뒤', src: DOCS.setup },
   { id: 'vc-cblabs', from: 'vercel:cblabs-demo', to: 'linux', kind: 'depends', short: '실시간 원장', say: 'cblabs 공개 사이트의 실시간 화면이 리눅스 원장 스냅샷에 기대요', src: DOCS.cleanup },
   { id: 'vc-desk', from: 'vercel:trading-research-desk', to: 'linux', kind: 'depends', short: '프록시 끊김?', say: 'trading-research-desk가 리눅스 프록시를 부르는데 받는 쪽이 꺼져 있어 끊긴 것으로 보여요', broken: true, src: DOCS.cleanup },
-  { id: 'bk-cold', from: 'linux', to: 'hdd', kind: 'backup', short: '04:00', say: '따리 콜드백업 (DB 207개) → qbk4', job: 'nexus-coldbackup', everyH: 24, disk: '/mnt/qbk4', src: DOCS.cleanup },
-  { id: 'bk-off', from: 'linux', to: 'macbook', kind: 'backup', short: '05:10 → 07:30', say: '따리 묶음 백업을 리눅스가 05:10에 만들고 맥북이 07:30에 당겨 가요 (7일 보관)', job: 'nexus-backup', everyH: 24, src: DOCS.cleanup },
-  { id: 'bk-s3', from: 's3', to: 'hdd', kind: 'backup', short: '일요일 01:00', say: 'S3 오더북 보관함 → qbk5 주간 사본 (리눅스가 수집 서버를 거쳐 당김, 58일)', job: 'aws-qbk-backup', everyH: 24 * 7, disk: '/mnt/qbk5', src: DOCS.cleanup },
-  { id: 'bk-msg', from: 'linux', to: 'hdd', kind: 'backup', short: '위키 매일', say: '위키·MSG 기록 → qbk1 (NAS가 연결되면 NAS에도), 30일', job: 'msg-daily-backup', everyH: 24, disk: '/mnt/qbk1', src: DOCS.units },
-  { id: 'bk-ledger', from: 'linux', to: 'hdd', kind: 'backup', short: '원장 매일', say: '거래 원장 읽기 전용 사본 → qbk1, 30일 (원장은 건드리지 않음)', job: 'trading-ledger-backup', disk: '/mnt/qbk1', src: DOCS.units },
+  { id: 'bk-cold', from: 'linux', to: 'hdd', kind: 'backup', short: '04:00', name: '따리 콜드백업', say: '따리 콜드백업 (DB 207개) → qbk4', job: 'nexus-coldbackup', everyH: 24, disk: '/mnt/qbk4', src: DOCS.cleanup },
+  { id: 'bk-off', from: 'linux', to: 'macbook', kind: 'backup', short: '05:10 → 07:30', name: '따리 묶음 → 맥북', say: '따리 묶음 백업을 리눅스가 05:10에 만들고 맥북이 07:30에 당겨 가요 (7일 보관)', job: 'nexus-backup', everyH: 24, src: DOCS.cleanup },
+  { id: 'bk-s3', from: 's3', to: 'hdd', kind: 'backup', short: '일요일 01:00', name: 'S3 오더북 주간', say: 'S3 오더북 보관함 → qbk5 주간 사본 (리눅스가 수집 서버를 거쳐 당김, 58일)', job: 'aws-qbk-backup', everyH: 24 * 7, disk: '/mnt/qbk5', src: DOCS.cleanup },
+  { id: 'bk-msg', from: 'linux', to: 'hdd', kind: 'backup', short: '위키 매일', name: '위키·MSG 매일', say: '위키·MSG 기록 → qbk1 (NAS가 연결되면 NAS에도), 30일', job: 'msg-daily-backup', everyH: 24, disk: '/mnt/qbk1', src: DOCS.units },
+  { id: 'bk-ledger', from: 'linux', to: 'hdd', kind: 'backup', short: '원장 매일', name: '원장 매일', say: '거래 원장 읽기 전용 사본 → qbk1, 30일 (원장은 건드리지 않음)', job: 'trading-ledger-backup', disk: '/mnt/qbk1', src: DOCS.units },
   { id: 'bk-nas', from: 'linux', to: 'nas', kind: 'plan', short: '계획', say: '2차 백업·옛 아카이브를 NAS로 — 아직 연결 안 됨 (오너 승인 대기)', src: DOCS.cleanup },
 ];
 
 /** What each backup HDD holds (document), keyed by mount. */
 export const DISK_ROLES: Readonly<Record<string, string>> = {
-  '/mnt/qbk1': '유일 데이터 · 위키·원장 매일 사본',
+  '/mnt/qbk1': '유일 데이터, 위키·원장',
   '/mnt/qbk2': '옛 작업',
   '/mnt/qbk3': '압축 아카이브',
   '/mnt/qbk4': '따리 콜드백업',
-  '/mnt/qbk5': 'AWS 오더북 주간 사본',
-  '/mnt/t7': '따리 라이브 DB (옮길 예정)',
+  '/mnt/qbk5': 'S3 오더북 사본',
+  '/mnt/t7': '따리 라이브 DB',
 };
 const SHELF = ['/mnt/qbk1', '/mnt/qbk2', '/mnt/qbk3', '/mnt/qbk4', '/mnt/qbk5', '/mnt/t7'];
 
@@ -176,6 +181,12 @@ export interface Figure { k: string; v: string; hot: boolean }
 export interface LoadBar { load: number; cores: number }
 export interface ShelfDisk { mount: string; label: string; role: string; usedPct: number | null; inodePct: number | null; availGb: number | null; lamp: Lamp; say: string | null; jobs: FlowLive[] }
 export interface RackBox { id: string; name: string; lamp: Lamp; cpuPct: number | null }
+/** A backup run in one word: what the tables and the shelf show (the long sentence stays in FlowLive.say). */
+export type RunResult = 'ok' | 'code' | 'fail' | 'timeout' | 'running' | 'never' | 'late' | 'unread' | 'missing';
+export interface RunState { result: RunResult; code: number | null; last: string | null; next: string | null }
+export const runWord = (r: RunState): string => ({ ok: '정상', code: `코드 ${r.code ?? '?'}`, fail: r.code ? `실패 (코드 ${r.code})` : '실패', timeout: '시간 초과', running: '도는 중', never: '첫 실행 전', late: '늦음', unread: '기록 없음', missing: '작업 없음' })[r.result];
+export interface LlmRow { name: string; lamp: Lamp; up: boolean; busy: number | null; slots: number | null; ctx: number | null; nowPerS: number | null; avgPerS: number | null; outTotal: number | null; deferred: number | null; error: string | null }
+export interface NasRow { name: string; label: string; lamp: Lamp; mounted: boolean; usedPct: number | null; sizeGb: number | null; availGb: number | null; inodePct: number | null; say: string | null }
 export interface NodeLive {
   def: MapNodeDef;
   lamp: Lamp; word: string;
@@ -187,11 +198,15 @@ export interface NodeLive {
   /** why there are no figures (none/on) */ why: string | null;
   device: InfraDevice | null;
   shelf?: ShelfDisk[]; rack?: RackBox[];
+  /** EVO: one row per model server; null = the collector has no model block yet */ llm?: LlmRow[] | null;
+  /** NAS: one row per share mounted under /mnt/nas; [] = not connected yet; null = not read */ nas?: NasRow[] | null;
+  /** what cannot be measured on this machine, and why (shown as 측정 안 됨) */ blind?: string;
 }
 export interface FlowLive {
   def: FlowDef;
   /** live: from the job record or the two ends; doc: the document's word only */
   lamp: Lamp; say: string; basis: 'live' | 'doc'; at: string | null;
+  /** a backup's run in short form (null for the other kinds) */ run: RunState | null;
 }
 export interface InfraMapModel {
   nodes: NodeLive[]; flows: FlowLive[]; vercel: readonly VercelDef[];
@@ -229,27 +244,50 @@ function jobOf(view: InfraView | null | undefined, unit: string | undefined): In
 /** A flow's state: a backup from its systemd record, a feed from its two ends, a dependency or a plan from the document. */
 export function flowLive(def: FlowDef, view: InfraView | null | undefined, ends: Map<string, NodeLive>, now: number): FlowLive {
   if (def.kind === 'backup' && def.job) {
-    if (!view?.jobs) return { def, lamp: 'none', say: view ? '실행 기록은 수집기 갱신(이 변경) 배포 후 보여요' : '실행 기록을 아직 못 읽었어요', basis: 'doc', at: null };
+    const R = (result: RunResult, j: InfraJob | null): RunState => ({ result, code: j?.exitStatus ?? null, last: j?.lastRunAt ?? null, next: j?.nextAt ?? null });
+    if (!view?.jobs) return { def, lamp: 'none', say: view ? '실행 기록은 수집기 갱신(이 변경) 배포 후 보여요' : '실행 기록을 아직 못 읽었어요', basis: 'doc', at: null, run: R('unread', null) };
     const j = jobOf(view, def.job);
-    if (!j) return { def, lamp: 'none', say: '이 백업 작업을 찾지 못했어요', basis: 'live', at: null };
-    if (j.active === 'active' || j.active === 'activating') return { def, lamp: 'on', say: `지금 도는 중${j.lastRunAt ? ` · ${stamp(j.lastRunAt)} 시작` : ''}`, basis: 'live', at: j.lastRunAt };
-    if (!j.lastRunAt) return { def, lamp: 'none', say: `아직 한 번도 안 돌았어요${j.nextAt ? ` · 첫 실행 ${stamp(j.nextAt)}` : ''}`, basis: 'live', at: null };
+    if (!j) return { def, lamp: 'none', say: '이 백업 작업을 찾지 못했어요', basis: 'live', at: null, run: R('missing', null) };
+    if (j.active === 'active' || j.active === 'activating') return { def, lamp: 'on', say: `지금 도는 중${j.lastRunAt ? ` · ${stamp(j.lastRunAt)} 시작` : ''}`, basis: 'live', at: j.lastRunAt, run: R('running', j) };
+    if (!j.lastRunAt) return { def, lamp: 'none', say: `아직 한 번도 안 돌았어요${j.nextAt ? ` · 첫 실행 ${stamp(j.nextAt)}` : ''}`, basis: 'live', at: null, run: R('never', j) };
     const late = def.everyH !== undefined && now - Date.parse(j.lastRunAt) > def.everyH * 1.5 * 3600_000;
     const next = j.nextAt ? ` · 다음 ${stamp(j.nextAt)}` : '';
-    if (j.result && j.result !== 'success') return { def, lamp: 'bad', say: `${stamp(j.lastRunAt)} 실행이 실패했어요 (${j.result === 'timeout' ? '시간 초과' : j.exitStatus ? `종료 코드 ${j.exitStatus}` : '실패'})${next}`, basis: 'live', at: j.finishedAt ?? j.lastRunAt };
-    if (j.exitStatus !== null && j.exitStatus !== 0 && j.result === 'success') return { def, lamp: 'warn', say: `${stamp(j.lastRunAt)} 실행이 종료 코드 ${j.exitStatus}로 끝났어요 — 시스템은 성공으로 넘겼지만 일부가 빠졌을 수 있어요${next}`, basis: 'live', at: j.finishedAt ?? j.lastRunAt };
-    if (j.exitStatus !== null && j.exitStatus !== 0) return { def, lamp: 'warn', say: `${stamp(j.lastRunAt)} 실행이 오류로 끝났어요 (종료 코드 ${j.exitStatus})${j.nextAt ? ` · 다음 ${stamp(j.nextAt)}` : ''}`, basis: 'live', at: j.finishedAt ?? j.lastRunAt };
-    if (late) return { def, lamp: 'warn', say: `마지막 실행 ${stamp(j.lastRunAt)} — 예정보다 늦어요`, basis: 'live', at: j.lastRunAt };
-    return { def, lamp: 'ok', say: `${stamp(j.lastRunAt)} 실행${j.exitStatus === 0 ? ' · 정상 종료' : ''}${j.nextAt ? ` · 다음 ${stamp(j.nextAt)}` : ''}`, basis: 'live', at: j.finishedAt ?? j.lastRunAt };
+    const at = j.finishedAt ?? j.lastRunAt;
+    if (j.result && j.result !== 'success') return { def, lamp: 'bad', say: `${stamp(j.lastRunAt)} 실행이 실패했어요 (${j.result === 'timeout' ? '시간 초과' : j.exitStatus ? `종료 코드 ${j.exitStatus}` : '실패'})${next}`, basis: 'live', at, run: R(j.result === 'timeout' ? 'timeout' : 'fail', j) };
+    if (j.exitStatus !== null && j.exitStatus !== 0 && j.result === 'success') return { def, lamp: 'warn', say: `${stamp(j.lastRunAt)} 실행이 종료 코드 ${j.exitStatus}로 끝났어요 — 시스템은 성공으로 넘겼지만 일부가 빠졌을 수 있어요${next}`, basis: 'live', at, run: R('code', j) };
+    if (j.exitStatus !== null && j.exitStatus !== 0) return { def, lamp: 'warn', say: `${stamp(j.lastRunAt)} 실행이 오류로 끝났어요 (종료 코드 ${j.exitStatus})${next}`, basis: 'live', at, run: R('code', j) };
+    if (late) return { def, lamp: 'warn', say: `마지막 실행 ${stamp(j.lastRunAt)} — 예정보다 늦어요`, basis: 'live', at: j.lastRunAt, run: R('late', j) };
+    return { def, lamp: 'ok', say: `${stamp(j.lastRunAt)} 실행${j.exitStatus === 0 ? ' · 정상 종료' : ''}${next}`, basis: 'live', at, run: R('ok', j) };
   }
   if (def.kind === 'depends' || def.kind === 'plan' || def.kind === 'move') {
-    return { def, lamp: def.broken ? 'warn' : def.kind === 'plan' ? 'none' : 'on', say: def.broken ? '끊긴 것으로 보여요 (문서 기준)' : def.kind === 'plan' ? '아직 없음 (계획)' : '문서 기준', basis: 'doc', at: null };
+    return { def, lamp: def.broken ? 'warn' : def.kind === 'plan' ? 'none' : 'on', say: def.broken ? '끊긴 것으로 보여요 (문서 기준)' : def.kind === 'plan' ? '아직 없음 (계획)' : '문서 기준', basis: 'doc', at: null, run: null };
   }
   // a feed: as alive as its sending end, as far as anyone measured
   const a = ends.get(def.from);
-  if (!a || a.lamp === 'none') return { def, lamp: 'none', say: '보내는 쪽을 측정하지 않아요 (문서 기준)', basis: 'doc', at: null };
-  if (a.lamp === 'bad') return { def, lamp: 'bad', say: `${a.def.name}${josaGa(a.def.name)} 꺼져 있어요`, basis: 'live', at: a.at };
-  return { def, lamp: 'on', say: `${a.def.name} 켜짐 · 흐름 자체는 측정 안 함`, basis: 'live', at: a.at };
+  if (!a || a.lamp === 'none') return { def, lamp: 'none', say: '보내는 쪽을 측정하지 않아요 (문서 기준)', basis: 'doc', at: null, run: null };
+  if (a.lamp === 'bad') return { def, lamp: 'bad', say: `${a.def.name}${josaGa(a.def.name)} 꺼져 있어요`, basis: 'live', at: a.at, run: null };
+  return { def, lamp: 'on', say: `${a.def.name} 켜짐 · 흐름 자체는 측정 안 함`, basis: 'live', at: a.at, run: null };
+}
+
+/** EVO's model servers → rows. A server that did not answer is red; the speed is live only while it generates. */
+export function llmRows(servers: InfraLlmServer[]): LlmRow[] {
+  return servers.map((x, i) => ({
+    name: x.model ?? `${i + 1}번 모델 서버`, lamp: x.up ? 'ok' : 'bad', up: x.up, busy: x.slotsBusy, slots: x.slotsTotal, ctx: x.ctx,
+    nowPerS: x.nowPerS, avgPerS: x.avgPerS, outTotal: x.outTotal, deferred: x.deferred, error: x.up ? null : x.error ?? '응답 없음',
+  }));
+}
+
+const NAS_SHARE: Record<string, string> = { archive: '아카이브', backup: '백업' };
+/** NAS shares → rows: full (> 85 %), a full file count, a share that stopped answering or fell off are warnings. */
+export function nasRows(mounts: InfraNasMount[]): NasRow[] {
+  return mounts.map((m) => {
+    let lamp: Lamp = 'ok'; let say: string | null = null;
+    if (!m.mounted) { lamp = 'warn'; say = '연결 끊김 (마운트 안 됨)'; }
+    else if (m.usedPct === null) { lamp = 'warn'; say = m.note ?? '읽지 못함'; }
+    else if (m.usedPct > INFRA_DISK_WARN_PCT) { lamp = 'warn'; say = `${pct(m.usedPct)} 찼어요`; }
+    else if (m.inodePct !== null && m.inodePct >= INFRA_INODE_WARN_PCT) { lamp = 'warn'; say = `파일 수 한도 ${pct(m.inodePct)}`; }
+    return { name: m.name, label: NAS_SHARE[m.name] ?? m.name, lamp, mounted: m.mounted, usedPct: m.usedPct, sizeGb: m.sizeGb, availGb: m.availGb, inodePct: m.inodePct, say };
+  });
 }
 
 function tailFind(view: InfraView, re: RegExp): InfraTailDevice | null {
@@ -265,11 +303,42 @@ function shelfOf(linux: InfraDevice | null, flows: FlowLive[]): ShelfDisk[] {
     let lamp: Lamp = k ? (used === null ? (k.note ? 'bad' : 'none') : 'ok') : 'none';
     let say: string | null = k ? (used === null ? k.note : null) : null;
     if (used !== null && used > INFRA_BACKUP_WARN_PCT) { lamp = 'warn'; say = `${pct(used)} 찼어요`; }
-    if (ino !== null && ino >= INFRA_INODE_WARN_PCT) { lamp = 'warn'; say = `파일 수 한도 ${pct(ino)} — 새 파일을 못 만들 수 있어요`; }
+    if (ino !== null && ino >= INFRA_INODE_WARN_PCT) { lamp = 'warn'; say = `파일 수 한도 ${pct(ino)}`; }
     const failing = jobs.find((j) => j.lamp === 'bad') ?? jobs.find((j) => j.lamp === 'warn');
-    if (failing && lamp !== 'bad') { lamp = failing.lamp; say = say ?? (failing.lamp === 'bad' ? '백업이 실패했어요' : '백업 종료 코드를 확인해 주세요'); }
+    if (failing && lamp !== 'bad') { lamp = failing.lamp; say = say ?? (failing.run ? `${failing.def.name ?? '백업'} ${runWord(failing.run)}` : '백업을 확인해 주세요'); }
     return { mount, label: mount.replace('/mnt/', '').toUpperCase().replace('QBK', 'qbk'), role: DISK_ROLES[mount] ?? '', usedPct: used, inodePct: ino, availGb: k?.availGb ?? null, lamp, say, jobs };
   });
+}
+
+/** EVO and the NAS: the tailnet says on/off; the collector's GETs (models) or the /mnt/nas mounts say the rest. */
+function boxLive(def: MapNodeDef, L: Extract<LiveHow, { kind: 'llm' | 'nas' }>, view: InfraView): NodeLive {
+  const base: NodeLive = { def, lamp: 'none', word: '측정 안 됨', at: null, figures: [], load: null, issues: [], why: null, device: null, blind: L.why };
+  const t = tailFind(view, L.match);
+  const off = view.tailnet.ok && t && !t.online;
+  if (off) return { ...base, lamp: 'bad', word: '꺼짐', at: view.tailnet.asOf, issues: [{ say: `꺼져 있어요${t.lastSeen ? ` · 마지막 접속 ${stamp(t.lastSeen)}` : ''}`, tone: 'bad' }], why: '테일넷에서 꺼져 있어요' };
+  const on = !!(view.tailnet.ok && t?.online);
+  if (L.kind === 'llm') {
+    const b = view.llm;
+    if (!b) return { ...base, lamp: on ? 'on' : 'none', word: on ? '켜짐' : '측정 안 됨', at: on ? view.tailnet.asOf : null, why: '모델 상태는 새 수집기(이 변경)가 배포되면 3분마다 보여요', llm: null };
+    if (!b.ok || b.servers.length === 0) return { ...base, lamp: on ? 'on' : 'none', word: on ? '켜짐' : '측정 안 됨', at: on ? view.tailnet.asOf : null, why: b.reason ?? '모델 서버를 읽지 못했어요', llm: [] };
+    const rows = llmRows(b.servers);
+    const down = rows.filter((r) => !r.up);
+    const lamp: Lamp = down.length === rows.length ? 'bad' : down.length ? 'warn' : 'ok';
+    const busy = rows.reduce((n, r) => n + (r.busy ?? 0), 0);
+    return {
+      ...base, lamp, word: lamp === 'ok' ? (busy ? `생성 중 ${busy}` : '정상') : lamp === 'bad' ? '모델 응답 없음' : '확인', at: b.asOf, llm: rows,
+      issues: down.map((r) => ({ say: `${r.name} 응답 없음`, tone: lamp === 'bad' ? 'bad' as const : 'warn' as const })),
+    };
+  }
+  const n = view.nas;
+  if (!n) return { ...base, lamp: on ? 'on' : 'none', word: on ? '켜짐' : '측정 안 됨', at: on ? view.tailnet.asOf : null, why: '용량은 새 수집기(이 변경)가 배포되면 3분마다 보여요', nas: null };
+  const rows = nasRows(n.mounts);
+  if (rows.length === 0) return { ...base, lamp: on ? 'on' : 'none', word: on ? '켜짐' : '측정 안 됨', at: on ? view.tailnet.asOf : n.asOf, why: '아직 연결 전 — 리눅스에 마운트된 공유가 없어요', nas: [] };
+  const hot = rows.filter((r) => r.lamp !== 'ok');
+  return {
+    ...base, lamp: hot.length ? 'warn' : 'ok', word: hot.length ? '확인' : '정상', at: n.asOf, nas: rows,
+    issues: hot.map((r) => ({ say: `${r.label} · ${r.say ?? ''}`, tone: 'warn' as const })),
+  };
 }
 
 const RANK: Record<Lamp, number> = { bad: 0, warn: 1, none: 2, on: 3, ok: 4 };
@@ -280,6 +349,7 @@ function nodeLive(def: MapNodeDef, view: InfraView | null | undefined, now: numb
   if (L.kind === 'none') return { ...base, why: L.why };
   if (view === undefined) return { ...base, word: '읽는 중', why: '실측을 읽는 중이에요' };
   if (view === null) return { ...base, word: '못 읽음', why: '실측을 읽지 못했어요 — 아래는 문서 기준이에요' };
+  if (L.kind === 'llm' || L.kind === 'nas') return boxLive(def, L, view);
   if (L.kind === 'tail') {
     const t = tailFind(view, L.match);
     if (!view.tailnet.ok || !t) return { ...base, why: L.why };

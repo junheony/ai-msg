@@ -177,3 +177,74 @@ describe('InfraMap (screen)', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });
+
+describe('InfraMap v2 (EVO models, NAS shares, backup tables)', () => {
+  const llm = { as_of: iso(1), ok: true, reason: null, servers: [
+    { up: true, model: 'qwen4-35b-a3b', slots_total: 2, slots_busy: 0, ctx: 131072, now_per_s: null, out_total: 17007, out_seconds_total: 395.4, in_total: 900 },
+    { up: true, model: 'qwen4-35b-a3b-fast', slots_total: 2, slots_busy: 1, ctx: 65536, now_per_s: 61.2, out_total: 15089, out_seconds_total: 274.96 },
+  ] };
+  const share = (name: string, o: Record<string, unknown> = {}) => ({ mount: `/mnt/nas/${name}`, fs: 'cifs', mounted: true, size_gb: 8000, used_gb: 2000, avail_gb: 6000, used_pct: 25, inode_pct: 1, note: null, ...o });
+
+  it('EVO: one row per model, busy slots, the live speed only while busy, else the cumulative average', () => {
+    const m = buildInfraMap(view({ llm }), NOW);
+    const evo = node(m, 'evo');
+    expect(evo).toMatchObject({ lamp: 'ok' });
+    expect(evo.llm!.map((r) => r.name)).toEqual(['qwen4-35b-a3b', 'qwen4-35b-a3b-fast']);
+    render(<InfraMap view={view({ llm })} now={NOW} onOpenCards={() => {}} />);
+    const plate = screen.getByTestId('im-node-evo').textContent ?? '';
+    expect(plate).toContain('평균 43.0/초');
+    expect(plate).toContain('생성 중 1/2');
+    expect(plate).toContain('61.2/초');
+    fireEvent.click(screen.getByTestId('im-node-evo'));
+    const t = screen.getByTestId('im-llm').textContent ?? '';
+    expect(t).toContain('128K');
+    expect(t).toContain('누적 평균');
+    expect(screen.getByTestId('im-detail').textContent).toContain('CPU·메모리·디스크는 측정 안 됨');
+  });
+  it('EVO: a model that does not answer is named; all down is red; an older file says it comes after deploy', () => {
+    const down = { ...llm, servers: [llm.servers[0], { up: false, model: null, error: 'timeout' }] };
+    const m = buildInfraMap(view({ llm: down }), NOW);
+    expect(node(m, 'evo').lamp).toBe('warn');
+    const all = buildInfraMap(view({ llm: { ...llm, servers: [{ up: false }, { up: false }] } }), NOW);
+    expect(node(all, 'evo').lamp).toBe('bad');
+    const old = node(buildInfraMap(view(), NOW), 'evo');
+    expect(old.lamp).toBe('on');
+    expect(old.why).toContain('배포되면');
+  });
+  it('NAS: nothing mounted is a calm 연결 전, not a warning', () => {
+    const m = buildInfraMap(view({ nas: { as_of: iso(1), ok: true, root: '/mnt/nas', mounts: [] } }), NOW);
+    expect(node(m, 'nas')).toMatchObject({ lamp: 'on', nas: [] });
+    expect(node(m, 'nas').why).toContain('아직 연결 전');
+  });
+  it('NAS: mounted shares show use and free space; a dropped mount and a full share are warnings', () => {
+    const nas = { as_of: iso(1), ok: true, root: '/mnt/nas', mounts: [share('archive'), share('backup', { used_pct: 91, avail_gb: 700 }), share('media', { mounted: false, used_pct: null, note: '마운트 안 됨' })] };
+    const m = buildInfraMap(view({ nas }), NOW);
+    const n = node(m, 'nas');
+    expect(n.lamp).toBe('warn');
+    expect(n.nas!.map((r) => [r.label, r.lamp])).toEqual([['아카이브', 'ok'], ['백업', 'warn'], ['media', 'warn']]);
+    render(<InfraMap view={view({ nas })} now={NOW} onOpenCards={() => {}} />);
+    expect(screen.getByTestId('im-node-nas').textContent).toContain('남은 6.0TB');
+    fireEvent.click(screen.getByTestId('im-node-nas'));
+    expect(screen.getByTestId('im-nas').textContent).toContain('연결 끊김');
+  });
+  it('HDD: tubes say each backup in one word; the panel is two tables with short results and the why folded', () => {
+    render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
+    const shelf = screen.getByTestId('im-node-hdd').textContent ?? '';
+    expect(shelf).toContain('코드 3');
+    expect(shelf).not.toContain('종료 코드');
+    fireEvent.click(screen.getByTestId('im-node-hdd'));
+    const jobs = screen.getByTestId('im-jobs');
+    const cold = within(jobs).getByText('따리 콜드백업').closest('tr')!;
+    expect(cold.textContent).toContain('코드 3');
+    expect(jobs.textContent).toContain('첫 실행 전');
+    expect(screen.getByTestId('im-disks').querySelectorAll('tbody tr').length).toBe(6); // every shelf slot, measured or not
+    expect(screen.getByTestId('im-why-more').hasAttribute('open')).toBe(false);
+    expect(screen.getByTestId('im-why-more').textContent).toContain('종료 코드 3');
+  });
+  it('no addresses reach the screen with models and shares on it', () => {
+    render(<InfraMap view={view({ llm, nas: { as_of: iso(1), ok: true, mounts: [share('archive')] } })} now={NOW} onOpenCards={() => {}} />);
+    fireEvent.click(screen.getByTestId('im-node-evo'));
+    const t = screen.getByTestId('infra-map').textContent ?? '';
+    expect(t).not.toMatch(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b|\.ts\.net|:808\d|csnas/);
+  });
+});
