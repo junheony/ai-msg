@@ -112,3 +112,6 @@
 .ta-cat { flex: none; color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .ta-fold[open] .ta-fold-x { font-size: var(--fs-xs); }
 .ta-fold[open] .ta-fold-x > span.ta-fold-w { display: none; }
+
+/* r8 P2: the 대기 fold has its own 펼치기 on the right — drop the left › */
+.ta-silent.ta-fold > summary::before { content: none; display: none; }
