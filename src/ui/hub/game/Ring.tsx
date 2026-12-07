@@ -25,7 +25,9 @@ export function Ring({ value, goal, label, sub, emptyText, size = 80, pulseKey, 
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const empty = value === null;
-  const pct = empty ? 0 : Math.max(0, Math.min(100, value));
+  const zero = value === 0;
+  const dashed = empty || zero;
+  const pct = empty || zero ? 0 : Math.max(0, Math.min(100, value));
   const grown = useGrown();
   const shown = useCountUp(empty ? null : Math.round(pct));
   const met = !empty && pct >= goal;
@@ -41,21 +43,21 @@ export function Ring({ value, goal, label, sub, emptyText, size = 80, pulseKey, 
   const tickLen = size >= 80 ? 10 : stroke + 2;
   const r0 = r - tickLen / 2, r1 = r + tickLen / 2;
   return (
-    <figure className={`gm-ring s${size}${empty ? ' empty' : met ? ' met' : ' miss'}${pulse ? ' pulse' : ''}`} data-testid={testId} aria-label={`${label}: ${empty ? emptyText : `${Math.round(pct)}${unit}, 목표 ${goal}${unit}`}`}>
+    <figure className={`gm-ring s${size}${empty ? ' empty' : zero ? ' zero' : met ? ' met' : ' miss'}${pulse ? ' pulse' : ''}`} data-testid={testId} aria-label={`${label}: ${empty ? emptyText : zero ? (sub ?? '0건') : `${Math.round(pct)}${unit}, 목표 ${goal}${unit}`}`}>
       <div className="gm-ring-svg" style={{ width: size, height: size }}>
         <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-hidden="true">
-          <circle className={`gm-ring-track${empty ? ' dashed' : ''}`} cx={mid} cy={mid} r={r} fill="none" strokeWidth={stroke} />
-          {!empty && (
+          <circle className={`gm-ring-track${dashed ? ' dashed' : ''}`} cx={mid} cy={mid} r={r} fill="none" strokeWidth={stroke} />
+          {!empty && !zero && (
             <circle className="gm-ring-arc" cx={mid} cy={mid} r={r} fill="none" strokeWidth={pulse ? stroke + 2 : stroke} strokeLinecap="round" transform={`rotate(-90 ${mid} ${mid})`}
               strokeDasharray={c} strokeDashoffset={grown ? c * (1 - pct / 100) : c} />
           )}
-          {!empty && <line className="gm-ring-tick" x1={mid + r0 * Math.cos(a)} y1={mid + r0 * Math.sin(a)} x2={mid + r1 * Math.cos(a)} y2={mid + r1 * Math.sin(a)} strokeWidth={2} />}
+          {!empty && !zero && <line className="gm-ring-tick" x1={mid + r0 * Math.cos(a)} y1={mid + r0 * Math.sin(a)} x2={mid + r1 * Math.cos(a)} y2={mid + r1 * Math.sin(a)} strokeWidth={2} />}
         </svg>
-        <span className="gm-ring-v num">{empty ? '—' : <><b>{shown ?? Math.round(pct)}</b>{size >= 56 && <i>{unit}</i>}</>}</span>
+        <span className="gm-ring-v num">{empty ? '—' : <><b>{zero ? 0 : (shown ?? Math.round(pct))}</b>{size >= 56 && !zero && <i>{unit}</i>}</>}</span>
       </div>
       <figcaption>
         <b className="gm-ring-l">{label}</b>
-        <span className="gm-ring-s">{empty ? emptyText : sub ?? `목표 ${goal}${unit}`}</span>
+        <span className="gm-ring-s">{empty ? emptyText : zero ? (sub ?? '0건') : sub ?? `목표 ${goal}${unit}`}</span>
       </figcaption>
     </figure>
   );

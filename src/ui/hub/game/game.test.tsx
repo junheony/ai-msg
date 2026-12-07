@@ -19,6 +19,14 @@ describe('고리·게이지는 자료가 없으면 지어내지 않는다', () =
     expect(screen.getByTestId('r').textContent).toContain('—');
     expect(screen.getByTestId('r').textContent).toContain('오늘 끝난 작업이 아직 없어요');
   });
+  it('Ring: 실제 0은 점선 고리와 0건이고, 빈 값의 "—"와 구별된다', () => {
+    const { container } = render(<Ring value={0} goal={100} label="오늘 전송 성공" sub="0건" emptyText="못 읽음" testId="z" />);
+    expect(container.querySelector('.gm-ring-track.dashed')).not.toBeNull();
+    expect(container.querySelector('.gm-ring-arc')).toBeNull();
+    expect(container.querySelector('.gm-ring.zero')).not.toBeNull();
+    expect(screen.getByTestId('z').textContent).toContain('0건');
+    expect(screen.getByTestId('z').textContent).not.toContain('—');
+  });
   it('Ring: 값이 있으면 목표 눈금과 숫자', () => {
     const { container } = render(<Ring value={95} goal={90} label="작업 완료" emptyText="x" />);
     expect(container.querySelector('.gm-ring-arc')).not.toBeNull();

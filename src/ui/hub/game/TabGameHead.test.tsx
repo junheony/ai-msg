@@ -46,12 +46,11 @@ describe('TabGameHead uses only real fields', () => {
     expect(el.getAttribute('aria-label')).toContain('100%');
     expect(el.textContent).toContain('8 / 8대');
   });
-  it('ops: 값 없으면 점선과 문구, 0%를 지어내지 않음', () => {
+  it('ops: 값 없으면 고리 없이 못 읽음 칩 하나', () => {
     const mode = { ...base, id: 'ops' as const, page: { kpis: [] } } as unknown as HubMode;
     const { container } = render(<TabGameHead mode={mode} />);
-    expect(container.querySelector('.gm-ring-track.dashed')).not.toBeNull();
-    expect(screen.getByTestId('gm-ops-printers').textContent).toContain('가동 대수를 아직 못 읽었어요');
-    expect(screen.getByTestId('gm-ops-printers').textContent).toContain('—');
+    expect(container.querySelector('.gm-ring')).toBeNull();
+    expect(screen.getByTestId('gm-ops-printers').textContent).toBe('못 읽음');
   });
   it('quant: 낙폭은 숫자만, 한도 막대 없음', () => {
     const mode = { ...base, id: 'quant' as const, page: { kpis: [{ label: '최악 낙폭 (mid)', value: '−184만 원' }] } } as unknown as HubMode;
@@ -71,8 +70,9 @@ describe('TabGameHead uses only real fields', () => {
         ], families: [] },
       },
     } as unknown as HubMode;
-    render(<TabGameHead mode={mode} />);
-    expect(screen.getByTestId('gm-nexus-hit').textContent).toContain('표본 부족');
+    const { container } = render(<TabGameHead mode={mode} />);
+    expect(screen.getByTestId('gm-nexus-hit').textContent).toBe('표본 부족');
+    expect(container.querySelector('.gm-ring')).toBeNull();
     expect(screen.getByTestId('gm-nexus-week').querySelector('.ok')).not.toBeNull();
     expect(screen.getByTestId('gm-nexus-week').querySelector('.bad')).not.toBeNull();
   });
@@ -83,7 +83,13 @@ describe('TabGameHead uses only real fields', () => {
     expect(el.getAttribute('aria-label')).toContain('목표 95%');
     expect(el.textContent).toContain('19 / 20건');
   });
-  it('x: 답글·게시 한도. 값이 없으면 비움', () => {
+  it('x: 값이 없으면 고리 없이 못 읽음 칩 하나', () => {
+    const mode = { ...base, id: 'yapping' as const } as unknown as HubMode;
+    const { container } = render(<TabGameHead mode={mode} view="x" />);
+    expect(container.querySelector('.gm-ring')).toBeNull();
+    expect(screen.getByTestId('gm-x-unread').textContent).toBe('못 읽음');
+  });
+  it('x: 답글·게시 한도. 값이 있으면 고리', () => {
     const mode = {
       ...base, id: 'yapping' as const,
       summary: { replies: { ok: true, data: { doneToday: 10, dailyCap: 35, gateOpen: true, withViews: null, avgImpressions: null, maxImpressions: null, top: [] } } },
@@ -92,5 +98,16 @@ describe('TabGameHead uses only real fields', () => {
     render(<TabGameHead mode={mode} view="x" />);
     expect(screen.getByTestId('gm-x-replies').textContent).toContain('10 / 35건');
     expect(screen.getByTestId('gm-x-posts').textContent).toContain('2 / 4건');
+  });
+
+  it('telegram: 값 없으면 고리 없이 못 읽음 칩, 0건은 점선 고리', () => {
+    const empty = { ...base, id: 'yapping' as const } as unknown as HubMode;
+    const { container, rerender } = render(<TabGameHead mode={empty} view="telegram" />);
+    expect(container.querySelector('.gm-ring')).toBeNull();
+    expect(screen.getByTestId('gm-tg-success').textContent).toBe('못 읽음');
+    const zero = { ...base, id: 'yapping' as const, telegram: { today: { attempts: 0, success: 0, failure: 0, rows: [], complete: true } } } as unknown as HubMode;
+    rerender(<TabGameHead mode={zero} view="telegram" />);
+    expect(container.querySelector('.gm-ring-track.dashed')).not.toBeNull();
+    expect(screen.getByTestId('gm-tg-success').textContent).toContain('0건');
   });
 });

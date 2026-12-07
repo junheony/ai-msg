@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { HubAchievement, HubGame } from '../../../shared/hub-types';
+import { achievementVisible } from '../../../shared/hub-game';
 import { GameIcon } from '../HubIcons';
 import { useCtl } from '../controls/context';
 import { reducedMotion } from './motion';
@@ -8,16 +9,22 @@ const md = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10
 
 /** 업적 12개: 얻음은 초록 칸 + 날짜, 못 얻음은 자물쇠 + 규칙 + 진행 글자, 준비 중(P2)은 규칙만. 탭을 열어서 얻는 업적은 없다. */
 export function BadgeGrid({ items, earnedAt }: { items: readonly HubAchievement[]; earnedAt?: Readonly<Record<string, string>> }) {
+  const shown = items.filter(achievementVisible);
+  const hero = shown.filter((a) => a.id === 'streak7' && a.earned);
+  const rest = shown.filter((a) => !(a.id === 'streak7' && a.earned));
+  if (!shown.length) return <p className="gm-empty" data-testid="gm-badges-empty">표시할 업적이 아직 없어요.</p>;
+  const card = (a: HubAchievement, heroCard = false) => (
+    <li key={a.id} className={`${a.earned ? 'earned' : 'locked'}${heroCard ? ' hero' : ''}`} data-ach={a.id}>
+      <span className="gm-medal" aria-hidden="true"><GameIcon name={a.earned ? 'medal' : 'lock'} size={22} /></span>
+      <span className="gm-badge-l">{a.label}</span>
+      <span className="gm-badge-r">{a.rule}</span>
+      <span className="gm-badge-d">{a.earned ? `획득${earnedAt?.[a.id] ? ` · ${md(earnedAt[a.id]!)}` : ''}${a.detail ? ` · ${a.detail}` : ''}` : a.detail}</span>
+    </li>
+  );
   return (
     <ul className="gm-badges gm-bd" aria-label="업적">
-      {items.map((a) => (
-        <li key={a.id} className={a.earned ? 'earned' : a.locked ? 'soon' : 'locked'} data-ach={a.id}>
-          <span className="gm-medal" aria-hidden="true"><GameIcon name={a.earned ? 'medal' : 'lock'} size={22} /></span>
-          <span className="gm-badge-l">{a.label}</span>
-          <span className="gm-badge-r">{a.rule}</span>
-          <span className="gm-badge-d">{a.earned ? `획득${earnedAt?.[a.id] ? ` · ${md(earnedAt[a.id]!)}` : ''}${a.detail ? ` · ${a.detail}` : ''}` : a.locked ? '준비 중 · 아직 받을 수 없어요' : a.detail}</span>
-        </li>
-      ))}
+      {hero.map((a) => card(a, true))}
+      {rest.map((a) => card(a))}
     </ul>
   );
 }

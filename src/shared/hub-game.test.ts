@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACHIEVEMENT_IDS, achievementsOf, dayBefore, fastDecisionRun, freezeCandidate, healthScore, kstDay, opsHealthOf, stageOfScore, streakOf } from './hub-game';
+import { ACHIEVEMENT_IDS, achievementVisible, achievementsOf, dayBefore, fastDecisionRun, freezeCandidate, healthScore, kstDay, opsHealthOf, stageOfScore, streakOf, trailingOkCount } from './hub-game';
 import type { HubGameDay } from './hub-types';
 
 const day = (d: string, down = false, maxAttention = 1): HubGameDay => ({ day: d, down, minScore: down ? 40 : 90, maxAttention });
@@ -126,3 +126,41 @@ describe('업적', () => {
     expect(achievementsOf({ ...base, limits: [{ id: 'a', label: 'A', weekly: 79.9, resetsAt: null }] }).find((x) => x.id === 'limits80')!.earned).toBe(true);
   });
 });
+
+describe('표시할 업적', () => {
+  const base = { days: [day('2026-11-03', false, 0), day('2026-11-04', false, 2)], today: '2026-11-04', streak: 6, best: 6, resolvedToday: 1, limits: [] as const };
+  it('P2와 못 읽는 잠긴 업적은 숨기고, 진행 중인 것만 분모와 함께 보여 준다', () => {
+    const items = achievementsOf({ ...base });
+    const shown = items.filter(achievementVisible);
+    expect(shown.some((a) => a.locked === 'p2')).toBe(false);
+    expect(shown.find((a) => a.id === 'streak7')).toMatchObject({ earned: false, detail: '6 / 7일' });
+    expect(shown.find((a) => a.id === 'udWinWeek')).toBeUndefined();
+    const unread = { ...items.find((a) => a.id === 'fast10')!, earned: false, locked: undefined, detail: '결정 기록을 못 읽음' };
+    expect(achievementVisible(unread)).toBe(false);
+    const ready = { ...unread, detail: '준비 중' };
+    expect(achievementVisible(ready)).toBe(false);
+    const none = { ...unread, detail: '피드 없음' };
+    expect(achievementVisible(none)).toBe(false);
+  });
+  it('7일 무장애를 획득하면 목록에 남긴다 (UI에서 한 번만 크게 그린다)', () => {
+    const items = achievementsOf({ ...base, streak: 9, best: 9 });
+    expect(achievementVisible(items.find((a) => a.id === 'streak7')!)).toBe(true);
+    expect(items.find((a) => a.id === 'streak7')!.earned).toBe(true);
+  });
+});
+
+describe('무장애 칸과 연속일', () => {
+  it('last14의 끝에서 센 ok 칸이 14일 안에서는 streak와 같다 (얼린 날은 세지 않고 끊지 않는다)', () => {
+    const days = [...Array.from({ length: 3 }, (_, i) => day(`2026-11-0${i + 1}`)), day('2026-11-05')];
+    const frozen = streakOf(days, '2026-11-05', '2026-11-04');
+    expect(frozen.streak).toBe(4);
+    expect(trailingOkCount(frozen.last14)).toBe(frozen.streak);
+    const gap = streakOf(days, '2026-11-05', null);
+    expect(gap.streak).toBe(1);
+    expect(trailingOkCount(gap.last14)).toBe(gap.streak);
+    const long = streakOf(Array.from({ length: 20 }, (_, i) => day(dayBefore('2026-12-08', 19 - i))), '2026-12-08', null);
+    expect(long.streak).toBe(20);
+    expect(trailingOkCount(long.last14)).toBe(14);
+  });
+});
+

@@ -73,6 +73,17 @@ export function streakOf(days: readonly HubGameDay[], today: string, freezeUsedA
   return { streak, best: Math.max(best, streak), last7: lastN(7), last14: lastN(14), freezeUsedAt };
 }
 
+/** Count of ok days from today backward in a cell strip, stopping at down or a gap. Frozen days continue the run but do not add. */
+export function trailingOkCount(cells: readonly { state: string }[]): number {
+  let n = 0;
+  for (let i = cells.length - 1; i >= 0; i--) {
+    const s = cells[i]!.state;
+    if (s === 'down' || s === 'none') break;
+    if (s === 'ok') n++;
+  }
+  return n;
+}
+
 /** Weekly limits at or over this are 위험 (the gauge's tick). */
 export const LIMIT_TICK = 80;
 
@@ -115,6 +126,17 @@ export const ACHIEVEMENT_IDS = ['streak7', 'streak30', 'quietDay', 'resolved3', 
  * 7 QUANT 흑자 주 · 12 7일 작업 완료율 95% (끝난 실행 ≥ 50). 8–11 are P2: shown locked with their rule, never awarded.
  * 탭 열기로 얻는 업적은 없고, 얻은 것은 회수하지 않는다(server keeps `earned` in badgeSeen).
  */
+/**
+ * A locked 업적 is shown only when its feed is reachable and progress can be written ("6 / 7").
+ * P2 slots (no feed) and unread/missing feeds are hidden, not rendered as empty locked cards.
+ */
+export function achievementVisible(a: HubAchievement): boolean {
+  if (a.locked === 'p2') return false;
+  if (a.earned) return true;
+  if (/못 읽음|정보 없음|준비 중|피드 없음|픽스처/.test(a.detail)) return false;
+  return true;
+}
+
 export function achievementsOf(o: AchievementInput): HubAchievement[] {
   const run = (n: number, id: 'streak7' | 'streak30', label: string): HubAchievement => ({
     id, label, rule: `${n}일 연속 장애 없음`, earned: o.best >= n, progress: Math.min(1, (o.best >= n ? n : o.streak) / n), detail: o.best >= n ? `최장 ${o.best}일` : `${o.streak} / ${n}일`,
