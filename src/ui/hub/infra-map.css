@@ -665,3 +665,47 @@
 }
 
 .im-board-c h4.im-vgroup-h { margin: 0; }
+
+/* r8 P1-4: NAS and EVO chips leave the 집 column and sit in the 리눅스 column, left of the 백업 HDD shelf on the bottom row.
+   r8 P1-1: a 24px gap between the 리눅스 서버 card and the 백업 HDD card carries the one Linux→HDD line. */
+@media (min-width: 761px) {
+  .im-board-c:has(> .im-bottom) {
+    grid-template-areas:
+      "hh g1 cl g2 ah"
+      "L  g1 C  g2 R"
+      "L  g1 B  B  B";
+    grid-template-rows: auto auto 1fr;
+  }
+  .im-board-c:has(> .im-bottom) > .im-col-l { grid-row: 2 / 4; align-self: stretch; justify-content: flex-start; }
+  .im-board-c > .im-bottom { grid-area: B; align-self: end; display: grid; grid-template-columns: minmax(0, 1.15fr) 56px minmax(0, 0.95fr); align-items: stretch; margin-top: 24px; }
+  .im-board-c > .im-bottom > .im-chips { grid-column: 1; align-content: center; }
+  .im-board-c > .im-bottom > .im-shelf { grid-column: 1 / -1; align-self: stretch; }
+  .im-board-c > .im-bottom:has(> .im-chips) > .im-shelf { grid-column: 3 / -1; }
+}
+
+/* r8 fix: bottom row = NAS/EVO chips (under the 리눅스 column) + the 백업 HDD shelf filling the rest to the right edge.
+   Gap 리눅스→shelf = board row-gap 8 + 16 = 24px. */
+@media (min-width: 761px) {
+  .im-board-c > .im-bottom { display: flex; gap: 24px; align-items: stretch; margin-top: 16px; }
+  .im-board-c > .im-bottom > .im-chips { flex: none; width: calc((100% - 56px) * 1.15 / 2.1); flex-direction: column; flex-wrap: nowrap; align-content: center; justify-content: center; }
+  .im-board-c > .im-bottom > .im-chips > li { width: 100%; }
+  .im-board-c > .im-bottom > .im-chips > li > .im-chip { width: 100%; }
+  .im-board-c > .im-bottom > .im-shelf { flex: 1 1 auto; grid-column: auto; }
+}
+
+/* r8 fix 2: NAS/EVO chips are a narrow stacked pair at the left of the bottom row; the shelf takes the rest so it runs
+   under the 리눅스 서버 card and the one Linux→HDD line can drop straight onto the shelf. */
+@media (min-width: 761px) {
+  .im-board-c > .im-bottom > .im-chips { width: 168px; gap: 8px; }
+}
+
+/* r8 P1-1: the bottom row (NAS/EVO chips + 백업 HDD shelf) sits above the line layer, like the columns */
+.im-board-c > .im-bottom { position: relative; z-index: 1; }
+
+/* r8: keep the reduced map inside its 560px stage — a slightly tighter bottom shelf */
+@media (min-width: 761px) {
+  .im-board-c > .im-bottom > .im-shelf { padding: 6px 12px; gap: 2px; }
+  .im-board-c > .im-bottom > .im-shelf .im-tubes { row-gap: 0; }
+}
+/* r8: reduced map stays within the 560px stage */
+@media (min-width: 761px) { .im-board-c { padding-bottom: 8px; } }

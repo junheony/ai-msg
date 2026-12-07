@@ -60,8 +60,9 @@ export function InfraMap({ view, now, onOpenCards, onRetry, attemptAt }: { view:
               <path className="im-wh" d={p.d} />
               <path className="im-wt" d={p.d} />
               {(p.motion === 'live' || p.motion === 'run') && <path className="im-wf" d={p.d} />}
-              <circle className="im-ws" cx={p.start[0]} cy={p.start[1]} r={3.5} />
-              <circle className="im-wp" cx={p.end[0]} cy={p.end[1]} r={3} />
+              {!p.nodots && <circle className="im-ws" cx={p.start[0]} cy={p.start[1]} r={3.5} />}
+              {!p.nodots && <circle className="im-wp" cx={p.end[0]} cy={p.end[1]} r={3} />}
+              {p.title && <title>{p.title}</title>}
             </g>
           ))}
           {lines.paths.map((p) => p.label && (
@@ -310,7 +311,6 @@ function CompactCols({ model, node, linked, P, sel, onPickVercel }: {
       <div className="im-col im-col-l">
         {home.filter(big).map(card)}
         {chips(home, true)}
-        {chips(mid)}
       </div>
       <div className="im-lane im-lane-l" aria-hidden="true" />
       <div className="im-col im-col-c">
@@ -321,7 +321,12 @@ function CompactCols({ model, node, linked, P, sel, onPickVercel }: {
         {aws.filter(big).map(card)}
         {chips(aws)}
       </div>
-      {mid.includes('hdd') && big('hdd') && <Shelf n={node('hdd')} {...P} />}
+      {mid.includes('hdd') && big('hdd') && (
+        <div className="im-bottom">
+          {chips(['nas', 'evo'])}
+          <Shelf n={node('hdd')} {...P} />
+        </div>
+      )}
     </>
   );
 }
@@ -1048,6 +1053,8 @@ function Ledger({ flows, model, sel, onPick }: { flows: FlowLive[]; model: Infra
 type Pt = [number, number];
 interface WireLabel { x: number; y: number; anchor: 'start' | 'middle' | 'end'; text: string; sub: string | null }
 interface Wire { id: string; d: string; kind: string; lamp: Lamp; motion: FlowMotion; on: boolean; moving: boolean; start: Pt; end: Pt; label: WireLabel | null }
+/** r8 P1-1: a merged line stands for several flows — its tooltip names them */
+interface Wire2 extends Wire { title?: string; nodots?: boolean }
 interface Box { l: number; r: number; t: number; b: number; cx: number; cy: number }
 
 /** Orthogonal points → a path with rounded corners (radius r, smaller where a leg is short). */
@@ -1073,8 +1080,8 @@ const textW = (s: string) => [...s].reduce((w, c) => w + (c.charCodeAt(0) > 0x20
  * the two ends face each other, else with one bend on its own track. Lines into the shelf land on the drive they write.
  * Each line carries its few words on its longest run in the lane: what it is above the line, a plan or a move under it.
  */
-function useWires(box: RefObject<HTMLDivElement | null>, model: InfraMapModel, sel: string | null): { w: number; h: number; paths: Wire[] } {
-  const [out, setOut] = useState<{ w: number; h: number; paths: Wire[] }>({ w: 0, h: 0, paths: [] });
+function useWires(box: RefObject<HTMLDivElement | null>, model: InfraMapModel, sel: string | null): { w: number; h: number; paths: Wire2[] } {
+  const [out, setOut] = useState<{ w: number; h: number; paths: Wire2[] }>({ w: 0, h: 0, paths: [] });
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -1098,7 +1105,7 @@ function useWires(box: RefObject<HTMLDivElement | null>, model: InfraMapModel, s
       const on = (f: FlowLive) => sel !== null && (f.def.from === sel || f.def.to === sel || (sel === 'hdd' && !!f.def.disk));
       const clamp = (y: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, y));
 
-      type Plan = { f: FlowLive; pts: Pt[]; lane: Box | null; drop?: boolean };
+      type Plan = { f: FlowLive; pts: Pt[]; lane: Box | null; drop?: boolean; merged?: string };
       const plans: Plan[] = [];
       // lines that need a bend, per lane, placed after the straight ones
       const bends: { f: FlowLive; lane: Box; sx: number; sy: number; tx: number; ty: number; dir: 1 | -1; via?: (x: number) => Pt[] }[] = [];
@@ -1109,12 +1116,37 @@ function useWires(box: RefObject<HTMLDivElement | null>, model: InfraMapModel, s
         const t = rect(f.def.to);
         if (!s || !t) continue;
         const sp = port(f.def.from) ?? s;
+        const bottomRow = compactBoard ? el.querySelector(':scope > .im-bottom') : null;
+        if (disk && f.def.from === 'linux' && bottomRow) {
+          // r8 P1-1: reduced map — every Linux→HDD backup is ONE vertical line from the 리눅스 서버 bottom edge to the
+          // 백업 HDD top edge, placed on the overlap of the two cards
+          const shelf = bottomRow.querySelector('.im-shelf');
+          if (shelf) {
+            const sh = rel(shelf.getBoundingClientRect());
+            const lo = Math.max(s.l, sh.l) + 24, hi = Math.min(s.r, sh.r) - 24;
+            const x = hi > lo ? (lo + hi) / 2 : (Math.max(s.l, sh.l) + Math.min(s.r, sh.r)) / 2;
+            plans.push({ f, pts: [[x, s.b], [x, sh.t]], lane: null, drop: true, merged: 'linux-hdd' });
+            continue;
+          }
+        }
         if (disk && f.def.from === 'linux') {
           // straight down onto the drive it writes
           const k = model.flows.filter((g) => g.def.disk === f.def.disk && g.def.from === 'linux');
           const x = disk.cx + (k.length > 1 ? (k.indexOf(f) - (k.length - 1) / 2) * 10 : 0);
           plans.push({ f, pts: [[x, s.b], [x, t.t]], lane: null, drop: true });
           continue;
+        }
+        if (bottomRow && f.def.to === 'nas' && s.l >= LR.r - 1) {
+          // r8 P1-1: AWS → NAS on the reduced map runs in the gaps only — down the right lane, through the 24px gap under
+          // the 리눅스 서버 card, down the gap between the NAS chip and the 백업 HDD shelf, into the chip's right edge
+          const shelf = bottomRow.querySelector('.im-shelf');
+          const lin = rect('linux');
+          if (shelf && lin) {
+            const sh = rel(shelf.getBoundingClientRect());
+            const yg = (lin.b + sh.t) / 2 + 4, gx = (t.r + sh.l) / 2;
+            bends.push({ f, lane: LR, sx: sp.l - 2, sy: sp.cy, tx: t.r + 2, ty: yg, dir: -1, via: (x) => [[sp.l - 2, sp.cy], [x, sp.cy], [x, yg], [gx, yg], [gx, t.cy], [t.r + 2, t.cy]] });
+            continue;
+          }
         }
         if (disk && s.l >= LR.r - 1) {
           // from AWS to a drive: down the right lane, over the top of the shelf, onto the drive
@@ -1164,8 +1196,24 @@ function useWires(box: RefObject<HTMLDivElement | null>, model: InfraMapModel, s
         });
       }
 
+      // r8: collapse the merged Linux→HDD drops into one line (worst motion wins), and in the reduced map no endpoint dots
+      const mergedTitles = new Map<string, string>();
+      {
+        const rank: Record<string, number> = { bad: 4, warn: 3, run: 2, live: 1 };
+        const seen = new Map<string, Plan>();
+        const keep: Plan[] = [];
+        for (const p of plans) {
+          if (!p.merged) { keep.push(p); continue; }
+          const prev = seen.get(p.merged);
+          mergedTitles.set(p.merged, [mergedTitles.get(p.merged), p.f.def.short].filter(Boolean).join(' · '));
+          if (!prev) { seen.set(p.merged, p); keep.push(p); continue; }
+          if ((rank[p.f.motion] ?? 0) > (rank[prev.f.motion] ?? 0)) prev.f = p.f;
+        }
+        plans.length = 0;
+        plans.push(...keep);
+      }
       // labels: on the longest horizontal run inside the lane (else anywhere), the plan or the move under the line
-      const paths: Wire[] = [];
+      const paths: Wire2[] = [];
       const drops = plans.filter((p) => p.drop && p.f.def.disk).sort((a, z) => a.pts[0]![0] - z.pts[0]![0]);
       const dropDisk = [...new Set(drops.map((p) => p.f.def.disk!))];
       for (const p of plans) {
@@ -1210,7 +1258,7 @@ function useWires(box: RefObject<HTMLDivElement | null>, model: InfraMapModel, s
             if (v && v[2] - v[1] > 64 && v[0] + 10 + need <= p.lane.r) label = { x: v[0] + 10, y: (v[1] + v[2]) / 2, anchor: 'start', text, sub };
           }
         }
-        paths.push({ id: f.def.id, kind: f.def.kind, lamp: f.lamp, motion: f.motion, on: on(f), moving: !!f.def.movingTo, d: roundPath(p.pts), start: p.pts[0]!, end: p.pts[p.pts.length - 1]!, label });
+        paths.push({ id: f.def.id, kind: f.def.kind, lamp: f.lamp, motion: f.motion, on: on(f), moving: !!f.def.movingTo, d: roundPath(p.pts), start: p.pts[0]!, end: p.pts[p.pts.length - 1]!, label, title: p.merged ? mergedTitles.get(p.merged) : undefined, nodots: compactBoard && (!!p.drop || !!p.merged) });
       }
       setOut({ w: b.width, h: b.height, paths });
     };
