@@ -57,7 +57,7 @@
    home's edge (Macs, Vercel) | lane | home's equipment (Linux, shelf, NAS, EVO) | lane | Seoul AWS */
 .im-board {
   position: relative; display: grid; align-items: start; column-gap: 0; row-gap: 16px;
-  grid-template-columns: minmax(184px, 212px) minmax(112px, 1fr) minmax(296px, 344px) minmax(160px, 1.5fr) minmax(244px, 268px);
+  grid-template-columns: minmax(196px, 220px) minmax(64px, 1fr) minmax(560px, 2.6fr) minmax(64px, 1.1fr) minmax(244px, 268px);
   grid-template-areas: "hh hh hh ah ah" "L g1 C g2 R";
   padding: 20px 24px 28px; border: 1px solid var(--line); border-radius: 12px;
   background: var(--frame); background-image: radial-gradient(var(--line) 1px, transparent 1.5px); background-size: 24px 24px; background-position: 12px 12px;
@@ -69,7 +69,12 @@
 .im-col { position: relative; z-index: 1; display: flex; flex-direction: column; min-width: 0; }
 .im-col-l { grid-area: L; gap: 16px; padding-top: 8px; }
 .im-col-c { grid-area: C; gap: 20px; }
-.im-col-c > .im-shelf { margin-top: 36px; }
+.im-compute-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+.im-storage-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 8px; }
+.im-compute { padding: 14px 14px; gap: 10px; min-width: 0; }
+.im-compute .im-pn { font-size: var(--fs-lg); }
+.im-compute .im-meters { grid-template-columns: max-content minmax(24px, 1fr) max-content; gap: 4px 6px; width: 100%; min-width: 0; }
+.im-compute .im-runs { flex-wrap: wrap; }
 .im-col-r { grid-area: R; gap: 20px; padding-top: 8px; }
 .im-lane-l { grid-area: g1; align-self: stretch; }
 .im-lane-r { grid-area: g2; align-self: stretch; }
@@ -390,7 +395,7 @@
 
 /* ── narrower: the detail to two columns; a phone stacks the places, drops the wires, and lists the moving lines */
 @container im (max-width: 1100px) {
-  .im-board { grid-template-columns: minmax(148px, 180px) minmax(56px, 1fr) minmax(260px, 340px) minmax(88px, 1.2fr) minmax(176px, 212px); padding: 16px 12px 20px; }
+  .im-board { grid-template-columns: minmax(148px, 180px) minmax(48px, 1fr) minmax(420px, 2fr) minmax(56px, 1fr) minmax(176px, 212px); padding: 16px 12px 20px; }
   .im-dcols { grid-template-columns: 1fr 1fr; }
   .im-dcols > div:last-child { grid-column: 1 / -1; }
   .im-hdd { grid-template-columns: 1fr; }
@@ -400,8 +405,9 @@
   .im-when { justify-self: start; white-space: normal; }
   .im-board { grid-template-columns: minmax(0, 1fr); grid-template-areas: "hh" "C" "L" "ah" "R"; gap: 16px; padding: 16px 12px 12px; background-size: 12px 12px; }
   .im-col-l, .im-col-r { padding-top: 0; }
-  .im-col-c > .im-shelf { margin-top: 0; }
   .im-col-l > .im-node { flex-direction: row; }
+  .im-compute-row { grid-template-columns: 1fr; gap: 10px; }
+  .im-storage-row { grid-template-columns: 1fr; }
   .im-lane-l, .im-lane-r, .im-wires { display: none; }
   .im-flist { display: flex; }
   .im-dcols, .im-lg { grid-template-columns: 1fr; }
@@ -420,4 +426,5 @@
 /* 디자이너 r2: 실측 실패 때는 카드마다 긴 안내를 반복하지 않고, 빗금 대신 칸 바탕. 리눅스 서버 카드는 항상 단색. */
 .im-w[data-lamp="none"] { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--muted); background: var(--bg-raised); }
 .im[data-read="error"] .im-plate,
-.im-plate.im-linux[data-lamp="none"] { background: var(--bg-raised); background-image: none; border-style: solid; }
+.im-plate.im-linux[data-lamp="none"],
+.im-plate.im-compute[data-lamp="none"] { background: var(--bg-raised); background-image: none; border-style: solid; }
