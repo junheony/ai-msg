@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 import type { InfraView } from '../../shared/infra-health';
-import { MOTION_SAY, MOVING_SAY, buildInfraMap, runWord, specShort, stamp, type FlowLive, type FlowMotion, type InfraMapModel, type Lamp, type LoadBar, type Meter, type NodeLive, type NodeShape, type VercelDef } from './infraMap';
+import { MOTION_SAY, MOVING_SAY, buildInfraMap, runWord, specShort, stamp, type FlowLive, type FlowMotion, type InfraMapModel, type Lamp, type LoadBar, type Meter, type NodeLive, type NodeShape, type VercelDef } from './infra-map-model';
 import { relTime } from './time';
 import './infra-map.css';
 
@@ -53,11 +53,9 @@ export function InfraMap({ view, now, onOpenCards }: { view: InfraView | null | 
             </g>
           ))}
         </svg>
-        <h3 className="im-zh im-zh-home">집<span>리눅스 서버에 거의 모든 일이 몰려 있어요</span></h3>
+        <h3 className="im-zh im-zh-home">집<span>리눅스와 맥이 집의 계산을 나눠요</span></h3>
         <h3 className="im-zh im-zh-aws">서울 AWS<span>수집·감시, 옮겨 가는 서버</span></h3>
         <div className="im-col im-col-l">
-          <Node n={node('macbook')} {...P} />
-          <Node n={node('macmini')} {...P} />
           <div className="im-web" aria-label="Vercel">
             <h4 className="im-sh">Vercel<span>웹 7개 · 배포 상태 측정 안 함</span></h4>
             <ul className="im-vl">
@@ -67,10 +65,15 @@ export function InfraMap({ view, now, onOpenCards }: { view: InfraView | null | 
         </div>
         <div className="im-lane im-lane-l" aria-hidden="true" />
         <div className="im-col im-col-c">
-          <Linux n={node('linux')} {...P} />
-          <Shelf n={node('hdd')} {...P} />
-          <NasPlate n={node('nas')} {...P} />
-          <LlmPlate n={node('evo')} {...P} />
+          <div className="im-compute-row" aria-label="집 계산 장비">
+            <Compute n={node('macbook')} {...P} />
+            <Compute n={node('linux')} {...P} />
+            <Compute n={node('macmini')} {...P} />
+          </div>
+          <div className="im-storage-row">
+            <NasPlate n={node('nas')} {...P} />
+            <Shelf n={node('hdd')} {...P} />
+          </div>
         </div>
         <div className="im-lane im-lane-r" aria-hidden="true" />
         <div className="im-col im-col-r">
@@ -256,7 +259,7 @@ function Vital({ n }: { n: NodeLive }) {
   const hot = n.meters.filter((m) => m.hot);
   if (hot.length) return <Meters ms={hot} lamp={n.lamp} />;
   const cpu = n.meters.find((m) => m.k === 'CPU');
-  const mem = n.meters.find((m) => m.k === '메모리');
+  const mem = n.meters.find((m) => m.k === '메모리' || m.k === '메모리 남음');
   if (!cpu && !mem) return null;
   return <span className="im-vit num">{cpu && <>CPU <b>{cpu.v}</b></>}{cpu && mem && ' · '}{mem && <>메모리 <b>{mem.v.replace(' 남음', '')}</b> 남음</>}</span>;
 }
@@ -305,7 +308,7 @@ function Face({ n, now, children, className, tag }: PlateP & { children: ReactNo
   return (
     <>
       <span className="im-fh">
-        <Glyph shape={n.def.shape} lamp={n.lamp} size={className === 'im-linux' ? 44 : 36} />
+        <Glyph shape={n.def.shape} lamp={n.lamp} size={className === 'im-linux' || className === 'im-compute' ? 44 : 36} />
         <Top n={n} now={now} tag={tag} />
       </span>
       {children}
@@ -313,12 +316,14 @@ function Face({ n, now, children, className, tag }: PlateP & { children: ReactNo
   );
 }
 
-function Linux(p: PlateP) {
+/** A first-class home computer — Linux, the MacBook and the Mac mini share this plate. */
+function Compute(p: PlateP) {
   const { n, sel, onPick } = p;
   const bots = [...new Map(n.def.runs.map((r) => [r.bot, r])).values()];
+  const home = n.def.id === 'linux' ? 'im-linux' : n.def.id === 'macbook' ? 'im-macbook' : 'im-macmini';
   return (
-    <button className="im-plate im-linux" {...plateProps(n, sel, onPick)}>
-      <Face {...p} className="im-linux">
+    <button className={`im-plate im-compute ${home}`} {...plateProps(n, sel, onPick)}>
+      <Face {...p} className="im-compute">
         {n.load ? <Load l={n.load} lamp={n.lamp} /> : null}
         <Meters ms={n.meters} lamp={n.lamp} />
         <Why n={n} />
@@ -357,38 +362,7 @@ function Shelf(p: PlateP) {
 const perS = (n: number) => `${n >= 100 ? Math.round(n) : n.toFixed(1)}`;
 /** 「슬롯 1/2」: how many of the model server's request slots are generating right now, in words. */
 export const slotText = (r: { busy: number | null; slots: number | null }) => `슬롯 ${r.busy ?? 0}/${r.slots ?? '?'}`;
-/** EVO: one line per model — its slots in words (생성 중 when one is busy), and a speed that says which speed it is. */
-function LlmPlate(p: PlateP) {
-  const { n, sel, onPick } = p;
-  return (
-    <button className="im-plate im-box" {...plateProps(n, sel, onPick)}>
-      <Face {...p}>
-        {n.llm && n.llm.length > 0 ? (
-          <span className="im-mrows">
-            {n.llm.map((r) => (
-              <span key={r.name} className="im-mrow" data-lamp={r.lamp} data-busy={r.busy ? '1' : '0'}>
-                <span className="im-mn">{r.name}</span>
-                {r.up ? (
-                  <span className="im-mv num">
-                    <span className="im-slot" data-busy={r.busy ? '1' : '0'}>{slotText(r)}{r.busy ? ' 생성 중' : ''}</span>
-                    {r.busy && r.nowPerS !== null ? <> · <b>{perS(r.nowPerS)}</b>/초</> : r.avgPerS !== null ? <> · 평균 <b>{perS(r.avgPerS)}</b>/초</> : null}
-                  </span>
-                ) : <span className="im-mv" data-lamp="bad">응답 없음</span>}
-              </span>
-            ))}
-          </span>
-        ) : <Why n={{ ...n, at: null }} />}
-        {n.issues[0] && n.lamp === 'bad' && !n.llm?.length && <span className="im-iss" data-tone="bad">{n.issues[0].say}</span>}
-        <span className="im-foot">
-          {n.blind && <span className="im-blind">CPU·메모리·디스크 측정 안 됨</span>}
-          <SpecLine n={n} />
-        </span>
-      </Face>
-    </button>
-  );
-}
-
-/** NAS: one line per mounted share with a thin fill bar; nothing mounted yet = 연결 전, said calmly, with what is coming. */
+/** NAS: one line per mounted share with a thin fill bar; nothing mounted = 연결이 아직 없음. */
 function NasPlate(p: PlateP) {
   const { n, sel, onPick } = p;
   return (
@@ -467,7 +441,7 @@ function FlowList({ model }: { model: InfraMapModel }) {
 
 /* ───────── the opened machine ───────── */
 
-const CARD_OF: Record<string, string | null> = { hdd: 'ib-backup', nas: 'ib-tailnet', evo: 'ib-tailnet', s3: null, watch: 'ib-sec-aws' };
+const CARD_OF: Record<string, string | null> = { hdd: 'ib-backup', nas: 'ib-tailnet', s3: null, watch: 'ib-sec-aws' };
 
 /** 「오늘 04:00」 · 「내일 03:23」 · 「12/13 01:00」 — short enough for a table cell (Seoul time). */
 const KST_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -684,7 +658,7 @@ function NasBody({ n, model, now }: { n: NodeLive; model: InfraMapModel; now: nu
       <Blind n={n} />
       {plans.length > 0 && (
         <section className="im-plans" data-testid="im-nas-plans">
-          <h4>이 NAS로 올 것 <small>계획 · 아직 연결 전</small></h4>
+          <h4>이 NAS로 올 것 <small>계획</small></h4>
           <ul>{plans.map((f) => <li key={f.def.id} data-flow={f.def.id}><b>{f.def.short}</b> {f.def.say} <small>{f.def.src.doc} {f.def.src.at}</small></li>)}</ul>
         </section>
       )}
@@ -701,8 +675,11 @@ function VercelDetail({ v, onClose }: { v: VercelDef; onClose: () => void }) {
         <p>{v.what} · 담당 {v.owner}</p>
         <button type="button" className="im-x" onClick={onClose} aria-label="닫기">닫기</button>
       </div>
-      <p className="im-src" data-none="1">배포 상태는 측정 안 됨 — 허브에 Vercel 연결이 없어요</p>
-      <p className="im-quiet">{v.depSay} (구성: 인프라 정리안 12/7 08:45)</p>
+      <p className="im-src" data-none={v.id === 'trading-research-desk' && !v.broken && v.depSay.includes('정상') ? undefined : '1'}>
+        {v.id === 'trading-research-desk' ? v.depSay : '배포 상태는 측정 안 됨 — 허브에 Vercel 연결이 없어요'}
+      </p>
+      {v.id !== 'trading-research-desk' && <p className="im-quiet">{v.depSay} (구성: 인프라 정리안 12/7 08:45)</p>}
+      {v.id === 'trading-research-desk' && <p className="im-quiet">Vercel 배포 상태는 측정 안 함 — 리눅스 프록시만 실측해요 (구성: 인프라 정리안 12/7 08:45)</p>}
     </div>
   );
 }

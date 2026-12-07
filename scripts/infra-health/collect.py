@@ -6,8 +6,8 @@ Started by the user timer msg-infra-health.timer (deploy/systemd). Lightweight a
   * other computers: ONE `ssh -n -o BatchMode=yes` per host with a fixed read-only command (df / free-style /proc reads /
     vm_stat / sysctl / top -l). Only hosts that already have ssh access from this server; no key is created or copied.
   * tailnet: `tailscale status --json` (read only; no tailscale change of any kind).
-  * EVO local LLM: GET /health, /v1/models, /slots, /metrics on its two llama-servers (3 s timeout, no completions).
-  * UGREEN NAS: `timeout 5 df` on each mount under /mnt/nas (none yet = not connected).
+  * UGREEN NAS: `timeout 5 df` on fuse.rclone (and other) mounts under ~/nas and /mnt/nas.
+  * trading-research-desk: GET http://127.0.0.1:8917/api/health only (3 s, no auth, no body secrets).
 Never used here: AWS credentials, S3, restart/stop of anything, sudo. A host that cannot be read is written as
 "online: false/null + memo", never as a healthy default. Warnings are NOT decided here (the hub does, shared/infra-health.ts).
 """
@@ -48,14 +48,36 @@ BACKUP_UNITS = ["nexus-coldbackup", "nexus-backup", "aws-qbk-backup", "msg-daily
 # {"id","name","group","kind","ssh","ts"} in ~/.config/msg-infra/targets.json. Missing file = none.
 EXTRA = os.path.join(HOME, ".config/msg-infra/targets.json")
 
-# EVO (local LLM box): two llama-servers, read with plain GETs only (/health, /v1/models, /slots, /metrics) — never a
-# completion, never ssh (the tailnet policy does not allow it). The box is found by its tailnet machine name at run time;
-# its address is used for the request and never written to the file.
-LLM_TAILNET_NAME = os.environ.get("MSG_INFRA_LLM_NAME", "csnas")
-LLM_PORTS = [8080, 8081]
-# UGREEN NAS: every mount under this folder is read (df with a hard timeout so a dropped SMB share cannot hang the tick).
-# Only the mount point and fs type are read from /proc/mounts — never the source or the options (they can carry a login).
-NAS_ROOT = "/mnt/nas"
+# Local LLM box was handed over (2026-12-07). This collector no longer probes it.
+# UGREEN NAS: mounts under these folders (rclone FUSE at ~/nas/archive and ~/nas/backup, or /mnt/nas/*).
+# Only the mount point, fs type and share name are kept from /proc/mounts — never the source or the options (they can carry a login).
+NAS_ROOTS = [os.path.expanduser(os.environ.get("MSG_INFRA_NAS_ROOT", "~/nas")), "/mnt/nas"]
+# Research desk origin on this server. Loopback GET only; the URL is never written to the output file.
+DESK_HEALTH = os.environ.get("MSG_INFRA_DESK_HEALTH", "http://127.0.0.1:8917/api/health")
+
+
+
+def nas_roots():
+    out = []
+    for r in NAS_ROOTS:
+        if r and r not in out:
+            out.append(r)
+    return out
+
+
+def nas_share_name(path, roots=None):
+    """Share name for a path under ~/nas or /mnt/nas. None if the path is not a NAS share."""
+    path = (path or "").rstrip("/")
+    for root in (roots or nas_roots()):
+        root = (root or "").rstrip("/")
+        if root and path.startswith(root + "/"):
+            rest = path[len(root) + 1:]
+            if rest and "/" not in rest and re.match(r"^[\w.-]+$", rest):
+                return rest
+    m = re.search(r"/nas/([^/]+)$", path)
+    if m and re.match(r"^[\w.-]+$", m.group(1)):
+        return m.group(1)
+    return None
 
 
 def now_iso():
@@ -336,36 +358,74 @@ def llm_server(addr, port):
 
 
 def llm(tn):
-    out = {"as_of": now_iso(), "ok": False, "reason": None, "servers": []}
-    if not tn.get("ok"):
-        out["reason"] = "테일넷 목록을 못 읽어서 EVO를 찾지 못했어요"
+    """Kept in the file so an older hub can still parse the key. The box was handed over; we do not probe it."""
+    return {"as_of": now_iso(), "ok": False, "reason": "로컬 LLM 장비는 인계되어 더 이상 읽지 않아요", "servers": []}
+
+
+def desk():
+    """Read-only GET of the research-desk health endpoint on loopback. No auth, no tokens, URL not stored."""
+    import urllib.error, urllib.request
+    out = {"as_of": now_iso(), "ok": False, "up": False, "status": None, "mode": None, "reason": None}
+    url = DESK_HEALTH
+    if not re.match(r"^http://(127\.0\.0\.1|localhost)(:\d+)?/[-\w./]*$", url or ""):
+        out["reason"] = "주소가 로컬이 아니어서 건너뛰었어요"
         return out
-    box = next((d for d in tn["devices"] if d.get("_mname") == LLM_TAILNET_NAME), None)
-    if not box or not box.get("_ip"):
-        out["reason"] = "테일넷에서 EVO를 찾지 못했어요"
-        return out
-    if not box["online"]:
-        out["reason"] = "EVO가 테일넷에서 꺼져 있어요"
-        return out
-    with cf.ThreadPoolExecutor(max_workers=len(LLM_PORTS)) as ex:
-        out["servers"] = list(ex.map(lambda p: llm_server(box["_ip"], p), LLM_PORTS))
-    out["ok"] = True
+    try:
+        req = urllib.request.Request(url, method="GET", headers={"Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=3) as r:
+            out["status"] = int(getattr(r, "status", 200) or 200)
+            raw = r.read(4096)
+        body = {}
+        try:
+            body = json.loads(raw.decode("utf-8", "replace")) if raw else {}
+        except ValueError:
+            body = {}
+        if isinstance(body, dict):
+            mode = body.get("mode")
+            out["mode"] = mode if isinstance(mode, str) and len(mode) <= 40 else None
+        out["up"] = out["status"] == 200
+        out["ok"] = True
+        if not out["up"]:
+            out["reason"] = f"HTTP {out['status']}"
+    except urllib.error.HTTPError as e:
+        out["status"] = int(e.code)
+        out["ok"] = True
+        out["reason"] = f"HTTP {e.code}"
+    except Exception:
+        out["ok"] = True
+        out["reason"] = "응답 없음"
     return out
 
 
 def nas():
-    """Mounts under /mnt/nas: size, use and file-count fill, each df bounded by `timeout 5`. No mount = not connected yet."""
-    out = {"as_of": now_iso(), "ok": False, "root": os.path.isdir(NAS_ROOT), "mounts": []}
+    """Shares under ~/nas and /mnt/nas, including fuse.rclone. df is bounded by `timeout 5`. No mount = not connected."""
+    roots = nas_roots()
+    out = {"as_of": now_iso(), "ok": False, "root": any(os.path.isdir(r) for r in roots), "mounts": []}
     try:
+        live = []
         with open("/proc/mounts") as f:
-            live = sorted({(l.split()[1], l.split()[2]) for l in f if len(l.split()) > 2 and l.split()[1].startswith(NAS_ROOT + "/")})
-        live_paths = {m for m, _ in live}
-        dirs = sorted(os.path.join(NAS_ROOT, n) for n in os.listdir(NAS_ROOT)) if out["root"] else []
-        for m in dirs:
-            if m not in live_paths and os.path.isdir(m):
-                out["mounts"].append({"mount": m, "fs": None, "mounted": False, "size_gb": None, "used_gb": None, "avail_gb": None, "used_pct": None, "inode_pct": None, "note": "마운트 안 됨"})
-        for m, fs in live:
-            k = {"mount": m, "fs": fs, "mounted": True, "size_gb": None, "used_gb": None, "avail_gb": None, "used_pct": None, "inode_pct": None, "note": None}
+            for line in f:
+                p = line.split()
+                if len(p) < 3:
+                    continue
+                m, fs = p[1], p[2]
+                name = nas_share_name(m, roots)
+                if name:
+                    live.append((m, fs, name))
+        live = sorted(set(live))
+        live_paths = {m for m, _, _ in live}
+        pending = []
+        for root in roots:
+            if not os.path.isdir(root):
+                continue
+            for n in sorted(os.listdir(root)):
+                m = os.path.join(root, n)
+                if os.path.isdir(m) and m not in live_paths and nas_share_name(m, roots):
+                    pending.append(m)
+        for m in pending:
+            out["mounts"].append({"mount": m, "name": nas_share_name(m, roots), "fs": None, "mounted": False, "size_gb": None, "used_gb": None, "avail_gb": None, "used_pct": None, "inode_pct": None, "note": "마운트 안 됨"})
+        for m, fs, name in live:
+            k = {"mount": m, "name": name, "fs": fs, "mounted": True, "size_gb": None, "used_gb": None, "avail_gb": None, "used_pct": None, "inode_pct": None, "note": None}
             try:
                 r = run(["timeout", "5", "df", "-P", "-k", m], 7)
                 got = parse_df(r.stdout)
@@ -403,11 +463,12 @@ def main():
     TG = targets()
     tn = tailnet()
     online_by_ip = {d["_ip"]: d["online"] for d in tn["devices"]}
-    with cf.ThreadPoolExecutor(max_workers=len(TG) + 2) as ex:
+    with cf.ThreadPoolExecutor(max_workers=len(TG) + 3) as ex:
         fut_local = ex.submit(local_linux)
         fut_jobs = ex.submit(backup_jobs)
         fut_llm = ex.submit(llm, tn)
         fut_nas = ex.submit(nas)
+        fut_desk = ex.submit(desk)
         futs = [(t, ex.submit(remote, t)) for t in TG]
         devices = [fut_local.result()]
         for t, f in futs:
@@ -420,13 +481,13 @@ def main():
                     d["memo"] = "켜져 있는데 값을 읽지 못했어요"
             devices.append(d)
         jobs = fut_jobs.result()
-        llm_doc, nas_doc = fut_llm.result(), fut_nas.result()
+        llm_doc, nas_doc, desk_doc = fut_llm.result(), fut_nas.result(), fut_desk.result()
     for d in tn["devices"]:
         d.pop("_ip", None)
         d.pop("_mname", None)
     doc = {"schema": "msg-infra-health/1", "generated_at": now_iso(), "took_ms": int((time.time() - t0) * 1000),
            "read_only": True, "devices": devices, "tailnet": tn, "jobs": jobs,
-           "llm": llm_doc, "nas": nas_doc}
+           "llm": llm_doc, "nas": nas_doc, "desk": desk_doc}
     os.makedirs(OUT_DIR, mode=0o700, exist_ok=True)
     tmp = OUT + ".tmp"
     with open(tmp, "w") as f:

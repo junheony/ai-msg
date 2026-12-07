@@ -48,6 +48,8 @@ export interface InfraView {
   llm?: { asOf: string | null; ok: boolean; reason: string | null; servers: InfraLlmServer[] };
   /** NAS shares on this server (absent from an older collector file); empty = not connected yet */
   nas?: { asOf: string | null; ok: boolean; mounts: InfraNasMount[] };
+  /** trading-research-desk origin probe (loopback GET /api/health); absent from an older collector file */
+  desk?: { asOf: string | null; ok: boolean; up: boolean; status: number | null; mode: string | null; reason: string | null };
   /** backup jobs (absent from an older collector file: then nobody measured them) */
   jobs?: { asOf: string | null; ok: boolean; items: InfraJob[] };
   devices: InfraDevice[];
@@ -187,7 +189,7 @@ export function readDevice(o: unknown, fallbackName?: string): { slot: string | 
 const TAIL_KO: Record<string, string> = { 'max-linuxserver': '리눅스 서버', 'max-macbookpro': '맥북 M4 Max', 'max-macmini': '맥미니', 'bithumb-han': '빗썸 한 서버', 'bithumb-bswife': '빗썸 천억 서버' };
 const PINNED_NAMES = new Set(Object.keys(TAIL_KO));
 
-export interface FeedRead { asOf: string | null; devices: ReturnType<typeof readDevice>[]; tail: InfraView['tailnet'] | null; jobs: NonNullable<InfraView['jobs']> | null; llm: NonNullable<InfraView['llm']> | null; nas: NonNullable<InfraView['nas']> | null }
+export interface FeedRead { asOf: string | null; devices: ReturnType<typeof readDevice>[]; tail: InfraView['tailnet'] | null; jobs: NonNullable<InfraView['jobs']> | null; llm: NonNullable<InfraView['llm']> | null; nas: NonNullable<InfraView['nas']> | null; desk: NonNullable<InfraView['desk']> | null }
 
 /** The collector's `llm` block. A server that did not answer is `up: false`; unknown numbers stay null. */
 export function readLlm(v: unknown, fallbackAsOf: string | null): NonNullable<InfraView['llm']> | null {
@@ -206,21 +208,44 @@ export function readLlm(v: unknown, fallbackAsOf: string | null): NonNullable<In
   return { asOf: iso(v.as_of) ?? fallbackAsOf, ok: v.ok === true, reason: strOf(v.reason, 120), servers };
 }
 
-/** The collector's `nas` block: mounts under /mnt/nas only. */
+/** Share name for a NAS mount: an explicit `name`, or the last path segment under .../nas/. */
+export function nasShareName(mount: string, name?: string | null): string | null {
+  const given = (name ?? '').trim();
+  if (given && /^[\w.-]+$/.test(given)) return given;
+  const m = mount.trim().match(/(?:^|\/)nas\/([^/]+)\/?$/);
+  return m && /^[\w.-]+$/.test(m[1]!) ? m[1]! : null;
+}
+
+/** The collector's `nas` block: shares under ~/nas or /mnt/nas (rclone FUSE included). */
 export function readNas(v: unknown, fallbackAsOf: string | null): NonNullable<InfraView['nas']> | null {
   if (!isObj(v)) return null;
   const mounts = (Array.isArray(v.mounts) ? v.mounts : []).slice(0, 12).flatMap((x): InfraNasMount[] => {
     if (!isObj(x)) return [];
     const mount = strOf(x.mount, 80);
-    if (!mount || !/^\/mnt\/nas\/[^/]/.test(mount)) return [];
-    const name = mount.slice('/mnt/nas/'.length);
+    if (!mount) return [];
+    const name = nasShareName(mount, strOf(x.name, 40));
+    if (!name) return [];
     return [{ mount, name, mounted: x.mounted !== false, sizeGb: round1(gbOf(x.size_gb)), usedGb: round1(gbOf(x.used_gb)), availGb: round1(gbOf(x.avail_gb)), usedPct: round1(numOf(x.used_pct)), inodePct: round1(numOf(x.inode_pct)), note: strOf(x.note, 60) }];
   });
   return { asOf: iso(v.as_of) ?? fallbackAsOf, ok: v.ok === true, mounts };
 }
+
+/** The collector's `desk` block: loopback health of trading-research-desk. */
+export function readDesk(v: unknown, fallbackAsOf: string | null): NonNullable<InfraView['desk']> | null {
+  if (!isObj(v)) return null;
+  const status = numOf(v.status);
+  return {
+    asOf: iso(v.as_of) ?? fallbackAsOf,
+    ok: v.ok === true,
+    up: v.up === true,
+    status: status !== null && status >= 0 ? Math.round(status) : null,
+    mode: strOf(v.mode, 40),
+    reason: strOf(v.reason, 120),
+  };
+}
 /** A whole feed file → device records (+ the tailnet when it is MSG's own file). Anything else → no devices. */
 export function readFeed(doc: unknown, fileMtimeIso: string | null): FeedRead {
-  const out: FeedRead = { asOf: null, devices: [], tail: null, jobs: null, llm: null, nas: null };
+  const out: FeedRead = { asOf: null, devices: [], tail: null, jobs: null, llm: null, nas: null, desk: null };
   let list: unknown[] = [];
   let top: Record<string, unknown> = {};
   if (Array.isArray(doc)) list = doc;
@@ -259,6 +284,7 @@ export function readFeed(doc: unknown, fileMtimeIso: string | null): FeedRead {
   }
   out.llm = readLlm(top.llm, out.asOf);
   out.nas = readNas(top.nas, out.asOf);
+  out.desk = readDesk(top.desk, out.asOf);
   return out;
 }
 
@@ -330,7 +356,7 @@ export function buildInfraView(own: FeedInput, quant: FeedInput, nowMs: number):
   const tailPinnedOffline = tailDevices.filter((t) => t.pinned && !t.online).length;
   return {
     generatedAt: new Date(nowMs).toISOString(), devices, tailnet, sources, ...(feeds.msg.jobs ? { jobs: feeds.msg.jobs } : {}),
-    ...(feeds.msg.llm ? { llm: feeds.msg.llm } : {}), ...(feeds.msg.nas ? { nas: feeds.msg.nas } : {}),
+    ...(feeds.msg.llm ? { llm: feeds.msg.llm } : {}), ...(feeds.msg.nas ? { nas: feeds.msg.nas } : {}), ...(feeds.msg.desk ? { desk: feeds.msg.desk } : {}),
     summary: { warnings: warnings + tailPinnedOffline, devicesWithWarn: devices.filter((d) => d.warnings.length > 0).length + (tailPinnedOffline > 0 ? 1 : 0), tailOnline: tailDevices.filter((t) => t.online).length, tailTotal: tailDevices.length, tailPinnedOffline },
   };
 }

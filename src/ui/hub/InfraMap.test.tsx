@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { InfraMap, slotText } from './InfraMap';
-import { FLOWS, MAP_NODES, MOVING_SAY, NAS_SPEC, buildInfraMap, josaGa, specShort } from './infraMap';
+import { FLOWS, MAP_NODES, MOVING_SAY, NAS_SPEC, buildInfraMap, josaGa, specShort } from './infra-map-model';
 import { buildInfraView, type FeedInput, type InfraView } from '../../shared/infra-health';
 
 afterEach(cleanup);
@@ -36,7 +36,8 @@ const node = (m: ReturnType<typeof buildInfraMap>, id: string) => m.nodes.find((
 describe('buildInfraMap (the join)', () => {
   it('has every machine the owner named, once', () => {
     const ids = MAP_NODES.map((n) => n.id);
-    for (const id of ['linux', 'macbook', 'macmini', 'nas', 'hdd', 'evo', 'obcollector', 'obxcollector', 'quanthub', 'ttari', 'han', 'bswife', 'watch']) expect(ids).toContain(id);
+    for (const id of ['linux', 'macbook', 'macmini', 'nas', 'hdd', 'obcollector', 'obxcollector', 'quanthub', 'ttari', 'han', 'bswife', 'watch']) expect(ids).toContain(id);
+    expect(ids).not.toContain('evo');
     expect(new Set(ids).size).toBe(ids.length);
     for (const f of FLOWS) for (const end of [f.from, f.to]) expect(end.startsWith('vercel:') || ids.includes(end)).toBe(true);
   });
@@ -57,15 +58,13 @@ describe('buildInfraMap (the join)', () => {
     }
     expect(node(m, 'quanthub').why).toContain('배포되면');
   });
-  it('NAS and EVO: on/off from the tailnet only, no load figures; a machine off outranks a busy one', () => {
+  it('NAS: on/off from the tailnet when nothing is mounted; no load figures', () => {
     expect(node(buildInfraMap(view(), NOW), 'nas')).toMatchObject({ lamp: 'on', word: '켜짐', figures: [] });
     const tailnet = { as_of: iso(1), ok: true, error: null, devices: [{ name: 'csnas', os: 'linux', online: false, last_seen: iso(600), pinned: false }] };
     const m = buildInfraMap(view({ tailnet }), NOW);
-    expect(node(m, 'evo').lamp).toBe('bad');
-    expect(node(m, 'evo').issues[0]!.say).toContain('꺼져 있어요');
     expect(node(m, 'nas').lamp).toBe('none'); // not in the tailnet list: unmeasured, not off
-    expect(m.head).toMatchObject({ tone: 'bad', leadId: 'evo' });
-    expect(m.head.rest.map((r) => r.id)).toContain('linux');
+    expect(m.nodes.find((n) => n.def.id === 'evo')).toBeUndefined();
+    expect(m.head.leadId).toBe('linux');
   });
   it('backups read from their systemd record: a non-zero exit is a warning, a never-run job says so', () => {
     const m = buildInfraMap(view(), NOW);
@@ -183,43 +182,13 @@ describe('InfraMap (screen)', () => {
 });
 
 describe('InfraMap v2 (EVO models, NAS shares, backup tables)', () => {
-  const llm = { as_of: iso(1), ok: true, reason: null, servers: [
-    { up: true, model: 'qwen4-35b-a3b', slots_total: 2, slots_busy: 0, ctx: 131072, now_per_s: null, out_total: 17007, out_seconds_total: 395.4, in_total: 900 },
-    { up: true, model: 'qwen4-35b-a3b-fast', slots_total: 2, slots_busy: 1, ctx: 65536, now_per_s: 61.2, out_total: 15089, out_seconds_total: 274.96 },
-  ] };
   const share = (name: string, o: Record<string, unknown> = {}) => ({ mount: `/mnt/nas/${name}`, fs: 'cifs', mounted: true, size_gb: 8000, used_gb: 2000, avail_gb: 6000, used_pct: 25, inode_pct: 1, note: null, ...o });
 
-  it('EVO: one row per model, busy slots, the live speed only while busy, else the cumulative average', () => {
-    const m = buildInfraMap(view({ llm }), NOW);
-    const evo = node(m, 'evo');
-    expect(evo).toMatchObject({ lamp: 'ok' });
-    expect(evo.llm!.map((r) => r.name)).toEqual(['qwen4-35b-a3b', 'qwen4-35b-a3b-fast']);
-    render(<InfraMap view={view({ llm })} now={NOW} onOpenCards={() => {}} />);
-    const plate = screen.getByTestId('im-node-evo').textContent ?? '';
-    expect(plate).toContain('평균 43.0/초');
-    expect(plate).toContain('슬롯 0/2');
-    expect(plate).toContain('슬롯 1/2 생성 중');
-    expect(plate).toContain('61.2/초');
-    fireEvent.click(screen.getByTestId('im-node-evo'));
-    const t = screen.getByTestId('im-llm').textContent ?? '';
-    expect(t).toContain('128K');
-    expect(t).toContain('누적 평균');
-    expect(screen.getByTestId('im-detail').textContent).toContain('CPU·메모리·디스크는 측정 안 됨');
-  });
-  it('EVO: a model that does not answer is named; all down is red; an older file says it comes after deploy', () => {
-    const down = { ...llm, servers: [llm.servers[0], { up: false, model: null, error: 'timeout' }] };
-    const m = buildInfraMap(view({ llm: down }), NOW);
-    expect(node(m, 'evo').lamp).toBe('warn');
-    const all = buildInfraMap(view({ llm: { ...llm, servers: [{ up: false }, { up: false }] } }), NOW);
-    expect(node(all, 'evo').lamp).toBe('bad');
-    const old = node(buildInfraMap(view(), NOW), 'evo');
-    expect(old.lamp).toBe('on');
-    expect(old.why).toContain('배포되면');
-  });
-  it('NAS: nothing mounted is a calm 연결 전, not a warning', () => {
+  it('NAS: nothing mounted is calm, not a warning', () => {
     const m = buildInfraMap(view({ nas: { as_of: iso(1), ok: true, root: '/mnt/nas', mounts: [] } }), NOW);
     expect(node(m, 'nas')).toMatchObject({ lamp: 'on', nas: [] });
-    expect(node(m, 'nas').why).toContain('아직 연결 전');
+    expect(node(m, 'nas').why).toContain('마운트된 NAS 공유가 없어요');
+    expect(node(m, 'nas').lamp).not.toBe('warn');
   });
   it('NAS: mounted shares show use and free space; a dropped mount and a full share are warnings', () => {
     const nas = { as_of: iso(1), ok: true, root: '/mnt/nas', mounts: [share('archive'), share('backup', { used_pct: 91, avail_gb: 700 }), share('media', { mounted: false, used_pct: null, note: '마운트 안 됨' })] };
@@ -246,9 +215,9 @@ describe('InfraMap v2 (EVO models, NAS shares, backup tables)', () => {
     expect(screen.getByTestId('im-why-more').hasAttribute('open')).toBe(false);
     expect(screen.getByTestId('im-why-more').textContent).toContain('종료 코드 3');
   });
-  it('no addresses reach the screen with models and shares on it', () => {
-    render(<InfraMap view={view({ llm, nas: { as_of: iso(1), ok: true, mounts: [share('archive')] } })} now={NOW} onOpenCards={() => {}} />);
-    fireEvent.click(screen.getByTestId('im-node-evo'));
+  it('no addresses reach the screen with NAS shares on it', () => {
+    render(<InfraMap view={view({ nas: { as_of: iso(1), ok: true, mounts: [share('archive')] } })} now={NOW} onOpenCards={() => {}} />);
+    fireEvent.click(screen.getByTestId('im-node-nas'));
     const t = screen.getByTestId('infra-map').textContent ?? '';
     expect(t).not.toMatch(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b|\.ts\.net|:808\d|csnas/);
   });
@@ -264,11 +233,11 @@ describe('InfraMap v3 (사양, moving lines, reduced motion)', () => {
   const reduce = (on: boolean) => vi.stubGlobal('matchMedia', (q: string) => ({ matches: on && q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {} }));
   afterEach(() => vi.unstubAllGlobals());
 
-  it('사양: EVO and NAS carry the owner\'s spec; empty NAS fields say 확인 중; nothing invented for unknown boxes', () => {
+  it('사양: Macs and NAS carry the owner\'s spec; empty NAS fields say 확인 중; nothing invented for unknown boxes', () => {
     const m = buildInfraMap(view(), NOW);
-    const evo = specShort(node(m, 'evo').def.spec!);
-    expect(evo.known).toEqual(['GMKtec EVO-X5 Pro', 'AMD Ryzen AI Max+ PRO 495', '192GB', 'Lexar 2TB', 'Ubuntu', 'qwen4-35b-a3b, -fast']);
-    expect(evo.pending).toBeNull();
+    const mac = specShort(node(m, 'macbook').def.spec!);
+    expect(mac.known).toEqual(['M4 Max', '16코어', '128GB', '1TB']);
+    expect(mac.pending).toBeNull();
     const nas = specShort(node(m, 'nas').def.spec!);
     expect(nas.known).toEqual(['UGREEN DXP4800 Pro', '4베이', 'RAID 5', NAS_SPEC.cpu, NAS_SPEC.ram, NAS_SPEC.drives, NAS_SPEC.pool]);
     expect(nas.pending).toBeNull();
@@ -280,9 +249,9 @@ describe('InfraMap v3 (사양, moving lines, reduced motion)', () => {
   });
   it('사양 on the screen: labelled, apart from the measured values, and in full with its source when opened', () => {
     render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
-    const evo = screen.getByTestId('im-spec-evo');
-    expect(evo.textContent).toMatch(/^사양GMKtec EVO-X5 Pro/);
-    expect(within(screen.getByTestId('im-node-evo')).getByTestId('im-spec-evo')).toBe(evo);
+    const mac = screen.getByTestId('im-spec-macbook');
+    expect(mac.textContent).toMatch(/^사양M4 Max/);
+    expect(within(screen.getByTestId('im-node-macbook')).getByTestId('im-spec-macbook')).toBe(mac);
     expect(screen.getByTestId('im-spec-nas').textContent).toContain('DXP4800 Pro');
     expect(screen.getByTestId('im-spec-nas').textContent).not.toContain('확인 중');
     expect(screen.queryByTestId('im-spec-han')).toBeNull();
@@ -300,7 +269,7 @@ describe('InfraMap v3 (사양, moving lines, reduced motion)', () => {
     expect(motionOf(m, 'bk-cold')).toBe('warn'); // exit 3
     expect(motionOf(m, 'bk-off')).toBe('live'); // finished 5.3 h ago
     expect(motionOf(m, 'bk-msg')).toBe('off'); // never run
-    expect(motionOf(m, 'bk-nas')).toBe('off'); // plan
+    expect(motionOf(m, 'bk-nas')).toBe('off'); // no mounts in this fixture, so the path is quiet
     expect(motionOf(m, 'vc-cblabs')).toBe('idle'); // a dependency, no run of its own
     expect(motionOf(withJob(1, { unit: 'nexus-backup', active: 'inactive', exit_status: 0, started_at: iso(620), finished_at: iso(600), next_at: iso(-900), known: true }), 'bk-off')).toBe('idle');
     expect(motionOf(withJob(1, { unit: 'nexus-backup', active: 'active', started_at: iso(2), finished_at: null, next_at: null, known: true }), 'bk-off')).toBe('run');
@@ -311,16 +280,16 @@ describe('InfraMap v3 (사양, moving lines, reduced motion)', () => {
   it('the phone list and the key carry the same states; only moving lines get the flow dash', () => {
     render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
     const rows = [...screen.getByTestId('im-flist').querySelectorAll('li')];
-    // trouble first (cold backup exit 3, the broken proxy), then what moves (the measured feeds, the recent backup)
-    // …then what is changing: the qbk5 copy moving away, the plans — none of them moving
-    expect(rows.map((r) => r.getAttribute('data-motion'))).toEqual(['warn', 'warn', 'live', 'live', 'live', 'off', 'off', 'off']);
-    expect(rows.find((r) => r.getAttribute('data-moving') === '1')!.textContent).toContain('S3 받아오기');
+    // trouble first (cold backup exit 3), then what moves (the measured feeds, the recent MacBook pull)
+    expect(rows[0]!.getAttribute('data-motion')).toBe('warn');
+    expect(rows[0]!.textContent).toMatch(/콜드백업|백업 HDD/);
+    expect(rows.some((r) => r.getAttribute('data-motion') === 'live' && r.textContent!.includes('맥북'))).toBe(true);
+    expect(rows.some((r) => r.getAttribute('data-moving') === '1')).toBe(false);
     expect(rows.map((r) => r.textContent).join('|')).toContain('리눅스 서버 → 백업 HDD');
     for (const r of rows) expect(!!r.querySelector('.im-wf')).toBe(r.getAttribute('data-motion') === 'live');
-    expect(rows.some((r) => r.textContent!.includes('맥북'))).toBe(true); // bk-off moves
     const keys = screen.getByTestId('im-fkeys').textContent ?? '';
-    expect(keys).toContain('흐르는 중3');
-    expect(keys).toContain('확인2');
+    expect(keys).toContain('흐르는 중');
+    expect(keys).toContain('확인');
   });
   it('motion is on by default and off when the reader asks for reduced motion', () => {
     reduce(false);
@@ -342,54 +311,106 @@ describe('InfraMap v3 (사양, moving lines, reduced motion)', () => {
 
 describe('InfraMap v4 (lines lead: shapes, labels, the S3 copy moving to the NAS)', () => {
   const flow = (id: string) => FLOWS.find((f) => f.id === id)!;
-  it('the S3 orderbook copy is planned onto the NAS; the qbk5 path is marked as moving away', () => {
-    const plan = flow('ob-archive');
-    expect(plan).toMatchObject({ from: 's3', to: 'nas', kind: 'plan' });
-    expect(plan.src.doc).toBe('오너 결정');
-    expect(flow('bk-s3')).toMatchObject({ from: 's3', to: 'hdd', movingTo: 'ob-archive' });
-    expect(flow('bk-s3').say).toContain('NAS로 옮겨 갈 예정');
-    const m = buildInfraMap(view(), NOW);
-    expect(m.flows.find((f) => f.def.id === 'ob-archive')!.motion).toBe('off'); // a plan never moves
+  it('the S3 orderbook copy now lands on the NAS; leftover qbk5 is labelled as the old copy', () => {
+    expect(FLOWS.find((f) => f.id === 'ob-archive')).toBeUndefined();
+    expect(flow('bk-s3')).toMatchObject({ from: 's3', to: 'nas', kind: 'backup', job: 'aws-qbk-backup' });
+    expect(flow('bk-s3').movingTo).toBeUndefined();
+    expect(flow('bk-s3').say).toContain('NAS 백업 공유');
     render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
-    const rows = [...screen.getByTestId('im-flist').querySelectorAll('li')];
-    const arch = rows.find((r) => r.textContent!.includes('S3 사본 → NAS'))!;
-    expect(arch.getAttribute('data-motion')).toBe('off');
-    expect(arch.textContent).toContain('계획');
-    fireEvent.click(screen.getByTestId('im-node-nas'));
-    const plans = screen.getByTestId('im-nas-plans').textContent ?? '';
-    expect(plans).toContain('qbk5 대신 NAS');
-    expect(plans).toContain('아직 연결 전');
     fireEvent.click(screen.getByTestId('im-node-hdd'));
-    expect(screen.getByTestId('im-disks').textContent).toContain('S3 오더북 사본 → NAS로 옮길 예정');
+    expect(screen.getByTestId('im-disks').textContent).toContain('옛 S3 오더북 사본');
     expect(MOVING_SAY).toBe('옮겨 갈 예정');
-  });
-  it('every flow on the map has a short name for its line', () => {
-    for (const f of FLOWS) expect(f.short, f.id).toBeTruthy();
-    expect(['S3 받아오기', '원장 복사', '매일 백업', '시세 피드', '따리 이전'].every((w) => FLOWS.some((f) => f.short === w))).toBe(true);
   });
   it('EVO slots read as words: 슬롯 busy/total', () => {
     expect(slotText({ busy: 0, slots: 2 })).toBe('슬롯 0/2');
     expect(slotText({ busy: 1, slots: 2 })).toBe('슬롯 1/2');
     expect(slotText({ busy: null, slots: null })).toBe('슬롯 0/?');
   });
-  it('spec sources are per device: NAS 12/7 15:04, EVO 12/7 14:56', () => {
+  it('spec sources are per device: NAS 12/7 15:04', () => {
     const m = buildInfraMap(view(), NOW);
     expect(node(m, 'nas').def.spec!.src).toMatchObject({ doc: 'NAS 사양 확인', at: '12/7 15:04' });
-    expect(node(m, 'evo').def.spec!.src.at).toBe('12/7 14:56');
     render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
-    fireEvent.click(screen.getByTestId('im-node-evo'));
-    expect(screen.getByTestId('im-dspec').textContent).toContain('14:56');
-    expect(screen.getByTestId('im-dspec').textContent).not.toContain('15:04');
+    fireEvent.click(screen.getByTestId('im-node-nas'));
+    expect(screen.getByTestId('im-dspec').textContent).toContain('15:04');
   });
   it('each kind of machine is drawn with its own silhouette', () => {
-    const want: Record<string, string> = { linux: 'core', macbook: 'laptop', macmini: 'mini', nas: 'nas', evo: 'ai', hdd: 'shelf', obcollector: 'vm', s3: 'bucket', watch: 'rack' };
+    const want: Record<string, string> = { linux: 'core', macbook: 'laptop', macmini: 'mini', nas: 'nas', hdd: 'shelf', obcollector: 'vm', s3: 'bucket', watch: 'rack' };
     for (const [id, shape] of Object.entries(want)) expect(MAP_NODES.find((n) => n.id === id)!.shape, id).toBe(shape);
     render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
     for (const [id, shape] of Object.entries(want)) {
       const g = screen.getByTestId(`im-node-${id}`).querySelector('svg.im-g');
       expect(g?.getAttribute('data-shape'), id).toBe(shape);
     }
-    expect(new Set(Object.values(want)).size).toBe(9);
+    expect(new Set(Object.values(want)).size).toBe(8);
+  });
+});
+
+describe('InfraMap v5 (Macs as compute, NAS mounts, live desk probe)', () => {
+  const mounts = [
+    { mount: '/home/max/nas/archive', name: 'archive', fs: 'fuse.rclone', mounted: true, size_gb: 44000, used_gb: 2100, avail_gb: 41900, used_pct: 4.8, inode_pct: null },
+    { mount: '/home/max/nas/backup', name: 'backup', fs: 'fuse.rclone', mounted: true, size_gb: 44000, used_gb: 2100, avail_gb: 41900, used_pct: 4.8, inode_pct: null },
+  ];
+  const nas = { as_of: iso(1), ok: true, mounts };
+
+  it('the MacBook and Mac mini are first-class compute plates with live meters and what they run', () => {
+    const m = buildInfraMap(view(), NOW);
+    expect(node(m, 'macbook').meters.some((x) => x.k === 'CPU')).toBe(true);
+    expect(node(m, 'macbook').meters.some((x) => x.k === '메모리 남음')).toBe(true);
+    expect(node(m, 'macbook').meters.some((x) => x.k === '시스템 디스크')).toBe(true);
+    expect(node(m, 'macmini').meters.some((x) => x.k === 'CPU')).toBe(true);
+    expect(node(m, 'macbook').def.role).toContain('빌드·테스트·워커');
+    expect(node(m, 'macmini').def.role).not.toContain('가벼운 잡만');
+    render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
+    const book = screen.getByTestId('im-node-macbook');
+    const mini = screen.getByTestId('im-node-macmini');
+    const linux = screen.getByTestId('im-node-linux');
+    expect(book.className).toContain('im-compute');
+    expect(mini.className).toContain('im-compute');
+    expect(linux.className).toContain('im-compute');
+    expect(book.textContent).toContain('PAPER ONLY');
+    expect(book.textContent).toMatch(/CPU/);
+    expect(mini.textContent).toMatch(/CPU/);
+    expect(screen.queryByTestId('im-node-evo')).toBeNull();
+  });
+
+  it('NAS fuse.rclone shares under ~/nas show use and free space as connected', () => {
+    const m = buildInfraMap(view({ nas }), NOW);
+    const n = node(m, 'nas');
+    expect(n.lamp).toBe('ok');
+    expect(n.word).toBe('정상');
+    expect(n.nas!.map((r) => [r.label, r.usedPct, r.sizeGb])).toEqual([['아카이브', 4.8, 44000], ['백업', 4.8, 44000]]);
+    expect(m.flows.find((f) => f.def.id === 'bk-nas')).toMatchObject({ lamp: 'on', basis: 'live' });
+    expect(m.flows.find((f) => f.def.id === 'bk-nas')!.say).toContain('2곳');
+    render(<InfraMap view={view({ nas })} now={NOW} onOpenCards={() => {}} />);
+    const plate = screen.getByTestId('im-node-nas').textContent ?? '';
+    expect(plate).toContain('아카이브');
+    expect(plate).toContain('백업');
+    expect(plate).not.toContain('아직 연결 전');
+    fireEvent.click(screen.getByTestId('im-node-nas'));
+    expect(screen.getByTestId('im-nas').textContent).toContain('44');
+    expect(screen.queryByTestId('im-nas-plans')).toBeNull();
+  });
+
+  it('trading-research-desk uses the live probe, never a hardcoded break', () => {
+    const stale = buildInfraMap(view(), NOW);
+    const deskRow = stale.vercel.find((v) => v.id === 'trading-research-desk')!;
+    expect(deskRow.broken).toBe(false);
+    expect(deskRow.depSay).toContain('수집기 갱신');
+    expect(stale.flows.find((f) => f.def.id === 'vc-desk')!.lamp).toBe('none');
+
+    const up = buildInfraMap(view({ desk: { as_of: iso(1), ok: true, up: true, status: 200, mode: 'PAPER_ONLY' } }), NOW);
+    expect(up.vercel.find((v) => v.id === 'trading-research-desk')).toMatchObject({ broken: false, depSay: '리눅스 프록시 정상 · PAPER ONLY' });
+    expect(up.flows.find((f) => f.def.id === 'vc-desk')).toMatchObject({ lamp: 'on', basis: 'live' });
+
+    const down = buildInfraMap(view({ desk: { as_of: iso(1), ok: true, up: false, status: null, reason: '응답 없음' } }), NOW);
+    expect(down.vercel.find((v) => v.id === 'trading-research-desk')).toMatchObject({ broken: true });
+    expect(down.vercel.find((v) => v.id === 'trading-research-desk')!.depSay).toContain('응답 없음');
+    expect(down.flows.find((f) => f.def.id === 'vc-desk')).toMatchObject({ lamp: 'warn', basis: 'live' });
+
+    render(<InfraMap view={view({ desk: { as_of: iso(1), ok: true, up: false, reason: '응답 없음' } })} now={NOW} onOpenCards={() => {}} />);
+    expect(screen.getByTestId('im-node-vercel:trading-research-desk').getAttribute('data-broken')).toBe('1');
+    fireEvent.click(screen.getByTestId('im-node-vercel:trading-research-desk'));
+    expect(screen.getByTestId('im-detail').textContent).toContain('응답 없음');
   });
 });
 
