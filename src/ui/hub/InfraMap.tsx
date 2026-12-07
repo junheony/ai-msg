@@ -1,14 +1,15 @@
-import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 import type { InfraView } from '../../shared/infra-health';
-import { buildInfraMap, stamp, type FlowLive, type InfraMapModel, type Lamp, type LoadBar, type NodeLive, type VercelDef } from './infraMap';
+import { MOTION_SAY, MOVING_SAY, buildInfraMap, runWord, specShort, stamp, type FlowLive, type FlowMotion, type InfraMapModel, type Lamp, type LoadBar, type Meter, type NodeLive, type NodeShape, type VercelDef } from './infraMap';
 import { relTime } from './time';
 import './infra-map.css';
 
 /*
- * 개요 맨 위 「인프라 구조도」 — a control-room mimic panel: three places (집 · 서울 AWS · Vercel), the machines drawn by
- * weight (the Linux server is the big plate), the HDD shelf under it, and the lines between them that carry data and
- * backups. Healthy stays plain ink; only trouble gets colour. A click opens what the machine runs and where its numbers
- * come from, with a way down to the detail cards (InfraStrip, folded under the map).
+ * 개요 맨 위 「인프라 구조도」 — a system diagram where the lines lead: thick buses between three columns (the home's edge ·
+ * the home's equipment · Seoul AWS), each line labelled with what it carries, packets moving only on lines that carry data
+ * now. The machines are small and drawn by kind (a server, a laptop, a NAS, a drive shelf, a bucket); the Linux server is
+ * the one big face. Healthy stays plain ink; only trouble gets colour. A click opens what the machine runs and where its
+ * numbers come from, with a way down to the detail cards (InfraStrip, folded under the map).
  */
 
 const KIND_SAY: Record<FlowLive['def']['kind'], string> = { feed: '데이터', backup: '백업', depends: '기대는 곳', move: '옮기는 중', plan: '계획' };
@@ -18,72 +19,101 @@ export function InfraMap({ view, now, onOpenCards }: { view: InfraView | null | 
   const [sel, setSel] = useState<string | null>(null);
   const pick = (id: string) => setSel((s) => (s === id ? null : id));
   const node = (id: string) => model.nodes.find((n) => n.def.id === id)!;
+  const root = useRef<HTMLElement>(null);
+  const motion = useMotion(root);
   const box = useRef<HTMLDivElement>(null);
   const lines = useWires(box, model, sel);
   // the opened machine sits under the map: bring it into view when one is picked
   const detail = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { if (sel) detail.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }); }, [sel]);
+  useLayoutEffect(() => { if (sel) detail.current?.scrollIntoView?.({ block: 'nearest', behavior: motion ? 'smooth' : 'auto' }); }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const selNode = sel && !sel.startsWith('vercel:') ? node(sel) : null;
   const selVercel = sel?.startsWith('vercel:') ? model.vercel.find((v) => `vercel:${v.id}` === sel) ?? null : null;
+  const P = { sel, onPick: pick, now };
+  const linked = new Set(model.flows.flatMap((f) => [f.def.from, f.def.to]));
 
   return (
-    <section className="im" data-testid="infra-map" data-read={model.read} aria-label="인프라 구조도">
+    <section className="im" ref={root} data-testid="infra-map" data-read={model.read} data-motion={motion ? 'on' : 'off'} aria-label="인프라 구조도">
       <Head model={model} now={now} onPick={(id) => setSel(id.startsWith('flow:') ? 'hdd' : id)} />
       <div className="im-board" ref={box} data-sel={sel ?? ''}>
         <svg className="im-wires" aria-hidden="true" width={lines.w} height={lines.h}>
-          <defs>
-            <marker id="im-tip" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 6 3 0 6z" /></marker>
-          </defs>
-          {lines.paths.map((p) => <path key={p.id} d={p.d} data-kind={p.kind} data-lamp={p.lamp} data-on={p.on ? '1' : '0'} markerEnd="url(#im-tip)" />)}
+          {lines.paths.map((p) => (
+            <g key={p.id} data-flow={p.id} data-kind={p.kind} data-motion={p.motion} data-on={p.on ? '1' : '0'} data-moving={p.moving ? '1' : '0'}>
+              <path className="im-wh" d={p.d} />
+              <path className="im-wt" d={p.d} />
+              {(p.motion === 'live' || p.motion === 'run') && <path className="im-wf" d={p.d} />}
+              <circle className="im-ws" cx={p.start[0]} cy={p.start[1]} r={3.5} />
+              <circle className="im-wp" cx={p.end[0]} cy={p.end[1]} r={3} />
+            </g>
+          ))}
+          {lines.paths.map((p) => p.label && (
+            <g key={`${p.id}-l`} className="im-wl" data-flow={p.id} data-motion={p.motion} data-kind={p.kind} data-on={p.on ? '1' : '0'} data-moving={p.moving ? '1' : '0'}>
+              <text x={p.label.x} y={p.label.y} textAnchor={p.label.anchor}>{p.label.text}</text>
+              {p.label.sub && <text className="im-wls" x={p.label.x} y={p.label.y + 24} textAnchor={p.label.anchor}>{p.label.sub}</text>}
+            </g>
+          ))}
         </svg>
-        <div className="im-zone im-home" aria-label="집">
-          <h3 className="im-zh">집<span>리눅스 서버에 거의 모든 일이 몰려 있어요</span></h3>
-          <div className="im-pair">
-            <Plate n={node('macbook')} sel={sel} onPick={pick} now={now} />
-            <Plate n={node('macmini')} sel={sel} onPick={pick} now={now} />
-          </div>
-          <Linux n={node('linux')} sel={sel} onPick={pick} now={now} />
-          <Shelf n={node('hdd')} sel={sel} onPick={pick} />
-          <div className="im-pair">
-            <Plate n={node('nas')} sel={sel} onPick={pick} now={now} />
-            <Plate n={node('evo')} sel={sel} onPick={pick} now={now} />
-          </div>
-        </div>
-        <div className="im-lane" aria-hidden="true" />
-        <div className="im-right">
-          <div className="im-zone im-aws" aria-label="서울 AWS">
-            <h3 className="im-zh">서울 AWS<span>수집·감시, 그리고 새로 옮겨 가는 서버</span></h3>
-            <div className="im-aws-grid">
-              <Plate n={node('obcollector')} sel={sel} onPick={pick} now={now} />
-              <Plate n={node('obxcollector')} sel={sel} onPick={pick} now={now} />
-              <Plate n={node('s3')} sel={sel} onPick={pick} now={now} />
-              <Rack n={node('watch')} sel={sel} onPick={pick} />
-              <Plate n={node('quanthub')} sel={sel} onPick={pick} now={now} fresh />
-              <Plate n={node('han')} sel={sel} onPick={pick} now={now} />
-              <Plate n={node('ttari')} sel={sel} onPick={pick} now={now} fresh />
-              <Plate n={node('bswife')} sel={sel} onPick={pick} now={now} />
-            </div>
-          </div>
-          <div className="im-zone im-vercel" aria-label="Vercel">
-            <h3 className="im-zh">Vercel<span>웹 7개 · 배포 상태는 측정 안 함</span></h3>
+        <h3 className="im-zh im-zh-home">집<span>리눅스 서버에 거의 모든 일이 몰려 있어요</span></h3>
+        <h3 className="im-zh im-zh-aws">서울 AWS<span>수집·감시, 옮겨 가는 서버</span></h3>
+        <div className="im-col im-col-l">
+          <Node n={node('macbook')} {...P} />
+          <Node n={node('macmini')} {...P} />
+          <div className="im-web" aria-label="Vercel">
+            <h4 className="im-sh">Vercel<span>웹 7개 · 배포 상태 측정 안 함</span></h4>
             <ul className="im-vl">
               {model.vercel.map((v) => <VercelRow key={v.id} v={v} sel={sel} onPick={pick} />)}
             </ul>
           </div>
         </div>
+        <div className="im-lane im-lane-l" aria-hidden="true" />
+        <div className="im-col im-col-c">
+          <Linux n={node('linux')} {...P} />
+          <Shelf n={node('hdd')} {...P} />
+          <NasPlate n={node('nas')} {...P} />
+          <LlmPlate n={node('evo')} {...P} />
+        </div>
+        <div className="im-lane im-lane-r" aria-hidden="true" />
+        <div className="im-col im-col-r">
+          <Node n={node('quanthub')} {...P} tag="병행" />
+          <Node n={node('ttari')} {...P} tag="병행" />
+          <Node n={node('obcollector')} {...P} />
+          <Node n={node('s3')} {...P} />
+          <div className="im-quiet-set" aria-label="흐름 없는 서버">
+            {['obxcollector', 'han', 'bswife'].map((id) => <Node key={id} n={node(id)} {...P} quiet={!linked.has(id)} />)}
+            <Rack n={node('watch')} {...P} />
+          </div>
+        </div>
       </div>
+      <FlowList model={model} />
       <div ref={detail} className="im-dwrap">
-      {selNode && <Detail n={selNode} model={model} now={now} onClose={() => setSel(null)} onOpenCards={onOpenCards} />}
-      {selVercel && <VercelDetail v={selVercel} onClose={() => setSel(null)} />}
+        {selNode && <Detail n={selNode} model={model} now={now} onClose={() => setSel(null)} onOpenCards={onOpenCards} />}
+        {selVercel && <VercelDetail v={selVercel} onClose={() => setSel(null)} />}
       </div>
       <Ledger flows={model.flows} model={model} sel={sel} onPick={(id) => setSel(id)} />
-      <p className="im-key">
-        <span><i data-k="feed" />데이터</span><span><i data-k="backup" />백업</span><span><i data-k="depends" />기대는 곳</span><span><i data-k="move" />옮기는 중·병행</span><span><i data-k="plan" />계획</span>
-        <span className="im-key-note">숫자는 수집기가 잰 값이고 옆에 잰 시각이 있어요. 누가 무엇을 돌리는지·흐름은 12/7 인프라 조사 문서 기준이에요.</span>
-      </p>
     </section>
   );
+}
+
+/** Motion is on unless the reader asked for less, and only while the map is on screen (nothing paints off screen). */
+export function useMotion(ref: RefObject<HTMLElement | null>): boolean {
+  const query = () => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null);
+  const [reduce, setReduce] = useState(() => query()?.matches ?? false);
+  const [seen, setSeen] = useState(true);
+  useEffect(() => {
+    const q = query();
+    if (!q) return;
+    const on = () => setReduce(q.matches);
+    q.addEventListener?.('change', on);
+    return () => q.removeEventListener?.('change', on);
+  }, []);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(([e]) => setSeen(!!e?.isIntersecting));
+    io.observe(el);
+    return () => io.disconnect();
+  }, [ref]);
+  return !reduce && seen;
 }
 
 /* ───────── the one sentence ───────── */
@@ -91,6 +121,14 @@ export function InfraMap({ view, now, onOpenCards }: { view: InfraView | null | 
 function Head({ model, now, onPick }: { model: InfraMapModel; now: number; onPick: (id: string) => void }) {
   const { head } = model;
   const top = head.tone === 'bad' || head.tone === 'warn';
+  const fresh = model.read === 'ok' && !!model.liveAt && !model.stale;
+  const count = (m: FlowMotion[]) => model.flows.filter((f) => m.includes(f.motion)).length;
+  const keys: { m: FlowMotion; say: string; n: number }[] = [
+    { m: 'live', say: '흐르는 중', n: count(['live', 'run']) },
+    { m: 'warn', say: '확인', n: count(['warn', 'bad']) },
+    { m: 'idle', say: '조용', n: count(['idle']) },
+    { m: 'off', say: '계획·기록 없음', n: count(['off']) },
+  ];
   return (
     <header className="im-head">
       <div className="im-say" data-tone={head.tone} role="status">
@@ -104,120 +142,292 @@ function Head({ model, now, onPick }: { model: InfraMapModel; now: number; onPic
           ))}</p>
         )}
       </div>
-      <p className="im-when" data-testid="im-when">
-        {model.read === 'loading' && '실측 읽는 중'}
-        {model.read === 'error' && '실측 못 읽음'}
-        {model.read === 'ok' && (model.liveAt ? <>실측 <time className="num" dateTime={model.liveAt}>{stamp(model.liveAt)}</time> · {relTime(model.liveAt, now)} · 3분마다</> : '수집기 기록 없음')}
+      <p className="im-when" data-testid="im-when" data-fresh={fresh ? '1' : '0'}>
+        <i className="im-beat" aria-hidden="true" />
+        <span>
+          {model.read === 'loading' && '실측 읽는 중'}
+          {model.read === 'error' && '실측 못 읽음'}
+          {model.read === 'ok' && (model.liveAt ? <>실측 <time className="num" dateTime={model.liveAt}>{stamp(model.liveAt)}</time> · {relTime(model.liveAt, now)} · 3분마다</> : '수집기 기록 없음')}
+        </span>
       </p>
+      <div className="im-keys">
+        <ul className="im-fkeys" aria-label="선 읽는 법" data-testid="im-fkeys">
+          {keys.map((k) => <li key={k.m} data-motion={k.m}><svg viewBox="0 0 28 8" aria-hidden="true" data-motion={k.m}><path className="im-wt" d="M2 4H26" />{k.m === 'live' && <path className="im-wf" d="M2 4H26" />}</svg>{k.say}<b className="num">{k.n}</b></li>)}
+        </ul>
+        <ul className="im-tkeys" aria-label="값의 종류">
+          <li><i data-t="live" aria-hidden="true" />실측</li>
+          <li><i data-t="spec" aria-hidden="true" />사양 (문서)</li>
+          <li><i data-t="none" aria-hidden="true" />측정 안 됨</li>
+        </ul>
+      </div>
       {model.read === 'error' && <p className="im-banner" data-tone="bad" role="alert">실측을 읽지 못했어요 (허브가 수집기 파일을 못 읽음). 아래 장비와 흐름은 문서 기준 구성만이에요.</p>}
-      {model.stale && <p className="im-banner" data-tone="warn" role="alert">마지막 실측이 {relTime(model.liveAt, now)} 값이에요 — 수집기가 멈췄을 수 있어요. 숫자를 지금 상태로 믿지 마세요.</p>}
+      {model.stale && <p className="im-banner" data-tone="warn" role="alert">마지막 실측이 {relTime(model.liveAt, now)} 값이에요. 수집기가 멈췄을 수 있으니 숫자를 지금 상태로 믿지 마세요.</p>}
     </header>
   );
 }
 
-/* ───────── plates ───────── */
+/* ───────── the machines: one silhouette per kind ───────── */
 
 function Lampd({ lamp }: { lamp: Lamp }) { return <i className="im-dot" data-lamp={lamp} aria-hidden="true" />; }
 
+/** Line drawings of the boxes themselves (40×28), the LED lit by the machine's lamp. Nothing here is decoration: the
+ * shape says what kind of machine it is, the LED how it is. */
+const GLYPH: Record<NodeShape, { body: ReactElement; led: [number, number] }> = {
+  core: { body: <><rect x="2" y="4" width="36" height="20" rx="2" /><path d="M2 14H38M6 8V11M9 8V11M12 8V11M6 18V21M9 18V21M12 18V21" /></>, led: [33, 9] },
+  laptop: { body: <><rect x="8" y="3" width="24" height="16" rx="2" /><path d="M3 23H37L35 26H5Z" /></>, led: [20, 11] },
+  mini: { body: <><rect x="6" y="11" width="28" height="12" rx="4" /><path d="M10 26H30" /></>, led: [11, 17] },
+  nas: { body: <><rect x="7" y="2" width="26" height="24" rx="2" /><path d="M12 7V21M17 7V21M22 7V21M27 7V21" /></>, led: [30, 5] },
+  ai: { body: <><rect x="5" y="5" width="30" height="20" rx="4" /><circle cx="20" cy="15" r="5.5" /><path d="M20 9.5V20.5M14.5 15H25.5" /></>, led: [9, 9] },
+  shelf: { body: <><rect x="2" y="6" width="36" height="16" rx="2" /><path d="M8 9V19M14 9V19M20 9V19M26 9V19M32 9V19" /></>, led: [35, 9] },
+  vm: { body: <><rect x="2" y="9" width="36" height="11" rx="2" /><path d="M6 12.5V16.5M9 12.5V16.5M12 12.5V16.5M2 25H38" /></>, led: [33, 14.5] },
+  bucket: { body: <><ellipse cx="20" cy="6" rx="13" ry="3.5" /><path d="M7 6L9.5 23C9.8 25 14 26.5 20 26.5C26 26.5 30.2 25 30.5 23L33 6" /><path d="M8.4 14C10 15.6 14.5 16.5 20 16.5C25.5 16.5 30 15.6 31.6 14" /></>, led: [20, 21.5] },
+  rack: { body: <><rect x="4" y="2" width="32" height="24" rx="2" /><path d="M4 8.5H36M4 13H36M4 17.5H36M4 22H36" /></>, led: [31, 5.2] },
+  web: { body: <><rect x="3" y="4" width="34" height="21" rx="2" /><path d="M3 9.5H37" /></>, led: [7, 6.8] },
+};
+export function Glyph({ shape, lamp, size = 40 }: { shape: NodeShape; lamp: Lamp; size?: number }) {
+  const g = GLYPH[shape];
+  return (
+    <svg className="im-g" data-shape={shape} viewBox="0 0 40 28" width={size} height={(size * 28) / 40} aria-hidden="true">
+      <g className="im-gb">{g.body}</g>
+      <circle className="im-led" data-lamp={lamp} cx={g.led[0]} cy={g.led[1]} r={2.2} />
+    </svg>
+  );
+}
+
+interface PlateP { n: NodeLive; sel: string | null; onPick: (id: string) => void; now: number }
 function plateProps(n: NodeLive, sel: string | null, onPick: (id: string) => void) {
   return {
-    type: 'button' as const, 'data-node': n.def.id, 'data-lamp': n.lamp, 'aria-pressed': sel === n.def.id,
-    'data-testid': `im-node-${n.def.id}`, onClick: () => onPick(n.def.id),
+    type: 'button' as const, 'data-node': n.def.id, 'data-lamp': n.lamp, 'data-shape': n.def.shape, 'aria-pressed': sel === n.def.id,
+    'data-testid': `im-node-${n.def.id}`, onClick: () => onPick(n.def.id), title: n.def.role,
   };
 }
 
-function Plate({ n, sel, onPick, now, fresh }: { n: NodeLive; sel: string | null; onPick: (id: string) => void; now: number; fresh?: boolean }) {
-  const figs = n.figures.slice(0, 3);
+/** The name line: name, an optional tag, and on the right the state word (only when it is not plain 정상) and the age. */
+function Top({ n, now, tag }: { n: NodeLive; now: number; tag?: string }) {
   return (
-    <button className="im-plate" {...plateProps(n, sel, onPick)}>
-      <span className="im-pn"><Lampd lamp={n.lamp} />{n.def.name}{fresh && <em className="im-new">병행</em>}</span>
-      <span className="im-pr">{n.def.role}</span>
-      {n.load && <Load l={n.load} small lamp={n.lamp} />}
-      {figs.length > 0 && <span className="im-figs">{figs.map((f) => <span key={f.k} data-hot={f.hot ? '1' : '0'}>{f.k} <b className="num">{f.v}</b></span>)}</span>}
-      <span className="im-ps">
-        <span className="im-w" data-lamp={n.lamp}>{n.word}</span>
-        {n.at ? <time className="num" dateTime={n.at}>{relTime(n.at, now)}</time> : n.why ? <span className="im-why">{n.why}</span> : null}
+    <span className="im-top">
+      <span className="im-pn">{n.def.name}</span>
+      {tag && <em className="im-new">{tag}</em>}
+      <span className="im-age">
+        {n.lamp !== 'ok' && <span className="im-w" data-lamp={n.lamp}>{n.word}</span>}
+        {n.at && <time className="num" dateTime={n.at}>{relTime(n.at, now)}</time>}
       </span>
-      {n.issues[0] && <span className="im-iss" data-tone={n.issues[0].tone}>{n.issues[0].say}</span>}
+    </span>
+  );
+}
+
+/** A segment meter: twenty cells, lit up to the value. Lit cells are ink; the trouble is amber or red. */
+function SegMeter({ m, lamp }: { m: Meter; lamp: Lamp }) {
+  const lit = Math.round(m.pct / 5) * 5;
+  return (
+    <span className="im-meter" data-hot={m.hot ? (lamp === 'bad' ? '2' : '1') : '0'}>
+      <span className="im-mk">{m.k}</span>
+      <span className="im-seg" aria-hidden="true"><i style={{ width: `${lit}%` }} /></span>
+      <b className="num">{m.v}</b>
+    </span>
+  );
+}
+function Meters({ ms, lamp }: { ms: Meter[]; lamp: Lamp }) {
+  return ms.length ? <span className="im-meters">{ms.map((m) => <SegMeter key={m.k} m={m} lamp={lamp} />)}</span> : null;
+}
+
+/** 사양 on the map: the model and a part or two, muted, behind a 「사양」 key — the full plate is in the opened panel. */
+function SpecLine({ n, keys = ['메모리'] }: { n: NodeLive; keys?: string[] }) {
+  const s = n.def.spec;
+  if (!s) return null;
+  const { known, pending } = specShort(s);
+  const picked = [s.model, ...keys.map((k) => s.parts.find((p) => p.k === k)?.v)].filter((v): v is string => !!v);
+  const shown = picked.length ? picked : known.slice(0, 2);
+  return (
+    <span className="im-spec" data-testid={`im-spec-${n.def.id}`}>
+      <span className="im-sk">사양</span>
+      <span className="im-sv">{shown.join(' · ')}</span>
+      {pending && <span className="im-sv" data-pending="1">{pending}</span>}
+    </span>
+  );
+}
+
+/** No figures: why (측정 안 됨) — or the plain reading line while loading. */
+function Why({ n }: { n: NodeLive }) {
+  return !n.at && n.why ? <span className="im-why">{n.why}</span> : null;
+}
+
+/** One quiet line of live figures; a figure in trouble becomes a meter instead. */
+function Vital({ n }: { n: NodeLive }) {
+  const hot = n.meters.filter((m) => m.hot);
+  if (hot.length) return <Meters ms={hot} lamp={n.lamp} />;
+  const cpu = n.meters.find((m) => m.k === 'CPU');
+  const mem = n.meters.find((m) => m.k === '메모리');
+  if (!cpu && !mem) return null;
+  return <span className="im-vit num">{cpu && <>CPU <b>{cpu.v}</b></>}{cpu && mem && ' · '}{mem && <>메모리 <b>{mem.v.replace(' 남음', '')}</b> 남음</>}</span>;
+}
+
+/** A machine on the edge of the map: its silhouette facing the lines, the name, one line of what matters. */
+function Node({ n, sel, onPick, now, tag, quiet }: PlateP & { tag?: string; quiet?: boolean }) {
+  return (
+    <button className="im-node" {...plateProps(n, sel, onPick)} data-quiet={quiet ? '1' : '0'}>
+      <Glyph shape={n.def.shape} lamp={n.lamp} size={quiet ? 32 : 40} />
+      <span className="im-nb">
+        <Top n={n} now={now} tag={tag} />
+        <Vital n={n} />
+        <Why n={n} />
+        {n.issues[0] && !n.meters.some((m) => m.hot) && <span className="im-iss" data-tone={n.issues[0].tone}>{n.issues[0].say}</span>}
+        {!quiet && <SpecLine n={n} />}
+      </span>
     </button>
   );
 }
 
-/** The load bar, scaled to the machine's cores: the frame is the cores, the bar the work queued. It runs out of its frame
- * when the machine is asked for more than it has — the Linux server's is many frames long. */
-function Load({ l, small, lamp }: { l: LoadBar; small?: boolean; lamp: Lamp }) {
+/** The load gauge, scaled to the machine's cores: each frame is all the cores busy; the bar runs on through as many frames
+ * as the queued work fills. The Linux server's runs well past its first frame. */
+function Load({ l, lamp }: { l: LoadBar; lamp: Lamp }) {
   const x = l.load / l.cores;
   const span = Math.min(8, Math.max(2, Math.ceil(x)));
   const frame = 100 / span;
   const bar = Math.min(100, (x / span) * 100);
   const over = x > 1;
   return (
-    <span className="im-load" data-small={small ? '1' : '0'} data-over={over ? (lamp === 'bad' ? '2' : '1') : '0'}>
+    <span className="im-load" data-over={over ? (lamp === 'bad' ? '2' : '1') : '0'}>
+      <span className="im-lx">
+        <b className="num">{x.toFixed(1)}<small>배</small></b>
+        <span className="im-ll num">코어 {l.cores}개에 일 {fmt(l.load)}개{over ? ', 감당할 수 있는 양을 넘었어요' : ', 여유 있어요'}</span>
+      </span>
       <span className="im-lt" aria-hidden="true">
         <i className="im-lb" style={{ width: `${bar}%` }} />
-        <i className="im-lf" style={{ width: `${frame}%` }} />
-        {Array.from({ length: span - 1 }, (_, i) => <i key={i} className="im-lk" style={{ left: `${frame * (i + 1)}%` }} />)}
+        {Array.from({ length: span }, (_, i) => <i key={i} className="im-lk" style={{ left: `${frame * (i + 1)}%` }} data-first={i === 0 ? '1' : '0'} />)}
       </span>
-      <span className="im-ll num">{small ? `일 ${fmt(l.load)} / 코어 ${l.cores}` : <>코어 <b>{l.cores}</b>개에 일 <b>{fmt(l.load)}</b>개 {over ? <>— 감당할 수 있는 양의 <b>{x.toFixed(1)}배</b></> : '— 여유 있어요'}</>}</span>
     </span>
   );
 }
-const worstOf = (ls: Lamp[]): Lamp => (['bad', 'warn', 'none', 'on', 'ok'] as Lamp[]).find((l) => ls.includes(l)) ?? 'ok';
 const fmt = (n: number) => (n >= 10 ? String(Math.round(n)) : n.toFixed(1));
 
-function Linux({ n, sel, onPick, now }: { n: NodeLive; sel: string | null; onPick: (id: string) => void; now: number }) {
+/** The home's equipment (Linux, the HDD shelf, NAS, EVO): a front panel with its silhouette in the corner. */
+function Face({ n, now, children, className, tag }: PlateP & { children: ReactNode; className?: string; tag?: string }) {
+  return (
+    <>
+      <span className="im-fh">
+        <Glyph shape={n.def.shape} lamp={n.lamp} size={className === 'im-linux' ? 44 : 36} />
+        <Top n={n} now={now} tag={tag} />
+      </span>
+      {children}
+    </>
+  );
+}
+
+function Linux(p: PlateP) {
+  const { n, sel, onPick } = p;
+  const bots = [...new Map(n.def.runs.map((r) => [r.bot, r])).values()];
   return (
     <button className="im-plate im-linux" {...plateProps(n, sel, onPick)}>
-      <span className="im-pn"><Lampd lamp={n.lamp} />{n.def.name}<span className="im-spec">{n.def.spec}</span></span>
-      <span className="im-pr">{n.def.role}</span>
-      {n.load ? <Load l={n.load} lamp={n.lamp} /> : null}
-      {n.figures.length > 0 && <span className="im-figs">{n.figures.map((f) => <span key={f.k} data-hot={f.hot ? '1' : '0'}>{f.k} <b className="num">{f.v}</b></span>)}</span>}
-      <span className="im-runs">
-        {n.def.runs.map((r) => <span key={r.bot + r.what}><b>{r.bot}</b> {r.what}{r.paper && <em className="im-paper">PAPER ONLY</em>}</span>)}
-      </span>
-      <span className="im-ps">
-        <span className="im-w" data-lamp={n.lamp}>{n.word}</span>
-        {n.at ? <time className="num" dateTime={n.at}>실측 {stamp(n.at)} · {relTime(n.at, now)}</time> : n.why && <span className="im-why">{n.why}</span>}
-      </span>
-      {n.issues.length > 0 && <span className="im-isl">{n.issues.map((i) => <span key={i.say} className="im-iss" data-tone={i.tone}>{i.say}</span>)}</span>}
+      <Face {...p} className="im-linux">
+        {n.load ? <Load l={n.load} lamp={n.lamp} /> : null}
+        <Meters ms={n.meters} lamp={n.lamp} />
+        <Why n={n} />
+        <span className="im-runs">
+          {bots.map((r) => <span key={r.bot}>{r.bot}{r.paper && <em className="im-paper">PAPER ONLY</em>}</span>)}
+        </span>
+        <SpecLine n={n} />
+      </Face>
     </button>
   );
 }
 
-/** The backup HDDs as a row of upright tubes, filled to how full each one is. */
-function Shelf({ n, sel, onPick }: { n: NodeLive; sel: string | null; onPick: (id: string) => void }) {
+/** The backup HDDs as a row of drive sleds, filled to how full each one is; the lamp on top is the disk, the word under it its backup. */
+function Shelf(p: PlateP) {
+  const { n, sel, onPick } = p;
   const shelf = n.shelf ?? [];
   return (
     <button className="im-plate im-shelf" {...plateProps(n, sel, onPick)}>
-      <span className="im-pn"><Lampd lamp={n.lamp} />{n.def.name}<span className="im-spec">{n.def.spec}</span></span>
-      <span className="im-tubes">
-        {shelf.map((k) => (
-          <span key={k.mount} className="im-tube" data-node={`disk:${k.mount}`} data-lamp={k.lamp} title={`${k.label} · ${k.role}`}>
-            <span className="im-tg" aria-hidden="true"><i style={{ height: `${k.usedPct === null ? 0 : Math.max(2, Math.min(100, k.usedPct))}%` }} /></span>
-            <span className="im-tl">{k.label}</span>
-            <b className="num">{k.usedPct === null ? '—' : `${Math.round(k.usedPct)}%`}</b>
-            {k.jobs.length > 0 && <span className="im-tj" data-lamp={worstOf(k.jobs.map((j) => j.lamp))}>{k.jobs.map((j) => j.def.short).join(' · ')} 백업</span>}
-          </span>
-        ))}
-      </span>
-      <span className="im-ps">
-        <span className="im-w" data-lamp={n.lamp}>{n.word}</span>
-        {n.at ? <span className="im-why">리눅스 서버가 잰 값</span> : n.why && <span className="im-why">{n.why}</span>}
-      </span>
-      {n.issues[0] && <span className="im-iss" data-tone={n.issues[0].tone}>{n.issues.map((i) => i.say).join(' · ')}</span>}
+      <Face {...p}>
+        <span className="im-tubes">
+          {shelf.map((k) => (
+            <span key={k.mount} className="im-tube" data-node={`disk:${k.mount}`} data-lamp={k.lamp} data-moving={k.jobs.some((j) => j.def.movingTo) ? '1' : '0'}>
+              <span className="im-tg" aria-hidden="true"><i style={{ height: `${k.usedPct === null ? 0 : Math.max(2, Math.min(100, k.usedPct))}%` }} /><Lampd lamp={k.lamp} /></span>
+              <span className="im-tl">{k.label}</span>
+              <b className="num">{k.usedPct === null ? '—' : `${Math.round(k.usedPct)}%`}</b>
+              {k.jobs.map((j) => j.run && <span key={j.def.id} className="im-tj" data-lamp={j.lamp} data-motion={j.motion}>{runWord(j.run)}</span>)}
+            </span>
+          ))}
+        </span>
+        <Why n={n} />
+      </Face>
     </button>
   );
 }
 
-/** The five account-watch boxes: one compact rack, a lamp each. */
-function Rack({ n, sel, onPick }: { n: NodeLive; sel: string | null; onPick: (id: string) => void }) {
+const perS = (n: number) => `${n >= 100 ? Math.round(n) : n.toFixed(1)}`;
+/** 「슬롯 1/2」: how many of the model server's request slots are generating right now, in words. */
+export const slotText = (r: { busy: number | null; slots: number | null }) => `슬롯 ${r.busy ?? 0}/${r.slots ?? '?'}`;
+/** EVO: one line per model — its slots in words (생성 중 when one is busy), and a speed that says which speed it is. */
+function LlmPlate(p: PlateP) {
+  const { n, sel, onPick } = p;
   return (
-    <button className="im-plate im-rack" {...plateProps(n, sel, onPick)}>
-      <span className="im-pn"><Lampd lamp={n.lamp} />{n.def.name}</span>
-      <span className="im-slots">
-        {(n.rack ?? []).map((r) => <span key={r.id} data-lamp={r.lamp} title={r.name}><Lampd lamp={r.lamp} />{r.name.replace(/^빗썸 감시 /, '').replace(/ 감시$/, '')}</span>)}
+    <button className="im-plate im-box" {...plateProps(n, sel, onPick)}>
+      <Face {...p}>
+        {n.llm && n.llm.length > 0 ? (
+          <span className="im-mrows">
+            {n.llm.map((r) => (
+              <span key={r.name} className="im-mrow" data-lamp={r.lamp} data-busy={r.busy ? '1' : '0'}>
+                <span className="im-mn">{r.name}</span>
+                {r.up ? (
+                  <span className="im-mv num">
+                    <span className="im-slot" data-busy={r.busy ? '1' : '0'}>{slotText(r)}{r.busy ? ' 생성 중' : ''}</span>
+                    {r.busy && r.nowPerS !== null ? <> · <b>{perS(r.nowPerS)}</b>/초</> : r.avgPerS !== null ? <> · 평균 <b>{perS(r.avgPerS)}</b>/초</> : null}
+                  </span>
+                ) : <span className="im-mv" data-lamp="bad">응답 없음</span>}
+              </span>
+            ))}
+          </span>
+        ) : <Why n={{ ...n, at: null }} />}
+        {n.issues[0] && n.lamp === 'bad' && !n.llm?.length && <span className="im-iss" data-tone="bad">{n.issues[0].say}</span>}
+        <span className="im-foot">
+          {n.blind && <span className="im-blind">CPU·메모리·디스크 측정 안 됨</span>}
+          <SpecLine n={n} />
+        </span>
+      </Face>
+    </button>
+  );
+}
+
+/** NAS: one line per mounted share with a thin fill bar; nothing mounted yet = 연결 전, said calmly, with what is coming. */
+function NasPlate(p: PlateP) {
+  const { n, sel, onPick } = p;
+  return (
+    <button className="im-plate im-box im-nasp" {...plateProps(n, sel, onPick)}>
+      <Face {...p}>
+        {n.nas && n.nas.length > 0 ? (
+          <span className="im-mrows">
+            {n.nas.map((r) => (
+              <span key={r.name} className="im-mrow" data-lamp={r.lamp}>
+                <span className="im-mn">{r.label}</span>
+                {r.usedPct !== null ? <>
+                  <span className="im-mbar" aria-hidden="true"><i style={{ width: `${Math.max(1, Math.min(100, r.usedPct))}%` }} /></span>
+                  <span className="im-mv num"><b>{Math.round(r.usedPct)}%</b>{r.availGb !== null && ` · 남은 ${gbs(r.availGb)}`}</span>
+                </> : <span className="im-mv" data-lamp="warn">{r.say}</span>}
+              </span>
+            ))}
+          </span>
+        ) : <Why n={{ ...n, at: null }} />}
+        {n.issues[0] && n.lamp === 'bad' && <span className="im-iss" data-tone="bad">{n.issues[0].say}</span>}
+        <SpecLine n={n} keys={['RAID', '풀']} />
+      </Face>
+    </button>
+  );
+}
+const gbs = (n: number): string => (n >= 1000 ? `${(n / 1000).toFixed(1)}TB` : `${Math.round(n)}GB`);
+
+/** The five account-watch boxes: one 1U strip, a lamp each. */
+function Rack({ n, sel, onPick, now }: PlateP) {
+  return (
+    <button className="im-node im-rack" {...plateProps(n, sel, onPick)} data-quiet="1">
+      <Glyph shape="rack" lamp={n.lamp} size={32} />
+      <span className="im-nb">
+        <Top n={n} now={now} />
+        <span className="im-slots">
+          {(n.rack ?? []).map((r) => <span key={r.id} data-lamp={r.lamp} title={r.name}><Lampd lamp={r.lamp} />{r.name.replace(/^빗썸 감시 /, '').replace(/ 감시$/, '')}</span>)}
+        </span>
+        {n.why && <span className="im-why">{n.why}</span>}
       </span>
-      <span className="im-ps"><span className="im-w" data-lamp={n.lamp}>{n.word}</span>{n.why && <span className="im-why">{n.why}</span>}</span>
     </button>
   );
 }
@@ -228,9 +438,31 @@ function VercelRow({ v, sel, onPick }: { v: VercelDef; sel: string | null; onPic
     <li>
       <button type="button" className="im-vr" data-node={id} data-dep={v.dep} data-broken={v.broken ? '1' : '0'} aria-pressed={sel === id} onClick={() => onPick(id)} data-testid={`im-node-${id}`}>
         <span className="im-vn">{v.name}</span>
-        <span className="im-vd">{v.dep === 'linux' ? (v.broken ? '리눅스에 기댐 · 끊김?' : '리눅스에 기댐') : v.dep === 'aws' ? 'AWS DB' : v.dep === 'unknown' ? '미확인' : '독립'}</span>
+        <span className="im-vd">{v.dep === 'linux' ? (v.broken ? '끊김?' : '리눅스') : v.dep === 'aws' ? 'AWS DB' : v.dep === 'unknown' ? '미확인' : '독립'}</span>
       </button>
     </li>
+  );
+}
+
+/** On a phone the lines are not drawn: the moving and the troubled ones, then the plans, as a short list with their own
+ * line sample and the words the map writes on the line. */
+function FlowList({ model }: { model: InfraMapModel }) {
+  const order: FlowMotion[] = ['bad', 'warn', 'run', 'live'];
+  const now = model.flows.filter((f) => order.includes(f.motion)).sort((a, b) => order.indexOf(a.motion) - order.indexOf(b.motion));
+  // then what is changing: the line moving away, and the plans
+  const plans = model.flows.filter((f) => !now.includes(f) && (f.def.movingTo || f.def.kind === 'plan'));
+  const fs = [...now, ...plans];
+  if (!fs.length) return null;
+  return (
+    <ul className="im-flist" data-testid="im-flist" aria-label="지금 흐르는 선과 계획">
+      {fs.map((f) => (
+        <li key={f.def.id} data-motion={f.motion} data-kind={f.def.kind} data-moving={f.def.movingTo ? '1' : '0'}>
+          <svg className="im-fs-line" viewBox="0 0 40 8" aria-hidden="true" data-motion={f.motion} data-kind={f.def.kind} data-moving={f.def.movingTo ? '1' : '0'}><path className="im-wt" d="M2 4H38" />{(f.motion === 'live' || f.motion === 'run') && <path className="im-wf" d="M2 4H38" />}</svg>
+          <span className="im-fr"><b>{f.def.short}</b> {nameOf(model, f.def.from)} → {nameOf(model, f.def.to)}{f.def.movingTo && <small> · {MOVING_SAY}</small>}</span>
+          <span className="im-fm">{f.def.kind === 'plan' ? '계획' : f.run ? runWord(f.run) : MOTION_SAY[f.motion]}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -238,42 +470,227 @@ function VercelRow({ v, sel, onPick }: { v: VercelDef; sel: string | null; onPic
 
 const CARD_OF: Record<string, string | null> = { hdd: 'ib-backup', nas: 'ib-tailnet', evo: 'ib-tailnet', s3: null, watch: 'ib-sec-aws' };
 
-function Detail({ n, model, now, onClose, onOpenCards }: { n: NodeLive; model: InfraMapModel; now: number; onClose: () => void; onOpenCards: (target: string | null) => void }) {
-  const flows = model.flows.filter((f) => f.def.from === n.def.id || f.def.to === n.def.id);
+/** 「오늘 04:00」 · 「내일 03:23」 · 「12/13 01:00」 — short enough for a table cell (Seoul time). */
+const KST_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' });
+const KST_T = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false });
+export function when(iso: string | null, now: number): string {
+  if (!iso) return '—';
+  const t = Date.parse(iso);
+  const day = (ms: number) => Date.parse(`${KST_DAY.format(new Date(ms))}T00:00:00Z`);
+  const d = Math.round((day(t) - day(now)) / 86_400_000);
+  const hm = KST_T.format(new Date(t));
+  if (d === 0) return `오늘 ${hm}`;
+  if (d === -1) return `어제 ${hm}`;
+  if (d === 1) return `내일 ${hm}`;
+  const [, m, dd] = KST_DAY.format(new Date(t)).split('-');
+  return `${Number(m)}/${Number(dd)} ${hm}`;
+}
+
+function DHead({ n, onClose, sub }: { n: NodeLive; onClose: () => void; sub?: string }) {
+  return (
+    <div className="im-dh">
+      <h3><Lampd lamp={n.lamp} />{n.def.name}</h3>
+      <p>{sub ?? n.def.role}</p>
+      <button type="button" className="im-x" onClick={onClose} aria-label="닫기">닫기</button>
+    </div>
+  );
+}
+
+function Detail(p: { n: NodeLive; model: InfraMapModel; now: number; onClose: () => void; onOpenCards: (target: string | null) => void }) {
+  const { n, onOpenCards } = p;
   const card = n.def.id in CARD_OF ? CARD_OF[n.def.id]! : n.def.live.kind === 'device' ? `ib-card-${n.def.live.slot}` : null;
+  const body = n.def.id === 'hdd' ? <HddBody {...p} /> : n.def.live.kind === 'llm' ? <LlmBody {...p} /> : n.def.live.kind === 'nas' ? <NasBody {...p} /> : <DeviceBody {...p} />;
   return (
     <div className="im-detail" data-testid="im-detail" data-lamp={n.lamp} role="region" aria-label={`${n.def.name} 자세히`}>
-      <div className="im-dh">
-        <h3><Lampd lamp={n.lamp} />{n.def.name}</h3>
-        <p>{n.def.role}{n.def.spec ? ` · ${n.def.spec}` : ''}</p>
-        <button type="button" className="im-x" onClick={onClose} aria-label="닫기">닫기</button>
-      </div>
-      <div className="im-dcols">
-        <div>
-          <h4>지금 재 본 값</h4>
-          {n.at ? <p className="im-src">실측 <time className="num" dateTime={n.at}>{stamp(n.at)}</time> ({relTime(n.at, now)})</p> : <p className="im-src" data-none="1">{n.why ?? '측정 안 됨'}</p>}
-          {n.load && <Load l={n.load} lamp={n.lamp} />}
-          {n.figures.length > 0 && <dl className="im-dl">{n.figures.map((f) => <div key={f.k} data-hot={f.hot ? '1' : '0'}><dt>{f.k}</dt><dd className="num">{f.v}</dd></div>)}</dl>}
-          {n.shelf && <dl className="im-dl">{n.shelf.map((k) => <div key={k.mount} data-hot={k.lamp === 'warn' || k.lamp === 'bad' ? '1' : '0'}><dt>{k.label} <small>{k.role}</small></dt><dd className="num">{k.usedPct === null ? (k.say ?? '—') : `${Math.round(k.usedPct)}%${k.availGb !== null ? ` · ${Math.round(k.availGb)}GB 남음` : ''}${k.inodePct !== null ? ` · 파일 수 ${Math.round(k.inodePct)}%` : ''}`}</dd></div>)}</dl>}
-          {n.rack && <dl className="im-dl">{n.rack.map((r) => <div key={r.id}><dt><Lampd lamp={r.lamp} />{r.name}</dt><dd className="num">{r.cpuPct === null ? '측정 안 됨' : `CPU ${Math.round(r.cpuPct)}%`}</dd></div>)}</dl>}
-          {n.issues.length > 0 && <ul className="im-dis">{n.issues.map((i) => <li key={i.say} data-tone={i.tone}>{i.say}</li>)}</ul>}
-        </div>
-        <div>
-          <h4>돌리는 것</h4>
-          <p className="im-src">구성: {n.def.src.doc} {n.def.src.at}</p>
-          {n.def.runs.length ? (
-            <ul className="im-druns">{n.def.runs.map((r) => <li key={r.bot + r.what}><b>{r.bot}</b> {r.what}{r.paper && <em className="im-paper">PAPER ONLY</em>}</li>)}</ul>
-          ) : <p className="im-quiet">{n.def.id === 'han' || n.def.id === 'bswife' ? '실거래 엔진 — 허브는 상태만 읽고 손대지 않아요' : '이 장비에서 도는 봇 기록은 문서에 없어요'}</p>}
-          {n.def.note && <p className="im-quiet">{n.def.note}</p>}
-          <p className="im-quiet">담당: {n.def.owner.join(', ')}</p>
-        </div>
-        <div>
-          <h4>오가는 흐름</h4>
-          {flows.length ? <ul className="im-dflows">{flows.map((f) => <FlowItem key={f.def.id} f={f} model={model} />)}</ul> : <p className="im-quiet">문서에 적힌 흐름이 없어요</p>}
-        </div>
-      </div>
+      <DHead n={n} onClose={p.onClose} />
+      {body}
+      <SpecBlock n={n} />
       {card !== null && <button type="button" className="im-cards" data-testid="im-open-cards" onClick={() => onOpenCards(card)}>상세 카드에서 보기</button>}
     </div>
+  );
+}
+
+/** 사양 in full: what the box is, from a document — set apart from the measured values above it. */
+function SpecBlock({ n }: { n: NodeLive }) {
+  const s = n.def.spec;
+  if (!s) return null;
+  return (
+    <section className="im-dspec" data-testid="im-dspec">
+      <h4>사양 <small>{s.src.doc} {s.src.at} 기준 · 실측 아님</small></h4>
+      <dl>
+        {s.model && <div><dt>모델</dt><dd>{s.model}</dd></div>}
+        {s.parts.map((p) => <div key={p.k} data-pending={p.v ? '0' : '1'}><dt>{p.k}</dt><dd>{p.v ?? '확인 중'}</dd></div>)}
+      </dl>
+    </section>
+  );
+}
+
+function Measured({ n, now }: { n: NodeLive; now: number }) {
+  return n.at ? <p className="im-src">실측 <time className="num" dateTime={n.at}>{stamp(n.at)}</time> ({relTime(n.at, now)})</p> : <p className="im-src" data-none="1">{n.why ?? '측정 안 됨'}</p>;
+}
+
+function DeviceBody({ n, model, now }: { n: NodeLive; model: InfraMapModel; now: number }) {
+  const flows = model.flows.filter((f) => f.def.from === n.def.id || f.def.to === n.def.id);
+  return (
+    <div className="im-dcols">
+      <div>
+        <h4>지금 재 본 값</h4>
+        <Measured n={n} now={now} />
+        {n.load && <Load l={n.load} lamp={n.lamp} />}
+        {n.figures.length > 0 && <dl className="im-dl">{n.figures.map((f) => <div key={f.k} data-hot={f.hot ? '1' : '0'}><dt>{f.k}</dt><dd className="num">{f.v}</dd></div>)}</dl>}
+        {n.rack && <dl className="im-dl">{n.rack.map((r) => <div key={r.id}><dt><Lampd lamp={r.lamp} />{r.name}</dt><dd className="num">{r.cpuPct === null ? '측정 안 됨' : `CPU ${Math.round(r.cpuPct)}%`}</dd></div>)}</dl>}
+        {n.issues.length > 0 && <ul className="im-dis">{n.issues.map((i) => <li key={i.say} data-tone={i.tone}>{i.say}</li>)}</ul>}
+      </div>
+      <div>
+        <h4>돌리는 것</h4>
+        <Runs n={n} />
+      </div>
+      <div>
+        <h4>오가는 흐름</h4>
+        {flows.length ? <ul className="im-dflows">{flows.map((f) => <FlowItem key={f.def.id} f={f} model={model} />)}</ul> : <p className="im-quiet">문서에 적힌 흐름이 없어요</p>}
+      </div>
+    </div>
+  );
+}
+
+function Runs({ n }: { n: NodeLive }) {
+  return (
+    <>
+      {n.def.runs.length ? (
+        <ul className="im-druns">{n.def.runs.map((r) => <li key={r.bot + r.what}><b>{r.bot}</b> {r.what}{r.paper && <em className="im-paper">PAPER ONLY</em>}</li>)}</ul>
+      ) : <p className="im-quiet">{n.def.id === 'han' || n.def.id === 'bswife' ? '실거래 엔진 — 허브는 상태만 읽고 손대지 않아요' : '이 장비에서 도는 봇 기록은 문서에 없어요'}</p>}
+      {n.def.note && <p className="im-quiet">{n.def.note}</p>}
+      <p className="im-quiet">담당 {n.def.owner.join(', ')} · 구성: {n.def.src.doc} {n.def.src.at}</p>
+    </>
+  );
+}
+
+/** The backup panel: two tables you can read down — each disk, each backup job — one fact per cell. The why sits folded. */
+function HddBody({ n, model, now }: { n: NodeLive; model: InfraMapModel; now: number }) {
+  const jobs = model.flows.filter((f) => f.def.kind === 'backup' && f.run);
+  const flagged = jobs.filter((f) => f.lamp === 'warn' || f.lamp === 'bad');
+  const dest = (f: FlowLive) => (f.def.disk ? f.def.disk.replace('/mnt/', '').replace(/^t7$/, 'T7') : nameOf(model, f.def.to).replace(/ M4 Max$/, ''));
+  return (
+    <>
+      <div className="im-hdd">
+        <section>
+          <h4>디스크 {n.at && <small>실측 {relTime(n.at, now)}</small>}</h4>
+          <table className="im-t" data-testid="im-disks">
+            <thead><tr><th>디스크</th><th data-c="opt">맡은 것</th><th>사용</th><th className="r">남음</th><th className="r" data-c="opt">파일 수</th><th>상태</th></tr></thead>
+            <tbody>
+              {(n.shelf ?? []).map((k) => (
+                <tr key={k.mount} data-lamp={k.lamp}>
+                  <td className="im-tn"><Lampd lamp={k.lamp} />{k.label}</td>
+                  <td data-c="opt" className="m">{k.role}</td>
+                  <td>{k.usedPct === null ? '—' : <span className="im-use"><span className="im-mbar" aria-hidden="true"><i style={{ width: `${Math.max(1, Math.min(100, k.usedPct))}%` }} /></span><b className="num">{Math.round(k.usedPct)}%</b></span>}</td>
+                  <td className="r num">{k.availGb === null ? '—' : gbs(k.availGb)}</td>
+                  <td className="r num" data-c="opt">{k.inodePct === null ? '—' : `${Math.round(k.inodePct)}%`}</td>
+                  <td className="im-st" data-lamp={k.lamp}>{k.lamp === 'ok' ? '정상' : k.say ?? (k.lamp === 'none' ? '측정 안 됨' : '확인')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+        <section>
+          <h4>백업 작업 <small>시스템 실행 기록</small></h4>
+          <table className="im-t" data-testid="im-jobs">
+            <thead><tr><th>작업</th><th data-c="opt">어디로</th><th>마지막</th><th>결과</th><th>다음</th></tr></thead>
+            <tbody>
+              {jobs.map((f) => (
+                <tr key={f.def.id} data-lamp={f.lamp}>
+                  <td className="im-tn"><Lampd lamp={f.lamp} />{f.def.name}</td>
+                  <td data-c="opt" className="m">{dest(f)}</td>
+                  <td className="num">{when(f.run!.last, now)}</td>
+                  <td className="im-st" data-lamp={f.lamp}>{runWord(f.run!)}</td>
+                  <td className="num m">{when(f.run!.next, now)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      </div>
+      {flagged.length > 0 && (
+        <details className="im-more" data-testid="im-why-more">
+          <summary>확인할 것 {flagged.length}개 이유 보기</summary>
+          <ul>{flagged.map((f) => <li key={f.def.id}><b>{f.def.name}</b> {f.say}</li>)}</ul>
+          <p className="im-quiet">「코드 N」은 백업 스크립트가 0이 아닌 값으로 끝났다는 뜻이에요. 시스템이 성공으로 기록했어도 일부 파일이 빠졌을 수 있어요.</p>
+        </details>
+      )}
+      <p className="im-quiet">디스크 용량·실행 기록은 실측 · 디스크가 맡은 것은 {n.def.src.doc} {n.def.src.at} · 담당 {n.def.owner.join(', ')}</p>
+    </>
+  );
+}
+
+const ctxText = (n: number | null) => (n === null ? '—' : `${Math.round(n / 1024)}K`);
+const countText = (n: number | null) => (n === null ? '—' : n >= 1e8 ? `${(n / 1e8).toFixed(1)}억` : n >= 1e4 ? `${(n / 1e4).toFixed(1)}만` : String(Math.round(n)));
+
+function Blind({ n }: { n: NodeLive }) {
+  return n.blind ? <p className="im-src" data-none="1">{n.blind}</p> : null;
+}
+
+/** EVO: the two model servers side by side in one table, the honest speed, and what this server cannot see. */
+function LlmBody({ n, now }: { n: NodeLive; model: InfraMapModel; now: number }) {
+  const rows = n.llm ?? [];
+  return (
+    <>
+      <Measured n={n} now={now} />
+      {rows.length > 0 && (
+        <table className="im-t" data-testid="im-llm">
+          <thead><tr><th>모델</th><th>상태</th><th className="r">슬롯 (생성 중/전체)</th><th className="r" data-c="opt">컨텍스트</th><th className="r">속도 (토큰/초)</th><th className="r" data-c="opt">지금까지 만든 토큰</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.name} data-lamp={r.lamp}>
+                <td className="im-tn"><Lampd lamp={r.lamp} />{r.name}</td>
+                <td className="im-st" data-lamp={r.lamp}>{r.up ? '응답' : r.error ?? '응답 없음'}</td>
+                <td className="r num">{r.up && r.slots !== null ? slotText(r) : '—'}{r.deferred ? <small> 대기 {r.deferred}</small> : null}</td>
+                <td className="r num" data-c="opt">{r.up ? ctxText(r.ctx) : '—'}</td>
+                <td className="r num">{!r.up ? '—' : r.busy && r.nowPerS !== null ? <><b>{perS(r.nowPerS)}</b> <small>지금</small></> : r.avgPerS !== null ? <><b>{perS(r.avgPerS)}</b> <small>누적 평균</small></> : '—'}</td>
+                <td className="r num" data-c="opt">{r.up ? countText(r.outTotal) : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {rows.length > 0 && <p className="im-quiet">누적 평균 = 서버가 켜진 뒤 만든 토큰 ÷ 생성에 쓴 시간. 지금 속도는 생성 중일 때만 보여요. 모델에 일을 시키지 않고 상태만 읽어요.</p>}
+      <Blind n={n} />
+      <Runs n={n} />
+    </>
+  );
+}
+
+/** NAS: each mounted share as a table row; nothing mounted = the calm 연결 전 state. */
+function NasBody({ n, model, now }: { n: NodeLive; model: InfraMapModel; now: number }) {
+  const rows = n.nas ?? [];
+  const plans = model.flows.filter((f) => f.def.to === n.def.id && f.def.kind === 'plan');
+  return (
+    <>
+      <Measured n={n} now={now} />
+      {rows.length > 0 ? (
+        <table className="im-t" data-testid="im-nas">
+          <thead><tr><th>공유</th><th className="r" data-c="opt">용량</th><th>사용</th><th className="r">남음</th><th className="r" data-c="opt">파일 수</th><th>상태</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.name} data-lamp={r.lamp}>
+                <td className="im-tn"><Lampd lamp={r.lamp} />{r.label}</td>
+                <td className="r num" data-c="opt">{r.sizeGb === null ? '—' : gbs(r.sizeGb)}</td>
+                <td>{r.usedPct === null ? '—' : <span className="im-use"><span className="im-mbar" aria-hidden="true"><i style={{ width: `${Math.max(1, Math.min(100, r.usedPct))}%` }} /></span><b className="num">{Math.round(r.usedPct)}%</b></span>}</td>
+                <td className="r num">{r.availGb === null ? '—' : gbs(r.availGb)}</td>
+                <td className="r num" data-c="opt">{r.inodePct === null ? '—' : `${Math.round(r.inodePct)}%`}</td>
+                <td className="im-st" data-lamp={r.lamp}>{r.lamp === 'ok' ? '정상' : r.say}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : n.nas ? <p className="im-quiet">리눅스에 NAS 공유를 연결하면 공유마다 용량·사용률·남은 양이 여기에 자동으로 나타나요.</p> : null}
+      <Blind n={n} />
+      {plans.length > 0 && (
+        <section className="im-plans" data-testid="im-nas-plans">
+          <h4>이 NAS로 올 것 <small>계획 · 아직 연결 전</small></h4>
+          <ul>{plans.map((f) => <li key={f.def.id} data-flow={f.def.id}><b>{f.def.short}</b> {f.def.say} <small>{f.def.src.doc} {f.def.src.at}</small></li>)}</ul>
+        </section>
+      )}
+      <Runs n={n} />
+    </>
   );
 }
 
@@ -301,13 +718,14 @@ function FlowItem({ f, model }: { f: FlowLive; model: InfraMapModel }) {
     <li data-lamp={f.lamp} data-kind={f.def.kind}>
       <span className="im-fk"><i data-k={f.def.kind} aria-hidden="true" />{KIND_SAY[f.def.kind]}</span>
       <span className="im-fr">{nameOf(model, f.def.from)} → {nameOf(model, f.def.to)}</span>
-      <span className="im-fs">{f.def.say}</span>
+      <span className="im-fs">{f.def.say}{f.def.movingTo && <em className="im-moving"> {MOVING_SAY}</em>}</span>
       <span className="im-fl" data-lamp={f.lamp}>{f.say}<small>{f.basis === 'live' ? ' · 실측' : ` · ${f.def.src.doc} ${f.def.src.at}`}</small></span>
     </li>
   );
 }
 
-/** Every line on the map as a sentence — the whole map on a phone, where the lines are not drawn. */
+/** Every line on the map as a sentence — the whole map on a phone, where the lines are not drawn. Folded: the headline and
+ * the plates already say what is wrong. */
 function Ledger({ flows, model, sel, onPick }: { flows: FlowLive[]; model: InfraMapModel; sel: string | null; onPick: (id: string) => void }) {
   const groups: [string, FlowLive[]][] = [
     ['데이터·의존', flows.filter((f) => f.def.kind === 'feed' || f.def.kind === 'depends' || f.def.kind === 'move')],
@@ -315,7 +733,7 @@ function Ledger({ flows, model, sel, onPick }: { flows: FlowLive[]; model: Infra
   ];
   const hot = flows.filter((f) => f.lamp === 'warn' || f.lamp === 'bad').length;
   return (
-    <details className="im-ledger" data-testid="im-ledger" open={hot > 0 || undefined}>
+    <details className="im-ledger" data-testid="im-ledger">
       <summary>데이터·백업 흐름 {flows.length}개{hot ? <b> · 확인할 것 {hot}개</b> : ''}</summary>
       <div className="im-lg">
         {groups.map(([t, fs]) => (
@@ -333,10 +751,34 @@ function Ledger({ flows, model, sel, onPick }: { flows: FlowLive[]; model: Infra
 
 /* ───────── the wires ───────── */
 
-interface Wire { id: string; d: string; kind: string; lamp: Lamp; on: boolean }
+type Pt = [number, number];
+interface WireLabel { x: number; y: number; anchor: 'start' | 'middle' | 'end'; text: string; sub: string | null }
+interface Wire { id: string; d: string; kind: string; lamp: Lamp; motion: FlowMotion; on: boolean; moving: boolean; start: Pt; end: Pt; label: WireLabel | null }
+interface Box { l: number; r: number; t: number; b: number; cx: number; cy: number }
 
-/** Orthogonal lines between `data-node` elements, measured from the DOM. Everything that reaches the Linux server or the
- * HDD shelf from the right runs down the lane between the two columns, each on its own track, sorted so none cross. */
+/** Orthogonal points → a path with rounded corners (radius r, smaller where a leg is short). */
+export function roundPath(raw: Pt[], r = 10): string {
+  const pts = raw.filter((p, i) => i === 0 || p[0] !== raw[i - 1]![0] || p[1] !== raw[i - 1]![1]);
+  const f = (n: number) => Math.round(n * 10) / 10;
+  let d = `M${f(pts[0]![0])} ${f(pts[0]![1])}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [x0, y0] = pts[i - 1]!, [x, y] = pts[i]!, [x1, y1] = pts[i + 1]!;
+    const l0 = Math.hypot(x - x0, y - y0), l1 = Math.hypot(x1 - x, y1 - y);
+    const k = Math.min(r, l0 / 2, l1 / 2);
+    d += ` L${f(x - ((x - x0) / l0) * k)} ${f(y - ((y - y0) / l0) * k)} Q${f(x)} ${f(y)} ${f(x + ((x1 - x) / l1) * k)} ${f(y + ((y1 - y) / l1) * k)}`;
+  }
+  const z = pts[pts.length - 1]!;
+  return `${d} L${f(z[0])} ${f(z[1])}`;
+}
+/** Rough width of a label at the map's 13px: Hangul and wide signs a full em, the rest about half. */
+const textW = (s: string) => [...s].reduce((w, c) => w + (c.charCodeAt(0) > 0x2000 ? 13 : 7.4), 0);
+
+/**
+ * The lines, measured from the DOM. The map is three columns — the home's edge (Macs, Vercel) | the home's equipment
+ * (Linux, HDD shelf, NAS, EVO) | Seoul AWS — with an open lane between each pair; every line crosses a lane, straight when
+ * the two ends face each other, else with one bend on its own track. Lines into the shelf land on the drive they write.
+ * Each line carries its few words on its longest run in the lane: what it is above the line, a plan or a move under it.
+ */
 function useWires(box: RefObject<HTMLDivElement | null>, model: InfraMapModel, sel: string | null): { w: number; h: number; paths: Wire[] } {
   const [out, setOut] = useState<{ w: number; h: number; paths: Wire[] }>({ w: 0, h: 0, paths: [] });
   useLayoutEffect(() => {
@@ -344,56 +786,132 @@ function useWires(box: RefObject<HTMLDivElement | null>, model: InfraMapModel, s
     if (!el) return;
     const draw = () => {
       const b = el.getBoundingClientRect();
-      const lane = el.querySelector('.im-lane')?.getBoundingClientRect();
-      if (!lane || lane.width < 8) { setOut({ w: 0, h: 0, paths: [] }); return; }
-      const rect = (id: string) => {
-        const n = el.querySelector(`[data-node="${CSS.escape(id)}"]`);
-        if (!n) return null;
-        const r = n.getBoundingClientRect();
-        return { l: r.left - b.left, r: r.right - b.left, t: r.top - b.top, b: r.bottom - b.top, cx: (r.left + r.right) / 2 - b.left, cy: (r.top + r.bottom) / 2 - b.top };
-      };
+      const rel = (r: DOMRect): Box => ({ l: r.left - b.left, r: r.right - b.left, t: r.top - b.top, b: r.bottom - b.top, cx: (r.left + r.right) / 2 - b.left, cy: (r.top + r.bottom) / 2 - b.top });
+      const laneEl = (k: string) => el.querySelector(`.im-lane-${k}`)?.getBoundingClientRect();
+      const lr = laneEl('l'), rr = laneEl('r');
+      if (!lr || !rr || lr.width < 8 || rr.width < 8) { setOut({ w: 0, h: 0, paths: [] }); return; }
+      const LL = rel(lr), LR = rel(rr);
+      const find = (id: string) => el.querySelector(`[data-node="${CSS.escape(id)}"]`);
+      const rect = (id: string): Box | null => { const n = find(id); return n ? rel(n.getBoundingClientRect()) : null; };
+      /** where a line meets a machine on the map's edge: at its silhouette */
+      const port = (id: string): Box | null => { const g = find(id)?.querySelector(':scope > .im-g'); return g ? rel(g.getBoundingClientRect()) : null; };
       const on = (f: FlowLive) => sel !== null && (f.def.from === sel || f.def.to === sel || (sel === 'hdd' && !!f.def.disk));
-      const paths: Wire[] = [];
-      const cross: { f: FlowLive; s: NonNullable<ReturnType<typeof rect>>; t: NonNullable<ReturnType<typeof rect>> }[] = [];
+      const clamp = (y: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, y));
+
+      type Plan = { f: FlowLive; pts: Pt[]; lane: Box | null; drop?: boolean };
+      const plans: Plan[] = [];
+      // lines that need a bend, per lane, placed after the straight ones
+      const bends: { f: FlowLive; lane: Box; sx: number; sy: number; tx: number; ty: number; dir: 1 | -1; via?: (x: number) => Pt[] }[] = [];
+      const inLane = (lane: Box, a: Box, z: Box) => (a.l >= lane.r - 1 && z.r <= lane.l + 1) || (a.r <= lane.l + 1 && z.l >= lane.r - 1);
       for (const f of model.flows) {
-        const toDisk = f.def.disk ? `disk:${f.def.disk}` : null;
         const s = rect(f.def.from);
-        const t = rect(toDisk ?? f.def.to);
+        const disk = f.def.disk ? rect(`disk:${f.def.disk}`) : null;
+        const t = rect(f.def.to);
         if (!s || !t) continue;
-        const base = { id: f.def.id, kind: f.def.kind, lamp: f.lamp, on: on(f) };
-        if (s.l >= lane.right - b.left - 1 && t.r <= lane.left - b.left + 1) { cross.push({ f, s, t: f.def.to === 'hdd' ? (rect('hdd') ?? t) : t }); continue; }
-        if (f.def.from === 'linux' && toDisk) {
-          // straight down from the Linux plate onto the tube
-          paths.push({ ...base, d: `M${t.cx} ${s.b} V${t.t + 2}` });
-        } else if (f.def.from === 'linux' && f.def.to === 'macbook') {
-          paths.push({ ...base, d: `M${t.cx} ${s.t} V${t.b + 2}` });
-        } else if (f.def.from === 'linux' && f.def.to === 'nas') {
-          const x = Math.max(4, s.l - 14);
-          paths.push({ ...base, d: `M${s.l} ${s.cy + 24} H${x} V${t.cy} H${t.l - 2}` });
-        } else if (f.def.to === 's3' || f.def.from === 'obcollector') {
-          paths.push({ ...base, d: `M${s.cx} ${s.b} V${t.t - 2}` });
+        const sp = port(f.def.from) ?? s;
+        if (disk && f.def.from === 'linux') {
+          // straight down onto the drive it writes
+          const k = model.flows.filter((g) => g.def.disk === f.def.disk && g.def.from === 'linux');
+          const x = disk.cx + (k.length > 1 ? (k.indexOf(f) - (k.length - 1) / 2) * 10 : 0);
+          plans.push({ f, pts: [[x, s.b], [x, t.t]], lane: null, drop: true });
+          continue;
+        }
+        if (disk && s.l >= LR.r - 1) {
+          // from AWS to a drive: down the right lane, over the top of the shelf, onto the drive
+          const y = t.t - 14;
+          bends.push({ f, lane: LR, sx: sp.l - 2, sy: sp.cy, tx: disk.cx, ty: y, dir: -1, via: (x) => [[sp.l - 2, sp.cy], [x, sp.cy], [x, y], [disk.cx, y], [disk.cx, t.t]] });
+          continue;
+        }
+        const lane = inLane(LR, s, t) ? LR : inLane(LL, s, t) ? LL : null;
+        if (lane) {
+          const left = s.l > t.l;
+          const sx = left ? sp.l - 2 : sp.r + 2;
+          const tp = port(f.def.to);
+          const T = tp ?? t;
+          const tx = left ? T.r + 2 : T.l - 2;
+          const lo = T.t + (tp ? 0 : 16), hi = T.b - (tp ? 0 : 16);
+          if (sp.cy >= lo && sp.cy <= hi) { plans.push({ f, pts: [[sx, sp.cy], [tx, sp.cy]], lane }); continue; }
+          if (tp && s.t <= T.cy && T.cy <= s.b) { plans.push({ f, pts: [[sx, T.cy], [tx, T.cy]], lane }); continue; }
+          bends.push({ f, lane, sx, sy: sp.cy, tx, ty: clamp(sp.cy, lo, hi), dir: left ? -1 : 1 });
+          continue;
+        }
+        if (s.l === t.l || Math.abs(s.cx - t.cx) < 4 || (s.l < t.r && t.l < s.r)) {
+          if (t.t > s.b && f.def.from !== 'linux') {
+            // same column, the next box down (the collector into S3): straight down from silhouette to silhouette
+            const tp = port(f.def.to) ?? t;
+            const x = Math.round(sp.cx);
+            plans.push({ f, pts: [[x, sp.b + 2], [x, tp.t - 2]], lane: null, drop: true });
+            continue;
+          }
+          // the Linux server to the NAS under the shelf: out to the left lane and back in
+          const y0 = s.b - 22;
+          bends.push({ f, lane: LL, sx: s.l, sy: y0, tx: t.l, ty: t.t + 24, dir: -1, via: (x) => [[s.l, y0], [x, y0], [x, t.t + 24], [t.l, t.t + 24]] });
         }
       }
-      // the lane: entries on the left target's right edge spread out in the order of their sources
-      const into = cross.sort((a, z) => a.s.cy - z.s.cy);
-      const byTarget = new Map<string, typeof into>();
-      for (const c of into) { const k = c.f.def.to; byTarget.set(k, [...(byTarget.get(k) ?? []), c]); }
-      const ty = new Map<string, number>();
-      for (const [, list] of byTarget) {
-        const t = list[0]!.t;
-        const lo = t.t + 18, hi = Math.max(lo, t.b - 18);
-        list.forEach((c, i) => ty.set(c.f.def.id, list.length === 1 ? Math.min(hi, Math.max(lo, c.s.cy)) : lo + ((hi - lo) * i) / (list.length - 1)));
+      // two lines leaving one silhouette side by side: spread them 12px apart, the one ending higher on top
+      const bySrc = new Map<string, typeof bends>();
+      for (const x of bends) { const k = `${x.f.def.from}:${x.sx}`; bySrc.set(k, [...(bySrc.get(k) ?? []), x]); }
+      for (const [, g] of bySrc) if (g.length > 1) { g.sort((a, z) => a.ty - z.ty); g.forEach((x, i) => { const dy = (i - (g.length - 1) / 2) * 12; x.sy += dy; if (x.via) { const v = x.via; x.via = (X) => { const p = v(X); p[0] = [p[0]![0], p[0]![1] + dy]; p[1] = [p[1]![0], p[1]![1] + dy]; return p; }; } }); }
+      // tracks: in each lane the line that turns in first takes the track nearest its target, so none cross
+      for (const lane of [LL, LR]) {
+        const g = bends.filter((x) => x.lane === lane).sort((a, z) => a.ty - z.ty);
+        const n = g.length, pad = Math.min(24, lane.r - lane.l > 120 ? 24 : 12);
+        g.forEach((x, i) => {
+          const k = n > 1 ? i / (n - 1) : 0.5;
+          const towardTarget = x.dir === -1 ? lane.l + pad + (lane.r - lane.l - 2 * pad) * k : lane.r - pad - (lane.r - lane.l - 2 * pad) * k;
+          const X = n > 1 ? towardTarget : (lane.l + lane.r) / 2;
+          plans.push({ f: x.f, lane, pts: x.via ? x.via(X) : [[x.sx, x.sy], [X, x.sy], [X, x.ty], [x.tx, x.ty]] });
+        });
       }
-      // tracks: lines going down take tracks left to right from the top, lines going up right to left from the bottom
-      const L = lane.left - b.left, W = lane.width;
-      const n = into.length;
-      into.forEach((c, i) => {
-        const y = ty.get(c.f.def.id)!;
-        const down = y >= c.s.cy;
-        const k = down ? i : n - 1 - i;
-        const x = L + 8 + ((W - 16) * (n > 1 ? k / (n - 1) : 0.5));
-        paths.push({ id: c.f.def.id, kind: c.f.def.kind, lamp: c.f.lamp, on: on(c.f), d: `M${c.s.l} ${c.s.cy} H${x} V${y} H${c.t.r + 2}` });
-      });
+
+      // labels: on the longest horizontal run inside the lane (else anywhere), the plan or the move under the line
+      const paths: Wire[] = [];
+      const drops = plans.filter((p) => p.drop && p.f.def.disk).sort((a, z) => a.pts[0]![0] - z.pts[0]![0]);
+      const dropDisk = [...new Set(drops.map((p) => p.f.def.disk!))];
+      for (const p of plans) {
+        const f = p.f;
+        const text = f.def.short;
+        const sub = f.def.kind === 'plan' ? '계획' : f.def.movingTo ? MOVING_SAY : null;
+        let label: WireLabel | null = null;
+        if (p.drop && f.def.disk) {
+          // drops onto the shelf: one label per drive, the first to the right of its line, the next to the left a row down
+          const same = drops.filter((d) => d.f.def.disk === f.def.disk);
+          if (same[0] === p) {
+            const i = dropDisk.indexOf(f.def.disk);
+            const xs = same.map((d) => d.pts[0]![0]);
+            const [y0, y1] = [p.pts[0]![1], p.pts[1]![1]];
+            const words = same.map((d) => d.f.def.short).join(' · ');
+            label = i % 2 === 0
+              ? { x: Math.max(...xs) + 8, y: y0 + (y1 - y0) * 0.42, anchor: 'start', text: words, sub: null }
+              : { x: Math.min(...xs) - 8, y: y0 + (y1 - y0) * 0.86, anchor: 'end', text: words, sub: null };
+          }
+        } else if (p.drop) {
+          const [x, y0] = p.pts[0]!, y1 = p.pts[1]![1];
+          // a short drop inside a column: the words go on the lane side, clear of the machine's own lines
+          if (y1 - y0 >= 16) label = { x: x - 10, y: (y0 + y1) / 2 + 4, anchor: 'end', text, sub };
+        } else {
+          let best: [Pt, Pt] | null = null, bestW = 0;
+          for (let i = 1; i < p.pts.length; i++) {
+            const a = p.pts[i - 1]!, z = p.pts[i]!;
+            if (a[1] !== z[1]) continue;
+            let x0 = Math.min(a[0], z[0]), x1 = Math.max(a[0], z[0]);
+            if (p.lane) { x0 = Math.max(x0, p.lane.l); x1 = Math.min(x1, p.lane.r); }
+            if (x1 - x0 > bestW) { bestW = x1 - x0; best = [[x0, a[1]], [x1, a[1]]]; }
+          }
+          const need = Math.max(textW(text), sub ? textW(sub) : 0) + 8;
+          if (best && bestW >= need) label = { x: (best[0][0] + best[1][0]) / 2, y: best[0][1] - 8, anchor: 'middle', text, sub };
+          else if (p.lane) {
+            // no room along a run: beside the longest climb inside the lane, if the words fit before the lane ends
+            let v: [number, number, number] | null = null;
+            for (let i = 1; i < p.pts.length; i++) {
+              const a = p.pts[i - 1]!, z = p.pts[i]!;
+              if (a[0] === z[0] && a[0] > p.lane.l && a[0] < p.lane.r && (!v || Math.abs(z[1] - a[1]) > v[2] - v[1])) v = [a[0], Math.min(a[1], z[1]), Math.max(a[1], z[1])];
+            }
+            if (v && v[2] - v[1] > 64 && v[0] + 10 + need <= p.lane.r) label = { x: v[0] + 10, y: (v[1] + v[2]) / 2, anchor: 'start', text, sub };
+          }
+        }
+        paths.push({ id: f.def.id, kind: f.def.kind, lamp: f.lamp, motion: f.motion, on: on(f), moving: !!f.def.movingTo, d: roundPath(p.pts), start: p.pts[0]!, end: p.pts[p.pts.length - 1]!, label });
+      }
       setOut({ w: b.width, h: b.height, paths });
     };
     draw();

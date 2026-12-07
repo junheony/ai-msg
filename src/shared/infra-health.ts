@@ -33,8 +33,21 @@ export interface InfraTailDevice { name: string; os: string | null; online: bool
 export interface InfraSource { id: 'msg' | 'quant'; asOf: string | null; ageS: number | null; ok: boolean; note: string | null }
 /** One backup job on the Linux server, as systemd last saw it (MSG's collector; read only). */
 export interface InfraJob { unit: string; /** ISO */ lastRunAt: string | null; finishedAt: string | null; exitStatus: number | null; /** systemd's verdict: success | exit-code | timeout … */ result: string | null; active: string | null; nextAt: string | null }
+/** One llama-server on EVO (GETs only). Field names avoid stripSecrets' words (no "token"/"key"). */
+export interface InfraLlmServer {
+  up: boolean; model: string | null; slotsTotal: number | null; slotsBusy: number | null; ctx: number | null;
+  /** live generation speed, only while a slot is busy (null when idle) */ nowPerS: number | null;
+  /** lifetime average: generated ÷ generating seconds since the server started */ avgPerS: number | null;
+  outTotal: number | null; inTotal: number | null; deferred: number | null; error: string | null;
+}
+/** A NAS share mounted on this server (/mnt/nas/*), read with a bounded df. */
+export interface InfraNasMount { mount: string; name: string; mounted: boolean; sizeGb: number | null; usedGb: number | null; availGb: number | null; usedPct: number | null; inodePct: number | null; note: string | null }
 export interface InfraView {
   generatedAt: string;
+  /** EVO's model servers (absent from an older collector file) */
+  llm?: { asOf: string | null; ok: boolean; reason: string | null; servers: InfraLlmServer[] };
+  /** NAS shares on this server (absent from an older collector file); empty = not connected yet */
+  nas?: { asOf: string | null; ok: boolean; mounts: InfraNasMount[] };
   /** backup jobs (absent from an older collector file: then nobody measured them) */
   jobs?: { asOf: string | null; ok: boolean; items: InfraJob[] };
   devices: InfraDevice[];
@@ -174,10 +187,40 @@ export function readDevice(o: unknown, fallbackName?: string): { slot: string | 
 const TAIL_KO: Record<string, string> = { 'max-linuxserver': '리눅스 서버', 'max-macbookpro': '맥북 M4 Max', 'max-macmini': '맥미니', 'bithumb-han': '빗썸 한 서버', 'bithumb-bswife': '빗썸 천억 서버' };
 const PINNED_NAMES = new Set(Object.keys(TAIL_KO));
 
-export interface FeedRead { asOf: string | null; devices: ReturnType<typeof readDevice>[]; tail: InfraView['tailnet'] | null; jobs: NonNullable<InfraView['jobs']> | null }
+export interface FeedRead { asOf: string | null; devices: ReturnType<typeof readDevice>[]; tail: InfraView['tailnet'] | null; jobs: NonNullable<InfraView['jobs']> | null; llm: NonNullable<InfraView['llm']> | null; nas: NonNullable<InfraView['nas']> | null }
+
+/** The collector's `llm` block. A server that did not answer is `up: false`; unknown numbers stay null. */
+export function readLlm(v: unknown, fallbackAsOf: string | null): NonNullable<InfraView['llm']> | null {
+  if (!isObj(v)) return null;
+  const servers = (Array.isArray(v.servers) ? v.servers : []).slice(0, 8).flatMap((x): InfraLlmServer[] => {
+    if (!isObj(x)) return [];
+    const out = numOf(x.out_total), secs = numOf(x.out_seconds_total);
+    const nonNeg = (n: number | null) => (n !== null && n >= 0 ? n : null);
+    return [{
+      up: x.up === true, model: strOf(x.model, 60), slotsTotal: nonNeg(numOf(x.slots_total)), slotsBusy: nonNeg(numOf(x.slots_busy)), ctx: nonNeg(numOf(x.ctx)),
+      nowPerS: x.up === true ? round1(nonNeg(numOf(x.now_per_s))) : null,
+      avgPerS: out !== null && secs !== null && secs > 0 ? round1(out / secs) : null,
+      outTotal: nonNeg(out), inTotal: nonNeg(numOf(x.in_total)), deferred: nonNeg(numOf(x.deferred)), error: strOf(x.error, 60),
+    }];
+  });
+  return { asOf: iso(v.as_of) ?? fallbackAsOf, ok: v.ok === true, reason: strOf(v.reason, 120), servers };
+}
+
+/** The collector's `nas` block: mounts under /mnt/nas only. */
+export function readNas(v: unknown, fallbackAsOf: string | null): NonNullable<InfraView['nas']> | null {
+  if (!isObj(v)) return null;
+  const mounts = (Array.isArray(v.mounts) ? v.mounts : []).slice(0, 12).flatMap((x): InfraNasMount[] => {
+    if (!isObj(x)) return [];
+    const mount = strOf(x.mount, 80);
+    if (!mount || !/^\/mnt\/nas\/[^/]/.test(mount)) return [];
+    const name = mount.slice('/mnt/nas/'.length);
+    return [{ mount, name, mounted: x.mounted !== false, sizeGb: round1(gbOf(x.size_gb)), usedGb: round1(gbOf(x.used_gb)), availGb: round1(gbOf(x.avail_gb)), usedPct: round1(numOf(x.used_pct)), inodePct: round1(numOf(x.inode_pct)), note: strOf(x.note, 60) }];
+  });
+  return { asOf: iso(v.as_of) ?? fallbackAsOf, ok: v.ok === true, mounts };
+}
 /** A whole feed file → device records (+ the tailnet when it is MSG's own file). Anything else → no devices. */
 export function readFeed(doc: unknown, fileMtimeIso: string | null): FeedRead {
-  const out: FeedRead = { asOf: null, devices: [], tail: null, jobs: null };
+  const out: FeedRead = { asOf: null, devices: [], tail: null, jobs: null, llm: null, nas: null };
   let list: unknown[] = [];
   let top: Record<string, unknown> = {};
   if (Array.isArray(doc)) list = doc;
@@ -214,6 +257,8 @@ export function readFeed(doc: unknown, fileMtimeIso: string | null): FeedRead {
       }),
     };
   }
+  out.llm = readLlm(top.llm, out.asOf);
+  out.nas = readNas(top.nas, out.asOf);
   return out;
 }
 
@@ -285,6 +330,7 @@ export function buildInfraView(own: FeedInput, quant: FeedInput, nowMs: number):
   const tailPinnedOffline = tailDevices.filter((t) => t.pinned && !t.online).length;
   return {
     generatedAt: new Date(nowMs).toISOString(), devices, tailnet, sources, ...(feeds.msg.jobs ? { jobs: feeds.msg.jobs } : {}),
+    ...(feeds.msg.llm ? { llm: feeds.msg.llm } : {}), ...(feeds.msg.nas ? { nas: feeds.msg.nas } : {}),
     summary: { warnings: warnings + tailPinnedOffline, devicesWithWarn: devices.filter((d) => d.warnings.length > 0).length + (tailPinnedOffline > 0 ? 1 : 0), tailOnline: tailDevices.filter((t) => t.online).length, tailTotal: tailDevices.length, tailPinnedOffline },
   };
 }
