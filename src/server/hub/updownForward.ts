@@ -18,7 +18,7 @@ export const FORWARD_STALE_MS = 5 * 60_000;
 const MAX_STRATS = 40;
 const STAKE = 100;
 
-export interface FwdJob { key: string; title: string; runner: string | null; inWindow: boolean | null; heartbeatS: number | null; pending: number | null; unitsOk: boolean | null; paperOnly: boolean | null; ordersEnabled: boolean | null; quotesAgeS: number | null }
+export interface FwdJob { key: string; title: string; runner: string | null; inWindow: boolean | null; heartbeatS: number | null; pending: number | null; windowStart: string | null; windowEnd: string | null; unitsOk: boolean | null; paperOnly: boolean | null; ordersEnabled: boolean | null; quotesAgeS: number | null }
 export interface FwdStrategy {
   job: string; sid: string; label: string; rule: string; lane: string; shadow: boolean; stopN: number | null;
   n: number; w: number; l: number; winRate: number | null; pnl: number; pnlKelly: number; ev: number | null; candidates: number;
@@ -38,8 +38,10 @@ export function parseForwardFeed(data: unknown): FwdFeed | null {
   const jobs: FwdJob[] = objs(data.jobs).slice(0, 6).map((j) => {
     const units = isObj(j.units) ? Object.values(j.units) : [];
     const feeds = isObj(j.feed_age_s) ? j.feed_age_s : {};
+    const jw = isObj(j.window) ? j.window : {};
     return {
       key: scrub(j.key, 16), title: scrub(j.title, 40), runner: str(j.runner_status, 16), inWindow: bool(j.in_window), heartbeatS: num(j.heartbeat_age_s), pending: num(j.pending),
+      windowStart: str(jw.start, 40), windowEnd: str(jw.end, 40),
       unitsOk: units.length ? units.every((u) => u === 'active') : null, paperOnly: bool(j.paper_only), ordersEnabled: bool(j.orders_enabled), quotesAgeS: num(feeds.quotes),
     };
   });
@@ -145,12 +147,14 @@ export function buildForward(feed: FwdFeed, now: number): ForwardPage {
         { label: '정산 거래', value: fmtInt(jn) },
         { label: '손익', value: fmtUsd(jp), status: tone(jp) },
         { label: '기록 갱신', value: j.heartbeatS === null ? '—' : `${Math.round(j.heartbeatS)}초 전` },
+        // A bundle that started later than the main window shows its own period (a late start is not a gap).
+        ...(j.windowStart && j.windowStart !== feed.windowStart ? [{ label: '기간 (KST)', value: `${mmdd(j.windowStart)} ~ ${j.windowEnd ? mmdd(j.windowEnd) : '—'}` }] : []),
       ],
     };
   });
-  sections.push(sec.cards('가동 상태 · 모의거래 3묶음', cards, { cols: 3, open: true, note: '주문 없음 · 모의 전용 · 러너는 오너 지시 없이 멈추지 않음' }));
+  sections.push(sec.cards(`가동 상태 · 모의거래 ${feed.jobs.length}묶음`, cards, { cols: 3, open: true, note: '주문 없음 · 모의 전용 · 러너는 오너 지시 없이 멈추지 않음' }));
   sections.push(sec.text('집계 기준', [
-    `기간 ${windowText} (KST), 90일. 기간 안에 닫히는 봉의 신호만 기록합니다.`,
+    `기간 ${windowText} (KST), 90일. 기간 안에 닫히는 봉의 신호만 기록합니다. 나중에 시작한 묶음은 위 카드의 기간 줄에 따로 적습니다.`,
     `진입은 신호 봉이 닫힌 뒤 1.3초 이후 첫 호가, 하락 쪽은 매도호가·상승 쪽은 매수호가 기준. 정산은 만기 시점의 1초 가격이고 같으면 패입니다.`,
     `손익은 가상 $${STAKE} 고정. 켈리 손익은 참고용 별도 열입니다. 그림자 전략은 합계에서 뺍니다.`,
     '중지 깃발이 서도 러너는 멈추지 않고, 중단 여부는 오너가 정합니다.',

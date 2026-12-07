@@ -289,6 +289,21 @@ describe('collectUpdown · 모의거래 기록이 본문', () => {
     expect(m.metrics).not.toHaveProperty('7일 히트 점수');
   });
 
+  it('a later-starting bundle: the card count follows the feed and the bundle shows its own period', async () => {
+    const f = FWD({ jobs: [fwdJob('c1t009', 'C1 · T009'), fwdJob('r5', '라운드 5'), fwdJob('fr', '친구 규칙 (㉟ ㊵ ㉒)', { window: { start: '2026-12-07T14:30:00+09:00', end: '2027-03-07T14:30:00+09:00' } })],
+      strategies: [fwdStrat('c1t009', 'C1', 'C1'), fwdStrat('r5', 'X1', 'X1'), fwdStrat('fr', 'FR35', 'FR35 ㉟ 10분', { lane: 'ETH 10분' }), fwdStrat('fr', 'FR40c', 'FR40c ㊵ 4시간', { shadow: true, lane: 'ETH 10분' })] });
+    const m = await collectUpdown(fwdDeps(f));
+    const cards = m.page!.sections.find((x) => x.kind === 'cards' && /가동 상태/.test(x.title));
+    if (!cards || cards.kind !== 'cards') throw new Error('no cards');
+    expect(cards.title).toBe('가동 상태 · 모의거래 3묶음');
+    const fr = cards.items.find((c) => c.title.startsWith('친구 규칙'))!;
+    expect(fr.rows!.map((r) => r.label)).toContain('기간 (KST)');
+    expect(fr.rows!.find((r) => r.label === '기간 (KST)')!.value).toBe('12-07 14:30 ~ 03-07 14:30');
+    expect(cards.items.find((c) => c.title === '라운드 5')!.rows!.map((r) => r.label)).not.toContain('기간 (KST)');
+    const t = table(m.page!.sections, /전략별 기록/);
+    expect(t.rows.map((r) => r[0])).toEqual(['C1', 'X1', 'FR35 ㉟ 10분', 'FR40c ㊵ 4시간 (그림자)']);
+  });
+
   it('the old heat-score page is kept whole inside one collapsed group (nothing deleted) and its info notes move there', async () => {
     const m = await collectUpdown(fwdDeps(FWD()));
     const g = m.page!.sections[m.page!.sections.length - 1]!;
