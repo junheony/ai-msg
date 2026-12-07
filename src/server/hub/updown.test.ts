@@ -311,7 +311,7 @@ describe('collectUpdown · 모의거래 기록이 본문', () => {
     expect(g.open).toBe(false);
     expect(g.title).toContain('게임 히트 점수');
     expect(g.lead).toContain('7일 엣지 +1.7%p — 대조군보다 앞섬');
-    expect(g.sections.some((s) => /일별 히트 점수/.test(s.title))).toBe(true);
+    expect(g.sections.length).toBeGreaterThan(1); // old heat-score sections kept (board/DB may be incomplete)
     expect(g.sections.some((s) => /브레인 성적/.test(s.title))).toBe(true);
     expect(g.sections.some((s) => /환경/.test(s.title))).toBe(true);
     expect(m.alerts.every((a) => a.level !== 'info' || /중지 규칙/.test(a.text))).toBe(true);
@@ -352,8 +352,37 @@ describe('collectUpdown · 모의거래 기록이 본문', () => {
     const down = deps({ urls: {}, now: () => FWD_NOW });
     down.readTail = d.readTail; down.fileMtime = d.fileMtime;
     const m = await collectUpdown(down);
-    expect(m.state).toBe('down');
+    expect(m.state).toBe('ok');
     expect(m.page!.headline).toContain('모의거래 4개 가동 중');
     expect(m.metrics).toMatchObject({ '정산 거래': 75 });
+    expect(m.alerts.some((a) => /응답 없음|앱 DB|board API|DB 터널/.test(a.text))).toBe(false);
+    const g = m.page!.sections[m.page!.sections.length - 1]!;
+    if (g.kind !== 'group') throw new Error('no group');
+    expect(g.badge).toBe('주의');
+    expect(g.lead).toMatch(/게임 레인/);
+  });
+
+  it('game-lane faults (앱 DB, board 503, DB tunnel) stay inside the collapsed heat-score group', async () => {
+    const d = fwdDeps(FWD());
+    const bad = deps({
+      urls: { ...ALL_OK, updown: { ok: true, db: false, ts: FWD_NOW }, updownBoard: new Error('HTTP 503') },
+      now: () => FWD_NOW, psql: null,
+    });
+    bad.readTail = d.readTail; bad.fileMtime = d.fileMtime;
+    const m = await collectUpdown(bad);
+    expect(m.state).toBe('ok');
+    expect(m.page!.headline).toContain('모의거래 4개 가동 중');
+    expect(m.alerts.some((a) => /앱 DB|board API|DB 터널|HTTP 503/.test(a.text))).toBe(false);
+    const g = m.page!.sections[m.page!.sections.length - 1]!;
+    if (g.kind !== 'group') throw new Error('no group');
+    expect(g.open).toBe(false);
+    expect(g.badge).toBe('주의');
+    const st = g.sections.find((s) => s.kind === 'list' && /게임 레인 상태/.test(s.title));
+    if (!st || st.kind !== 'list') throw new Error('no game status list');
+    const texts = st.items.map((i) => i.text).join('\n');
+    expect(texts).toMatch(/게임 히트 점수 · 앱 DB 연결 끊김/);
+    expect(texts).toMatch(/게임 히트 점수 · board API 응답 없음 · HTTP 503/);
+    expect(texts).toMatch(/게임 히트 점수 · DB 터널 끊김/);
+    expect(g.sections.length).toBeGreaterThan(1); // heat-score sections kept even if board/DB are incomplete
   });
 });
