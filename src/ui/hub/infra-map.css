@@ -709,3 +709,9 @@
 }
 /* r8: reduced map stays within the 560px stage */
 @media (min-width: 761px) { .im-board-c { padding-bottom: 8px; } }
+/* r8 P1-4: the 집 column lost NAS/EVO — spread its own items (맥미니 · 맥북 · Vercel) over the column height so no
+   large empty block is left under Vercel. */
+@media (min-width: 761px) {
+  .im-board-c > .im-col-l { display: flex; flex-direction: column; justify-content: space-between; }
+  .im-board-c > .im-col-l > .im-chips { display: contents; }
+}
