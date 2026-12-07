@@ -175,6 +175,20 @@ describe('reportClaimsUiWork — a report that denies touching the screen is not
   });
 });
 
+describe('reportClaimsUiWork — 12/06~07 blog 리서치: "화면 실행 없음" 은 화면 일이 아니다 (라이브 샷 55점 캡 오판)', () => {
+  const blog = '스크린샷: 없음 — Markdown 문서 보완만 수행했다.\n- 후속 화면 로그에 차수 포함·실패 보존 → 화면 실행 없음; 문서 검증에 적용했다.\n- HTTP 서버 없이 작업·UI 변경 시 화면 증거 → HTTP 서버·UI 변경 없음.';
+  it('화면 실행·검증·증거가 없었다고 쓴 줄은 부정으로 읽는다', () => {
+    expect(reportClaimsUiWork(blog, 'blog')).toBe(false);
+    expect(touchesUiWork('blog', null, blog)).toBe(false);
+    expect(reportClaimsUiWork('화면 검증은 하지 않았다 — 수집만', 'research')).toBe(false);
+  });
+  it('품질 기준은 그대로: 화면을 바꿨다는 줄이나 src/ui diff 는 여전히 화면 일이다', () => {
+    expect(reportClaimsUiWork(`${blog}\n- 화면: 상세 패널 줄바꿈 수정`, 'blog')).toBe(true);
+    expect(touchesUiWork('blog', ' src/ui/hub/Blog.tsx | 4 ++--', blog)).toBe(true);
+    expect(uiEvidenceGap('blog', ['shots/blog-1440.png', 'shots/blog-390.png'])).toEqual(['1024–1100', '상세·펼친 보기']);
+  });
+});
+
 describe('reportClaimsUiWork — game 탭은 보고서 문장이 아니라 MSG UI 경로 diff 로만 화면 일을 센다', () => {
   const cases = [
     '결과: game: Neon Apex 발매 준비 묶음 완성 — 상점 문구 EN·KO 1벌, 스크린샷 3장(1280x720), 자체 점검 11개 항목 전부 통과.\n스크린샷: /home/max/jobs/20261126-game/out/store-pack/ (게임 화면, 빌드 sha cdc079f9)',
