@@ -192,3 +192,21 @@
 .gm-tm-bar { display: block; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
 .gm-tm-bar i { display: block; height: 100%; background: var(--accent); }
 @media (max-width: 720px) { .gm-today-mid { grid-template-columns: 1fr; } }
+
+/* r8 P1-3: today strip middle — no bordered boxes; one #0D1424 surface split by 1px #1E2B4A vertical dividers */
+.gm-today-mid { gap: 0; background: var(--frame); border-radius: 10px; }
+.gm-today-mid .gm-tm-cell { border: 0; border-radius: 0; background: transparent; }
+.gm-today-mid .gm-tm-cell + .gm-tm-cell { border-left: 1px solid var(--line); }
+@media (max-width: 720px) {
+  .gm-today-mid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); max-height: 72px; }
+  .gm-today-mid .gm-tm-cell { padding: 8px 12px; gap: 2px; }
+  .gm-today-mid .gm-tm-v b.num { font-size: 22px; }
+}
+
+/* r8 P1-2: the 업적 toast sits in the main column's top-right (72px from the top, under the 56px header; 24px from the
+   right), so it never covers the streak strip on the first screen. It still hides after 4s and pauses on hover. */
+.gm-toast { top: 72px; bottom: auto; right: 24px; }
+@keyframes gm-toast { 0% { transform: translateY(-12px); opacity: 0; } 6% { transform: none; opacity: 1; } 92% { opacity: 1; } 100% { opacity: 0; } }
+@media (max-width: 720px) {
+  .gm-toast { top: 64px; bottom: auto; left: auto; right: 12px; max-width: calc(100vw - 24px); }
+}
