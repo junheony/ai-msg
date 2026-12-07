@@ -219,3 +219,22 @@ export const fmtPct = (x: number | null, d = 1): string => { if (!isNum(x)) retu
 export const VTONE: Record<string, string> = { 분배: 'bad', 운전: 'drive', 매집: 'ok', 멈춤: 'mut', 방치: 'mut' };
 export const CHAIN_KO: Record<string, string> = { ethereum: '이더리움', bsc: 'BSC', base: 'Base', arbitrum: '아비트럼', solana: '솔라나', polygon: '폴리곤' };
 export const chainKo = (c: string | null) => (c ? CHAIN_KO[c] || c : '미관측');
+
+/* ───────── 12/07 '지금 봐야 할 것' — 운전·분배 판정 + 최근 48시간 안 새 알림/사건이 있는 종목만 ───────── */
+export const RECENT_S = 48 * 3600;
+export type Recent = { ts: number | null; text: string; src: 'alert' | 'spine' | 'finale' };
+/** 가장 최근 활동 한 줄. 알림·사건(척추)은 48시간 안, 막판은 시각 없이. 없으면 null — 0 이 아니라 '새 움직임 없음'. */
+export function recentActivity(r: Row, now: number): Recent | null {
+  const c: Recent[] = [];
+  if (r.lastAlert?.ts != null && now - r.lastAlert.ts < RECENT_S) c.push({ ts: r.lastAlert.ts, text: r.lastAlert.title || '알림', src: 'alert' });
+  if (r.spine?.ts != null && now - r.spine.ts < RECENT_S) c.push({ ts: r.spine.ts, text: r.spine.title || '사건', src: 'spine' });
+  if (c.length) return c.sort((a, b) => (b.ts as number) - (a.ts as number))[0]!;
+  return r.isFinale ? { ts: null, text: '막판 신호', src: 'finale' } : null;
+}
+/** 목록 기본 표에 올릴 종목: 판정이 운전·분배이고 최근 움직임이 있다. */
+export const isImportant = (r: Row, now: number): boolean => (r.verdict === '운전' || r.verdict === '분배') && recentActivity(r, now) != null;
+/** 한 줄 쉬운 말 — '디떱·MM 손이 만지는 중' / '팀 물량이 거래소로 나가는 중' + 최근 활동 */
+export function nowLine(r: Row, rec: Recent, hoursTxt: string): string {
+  const what = r.verdict === '분배' ? '팀 물량이 거래소로 나가는 중' : '디떱·MM 손이 만지는 중';
+  return `${what} · ${rec.text}${hoursTxt ? ` (${hoursTxt} 전)` : ''}`;
+}

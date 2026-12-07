@@ -131,3 +131,18 @@
 .v2 .ws-tbl td.crm{white-space:nowrap}
 .v2 .ws-tbl td.tp .sub{white-space:normal;max-width:150px;margin-left:auto}
 @media (max-width:640px){.v2 .ws-tbl th:first-child,.v2 .ws-tbl td:first-child{position:sticky;left:0;z-index:2;background:var(--v2-panel);box-shadow:1px 0 0 var(--v2-line)}.v2 .ws-tbl td:first-child{max-width:132px;min-width:120px}}
+
+/* ── 12/07 정리(owner "이것도 뭐가 이렇게 다 난잡해") ── */
+.nxr .ws-now h3 { margin: 0 0 6px; font-size: 17px; } .nxr .ws-now h3 .cnt { font-size: 14px; color: var(--v2-mut, var(--muted)); font-weight: 500; margin-left: 6px; }
+.nxr .ws-nowl { list-style: none; margin: 0; padding: 0; display: grid; }
+.nxr .ws-nowb { display: grid; grid-template-columns: 84px 52px minmax(0, 1fr); gap: 12px; align-items: center; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--v2-line, var(--line)); padding: 10px 6px; color: inherit; font: inherit; font-size: 15.5px; cursor: pointer; min-height: 44px; }
+.nxr .ws-nowb:hover { background: var(--v2-panel2, var(--panel2)); }
+.nxr .ws-nowb .sym { font-family: var(--mono, ui-monospace, monospace); font-size: 17px; }
+.nxr .ws-nowt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nxr .ws-filt1 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 6px 0 10px; }
+.nxr .ws-filt1 .ws-q { min-width: 150px; margin-left: auto; }
+.nxr .ws-scope { padding: 4px 8px; }
+.nxr .ws-oldlinks { font-size: 14px; } .nxr .ws-oldlinks summary { cursor: pointer; color: var(--v2-mut, var(--muted)); }
+.nxr .ws-oldlinks[open] { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.nxr .ws-tbl td.clip { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 640px) { .nxr .ws-nowb { grid-template-columns: 70px 46px minmax(0, 1fr); gap: 8px; } }

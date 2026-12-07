@@ -312,3 +312,19 @@
 /* 상세 안 원본 판(청산 기록 등)이 좁은 칸에서 잘리지 않게 — 넘치면 그 판만 가로 스크롤 */
 .nxr .cv-sel .cr-p { min-width: 0; overflow-x: auto; }
 @media (max-width: 980px) { .nxr .cv-sel { scroll-margin-top: 240px; } }
+
+/* ── 12/07 정리(owner "화면이 너무 별로 · 이미 급등한건 머하러 띄움") ── */
+.nxr .cv-layout.solo { grid-template-columns: minmax(0, 1fr); }               /* 종목을 안 골랐으면 빈 오른쪽 칸을 없앤다 */
+.nxr .cv-tbl th.c-n { width: 30px; } .nxr .cv-tbl td.c-n { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; padding-right: 8px; }
+.nxr .cv-tbl td.c-why { -webkit-line-clamp: 1; }                                 /* 이유는 한 줄 — 전체는 칸에 올리면 */
+.nxr .cv-moved { margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.nxr .cv-moved .cr-sub { margin-left: 6px; }
+.nxr .cv-tbl-moved { table-layout: auto; margin-top: 6px; opacity: .8; }
+.nxr .cv-tbl-moved td.c-why { display: table-cell; white-space: nowrap; }
+.nxr .cv-mv { display: grid; grid-template-columns: minmax(80px, .6fr) minmax(140px, 1fr) minmax(160px, 2fr); gap: 4px 12px; align-items: baseline; padding: 6px 8px; border-bottom: 1px solid var(--line); font-size: var(--cv-f); opacity: .8; cursor: pointer; }
+.nxr .cv-mv:hover, .nxr .cv-mv.sel { background: var(--panel2); opacity: 1; }
+.nxr .cv-mv > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nxr .cv-mv .sym { font-family: var(--mono); font-weight: 700; }
+.nxr .cv-rk-why > .cv-line1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* 우리 신호 근거도 한 줄 */
+.nxr .cv-bgf { margin: 4px 0 8px; } .nxr .cv-bgf summary { cursor: pointer; padding: 4px 0; }
+@media (max-width: 980px) { .nxr .cv-tbl td.c-n, .nxr .cv-tbl th.c-n { display: none; } .nxr .cv-mv { grid-template-columns: minmax(0, 1fr); } }
