@@ -449,7 +449,8 @@ function VercelRow({ v, sel, onPick }: { v: VercelDef; sel: string | null; onPic
 function FlowList({ model }: { model: InfraMapModel }) {
   const order: FlowMotion[] = ['bad', 'warn', 'run', 'live'];
   const now = model.flows.filter((f) => order.includes(f.motion)).sort((a, b) => order.indexOf(a.motion) - order.indexOf(b.motion));
-  const plans = model.flows.filter((f) => f.def.kind === 'plan');
+  // then what is changing: the line moving away, and the plans
+  const plans = model.flows.filter((f) => !now.includes(f) && (f.def.movingTo || f.def.kind === 'plan'));
   const fs = [...now, ...plans];
   if (!fs.length) return null;
   return (
@@ -886,7 +887,8 @@ function useWires(box: RefObject<HTMLDivElement | null>, model: InfraMapModel, s
           }
         } else if (p.drop) {
           const [x, y0] = p.pts[0]!, y1 = p.pts[1]![1];
-          if (y1 - y0 >= 16) label = { x: x + 8, y: (y0 + y1) / 2 + 4, anchor: 'start', text, sub };
+          // a short drop inside a column: the words go on the lane side, clear of the machine's own lines
+          if (y1 - y0 >= 16) label = { x: x - 10, y: (y0 + y1) / 2 + 4, anchor: 'end', text, sub };
         } else {
           let best: [Pt, Pt] | null = null, bestW = 0;
           for (let i = 1; i < p.pts.length; i++) {
@@ -898,6 +900,15 @@ function useWires(box: RefObject<HTMLDivElement | null>, model: InfraMapModel, s
           }
           const need = Math.max(textW(text), sub ? textW(sub) : 0) + 8;
           if (best && bestW >= need) label = { x: (best[0][0] + best[1][0]) / 2, y: best[0][1] - 8, anchor: 'middle', text, sub };
+          else if (p.lane) {
+            // no room along a run: beside the longest climb inside the lane, if the words fit before the lane ends
+            let v: [number, number, number] | null = null;
+            for (let i = 1; i < p.pts.length; i++) {
+              const a = p.pts[i - 1]!, z = p.pts[i]!;
+              if (a[0] === z[0] && a[0] > p.lane.l && a[0] < p.lane.r && (!v || Math.abs(z[1] - a[1]) > v[2] - v[1])) v = [a[0], Math.min(a[1], z[1]), Math.max(a[1], z[1])];
+            }
+            if (v && v[2] - v[1] > 64 && v[0] + 10 + need <= p.lane.r) label = { x: v[0] + 10, y: (v[1] + v[2]) / 2, anchor: 'start', text, sub };
+          }
         }
         paths.push({ id: f.def.id, kind: f.def.kind, lamp: f.lamp, motion: f.motion, on: on(f), moving: !!f.def.movingTo, d: roundPath(p.pts), start: p.pts[0]!, end: p.pts[p.pts.length - 1]!, label });
       }

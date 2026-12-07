@@ -57,15 +57,15 @@
    home's edge (Macs, Vercel) | lane | home's equipment (Linux, shelf, NAS, EVO) | lane | Seoul AWS */
 .im-board {
   position: relative; display: grid; align-items: start; column-gap: 0; row-gap: 16px;
-  grid-template-columns: minmax(176px, 220px) minmax(84px, 1fr) minmax(304px, 380px) minmax(128px, 1.5fr) minmax(208px, 252px);
-  grid-template-areas: "hh hh hh . ah" "L g1 C g2 R";
+  grid-template-columns: minmax(184px, 212px) minmax(112px, 1fr) minmax(296px, 344px) minmax(160px, 1.5fr) minmax(244px, 268px);
+  grid-template-areas: "hh hh hh ah ah" "L g1 C g2 R";
   padding: 20px 24px 28px; border: 1px solid var(--line); border-radius: 12px;
   background: var(--frame); background-image: radial-gradient(var(--line) 1px, transparent 1.5px); background-size: 24px 24px; background-position: 12px 12px;
 }
 .im-zh { position: relative; z-index: 1; margin: 0; display: flex; align-items: baseline; gap: 12px; min-width: 0; padding-bottom: 8px; border-bottom: 1px solid var(--line-strong); font-size: var(--fs-base); font-weight: 600; color: var(--fg-strong); }
 .im-zh > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; font-size: var(--fs-xs); color: var(--muted); }
 .im-zh-home { grid-area: hh; }
-.im-zh-aws { grid-area: ah; }
+.im-zh-aws { grid-area: ah; margin-left: 24px; }
 .im-col { position: relative; z-index: 1; display: flex; flex-direction: column; min-width: 0; }
 .im-col-l { grid-area: L; gap: 16px; padding-top: 8px; }
 .im-col-c { grid-area: C; gap: 20px; }
@@ -77,25 +77,26 @@
 /* ── the buses: a thick track, a halo that cuts a gap where one line crosses another, packets only where data moves */
 .im-wires { position: absolute; inset: 0; z-index: 0; overflow: visible; pointer-events: none; }
 .im-wires path, .im-fs-line path, .im-fkeys path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
-.im-wh { stroke: var(--frame); stroke-width: 11; }
-.im-wt { stroke: var(--faint); stroke-width: 3; stroke-opacity: .55; }
-.im-ws { fill: var(--frame); stroke: var(--faint); stroke-width: 2; }
-.im-wp { fill: var(--faint); }
+.im-wh { stroke: var(--frame); stroke-width: 14; }
+.im-wt { stroke: var(--muted); stroke-width: 4; stroke-opacity: .6; }
+.im-ws { fill: var(--frame); stroke: var(--muted); stroke-width: 2; }
+.im-wp { fill: var(--muted); }
 [data-kind="depends"] > .im-wt { stroke-dasharray: 2 7; }
 [data-kind="move"] > .im-wt { stroke-dasharray: 16 6; }
 /* idle: ran on time, nothing now — the track only */
-[data-motion="idle"] > .im-wt { stroke-opacity: .45; }
+[data-motion="idle"] > .im-wt { stroke-opacity: .5; }
 /* off: a plan, or a job not run yet — a row of beads */
-[data-motion="off"] > .im-wt { stroke: var(--muted); stroke-opacity: .8; stroke-width: 3; stroke-dasharray: 0 8; }
+[data-motion="off"] > .im-wt { stroke: var(--muted); stroke-opacity: .9; stroke-width: 4; stroke-dasharray: 0 9; }
 [data-motion="off"] > .im-ws { stroke: var(--muted); }
 [data-motion="off"] > .im-wp { fill: transparent; stroke: var(--muted); stroke-width: 1.5; }
 /* a line that is going away (the S3 copy onto qbk5, moving to the NAS): long dashes */
 [data-moving="1"] > .im-wt { stroke-dasharray: 10 7; stroke-linecap: butt; }
 /* live / run: the track takes the accent, packets ride on it */
-[data-motion="live"] > .im-wt, [data-motion="run"] > .im-wt { stroke: var(--accent); stroke-opacity: .32; stroke-width: 4; }
+[data-motion="live"] > .im-wt, [data-motion="run"] > .im-wt { stroke: var(--accent); stroke-opacity: .38; stroke-width: 6; }
 [data-motion="live"] > .im-ws, [data-motion="run"] > .im-ws { stroke: var(--accent); }
 [data-motion="live"] > .im-wp, [data-motion="run"] > .im-wp { fill: var(--accent); }
-.im-wf { stroke: var(--accent); stroke-width: 4; stroke-dasharray: 7 29; }
+.im-wires .im-wf, .im-fs-line .im-wf, .im-fkeys .im-wf { stroke-linecap: butt; }
+.im-wf { stroke: var(--accent); stroke-width: 6; stroke-dasharray: 10 26; }
 [data-motion="run"] > .im-wf { stroke-dasharray: 12 16; }
 .im[data-motion="on"] [data-motion="live"] > .im-wf { animation: im-flow 1.2s linear infinite; }
 .im[data-motion="on"] [data-motion="run"] > .im-wf { animation: im-flow-run .5s linear infinite; }
@@ -144,10 +145,11 @@
 .im-node[data-lamp="none"] .im-pn { color: var(--fg); font-weight: 400; }
 .im-vit { font-size: var(--fs-xs); color: var(--muted); }
 .im-vit b { font-weight: 600; color: var(--fg); }
-.im-quiet-set { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; margin-top: 8px; padding-top: 12px; border-top: 1px dashed var(--line-strong); }
-.im-quiet-set > .im-node { padding: 6px; gap: 8px; }
+.im-quiet-set { display: flex; flex-direction: column; gap: 0; margin-top: 8px; padding-top: 12px; border-top: 1px dashed var(--line-strong); }
+.im-quiet-set > .im-node { padding: 4px 6px; gap: 8px; align-items: center; }
+.im-quiet-set .im-vit, .im-quiet-set .im-why { display: none; }
 .im-quiet-set .im-pn { font-size: var(--fs-xs); }
-.im-quiet-set .im-rack { grid-column: 1 / -1; }
+.im-quiet-set .im-rack { margin-top: 4px; align-items: flex-start; }
 
 /* ── the home's equipment: a front panel, its silhouette in the corner */
 .im-plate { container: plate / inline-size; position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 10px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel); box-shadow: inset 0 1px 0 var(--glass-hi); text-align: left; cursor: pointer; }
@@ -244,8 +246,8 @@
 
 /* ── NAS shares and EVO models: one row each */
 .im-mrows { display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-xs); }
-.im-mrow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; color: var(--fg); }
-.im-mn { min-width: 0; flex: 0 1 auto; overflow-wrap: anywhere; color: var(--fg-strong); }
+.im-mrow { display: flex; flex-wrap: nowrap; align-items: baseline; gap: 2px 12px; min-width: 0; color: var(--fg); }
+.im-mn { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-strong); }
 .im-mv { margin-left: auto; flex: none; color: var(--muted); white-space: nowrap; }
 .im-mv b { font-weight: 600; color: var(--fg-strong); }
 .im-mv[data-lamp="warn"] { color: var(--warn); }

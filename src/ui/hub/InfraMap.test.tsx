@@ -308,8 +308,9 @@ describe('InfraMap v3 (사양, moving lines, reduced motion)', () => {
     render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
     const rows = [...screen.getByTestId('im-flist').querySelectorAll('li')];
     // trouble first (cold backup exit 3, the broken proxy), then what moves (the measured feeds, the recent backup)
-    // …then the plans, never moving
-    expect(rows.map((r) => r.getAttribute('data-motion'))).toEqual(['warn', 'warn', 'live', 'live', 'live', 'off', 'off']);
+    // …then what is changing: the qbk5 copy moving away, the plans — none of them moving
+    expect(rows.map((r) => r.getAttribute('data-motion'))).toEqual(['warn', 'warn', 'live', 'live', 'live', 'off', 'off', 'off']);
+    expect(rows.find((r) => r.getAttribute('data-moving') === '1')!.textContent).toContain('S3 받아오기');
     expect(rows.map((r) => r.textContent).join('|')).toContain('리눅스 서버 → 백업 HDD');
     for (const r of rows) expect(!!r.querySelector('.im-wf')).toBe(r.getAttribute('data-motion') === 'live');
     expect(rows.some((r) => r.textContent!.includes('맥북'))).toBe(true); // bk-off moves
