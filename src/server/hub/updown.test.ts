@@ -249,3 +249,96 @@ describe('collectUpdown · paper record', () => {
     expect(s.get('b')).toEqual([]);
   });
 });
+
+/* ───────── 모의거래 기록 (forward paper) ───────── */
+
+const FWD_NOW = Date.parse('2026-12-07T03:00:30Z'); // 12:00 KST
+const fwdStrat = (job: string, sid: string, label: string, o: Record<string, unknown> = {}) => ({ job, sid, label, rule: '규칙', lane: 'ETH 30초', shadow: false, stop_n: 60, n: 0, W: 0, L: 0, win_rate: null, pnl: 0, pnl_kelly: 0, ev: null, candidates: 0, last_signal_kst: null, skips: {}, flags: {}, today_n: 0, today_w: 0, today_pnl: 0, ...o });
+const fwdJob = (key: string, title: string, o: Record<string, unknown> = {}) => ({ key, title, runner_status: 'RUNNING', in_window: true, heartbeat_age_s: 1.2, pending: 0, units: { a: 'active', b: 'active' }, paper_only: true, orders_enabled: false, feed_age_s: { quotes: 0.5 }, ...o });
+const FWD = (o: Record<string, unknown> = {}) => ({
+  schema: 1, as_of: '2026-12-07T03:00:00Z', window: { start: '2026-12-07T09:00:00+09:00', end: '2027-03-07T09:00:00+09:00' },
+  jobs: [fwdJob('c1t009', 'C1 · T009'), fwdJob('r4', 'N1 · N2 · A'), fwdJob('r5', '라운드 5')],
+  strategies: [
+    fwdStrat('c1t009', 'C1', 'C1', { n: 10, W: 7, L: 3, win_rate: 0.7, pnl: 312.5, pnl_kelly: 400, ev: 0.31, last_signal_kst: '12-07 11:55:00', today_n: 2, today_w: 1, today_pnl: 20 }),
+    fwdStrat('c1t009', 'T009NF', 'T009NF', { shadow: true, n: 4, W: 1, L: 3, win_rate: 0.25, pnl: -150, ev: -0.5, stop_n: null }),
+    fwdStrat('r4', 'N1', 'N1', { n: 60, W: 30, L: 30, win_rate: 0.5, pnl: -42.25, ev: -0.0042, flags: { STOP_RULE_FLAG: 60 } }),
+    fwdStrat('r5', 'X1', 'X1', { n: 5, W: 3, L: 2, win_rate: 0.6, pnl: 100, ev: 0.2, today_n: 1, today_w: 1, today_pnl: 80 }),
+  ],
+  ...o,
+});
+function fwdDeps(feed: unknown, o: { text?: string | null; missing?: boolean } = {}): HubDeps {
+  const d = deps({ urls: ALL_OK, now: () => FWD_NOW });
+  const text = o.missing ? null : o.text !== undefined ? o.text : JSON.stringify(feed);
+  d.readTail = async (f) => (f.endsWith('.local/state/updown_forward_paper.json') ? text : null);
+  d.fileMtime = async (f) => (f.endsWith('.local/state/updown_forward_paper.json') && text !== null ? FWD_NOW : null);
+  return d;
+}
+
+describe('collectUpdown · 모의거래 기록이 본문', () => {
+  it('headline, KPIs and the strategy table come from the feed; 그림자 rows stay out of the totals', async () => {
+    const m = await collectUpdown(fwdDeps(FWD()));
+    expect(m.page!.headline).toBe('모의거래 4개 가동 중 — 거래 75건 · 승률 53.3% · +$370.25');
+    expect(m.page!.kpis.map((k) => [k.label, k.value])).toEqual([['정산 거래', '75'], ['승률', '53.3%'], ['누적 손익', '+$370.25'], ['오늘', '+$100.00']]);
+    const t = table(m.page!.sections, /전략별 기록/);
+    expect(t.rows).toHaveLength(4);
+    expect(t.rows[0]!.slice(0, 10)).toEqual(['C1', 'ETH 30초', '10', '7-3', '70.0%', '+$312.50', '+$400.00', '+31.0%', '+$20.00 (2건)', '12-07 11:55']);
+    expect(t.rows[0]![10]).toBe('없음 (n 60부터 판단)');
+    expect(t.rows[1]![0]).toBe('T009NF (그림자)');
+    expect(t.rows[2]![10]).toBe('중지 규칙 도달 (알림만)');
+    expect(m.metrics).toMatchObject({ '모의 전략': '4개 가동', '정산 거래': 75 });
+    expect(m.metrics).not.toHaveProperty('7일 히트 점수');
+  });
+
+  it('the old heat-score page is kept whole inside one collapsed group (nothing deleted) and its info notes move there', async () => {
+    const m = await collectUpdown(fwdDeps(FWD()));
+    const g = m.page!.sections[m.page!.sections.length - 1]!;
+    if (g.kind !== 'group') throw new Error('no group');
+    expect(g.open).toBe(false);
+    expect(g.title).toContain('게임 히트 점수');
+    expect(g.lead).toContain('7일 엣지 +1.7%p — 대조군보다 앞섬');
+    expect(g.sections.some((s) => /일별 히트 점수/.test(s.title))).toBe(true);
+    expect(g.sections.some((s) => /브레인 성적/.test(s.title))).toBe(true);
+    expect(g.sections.some((s) => /환경/.test(s.title))).toBe(true);
+    expect(m.alerts.every((a) => a.level !== 'info' || /중지 규칙/.test(a.text))).toBe(true);
+  });
+
+  it('a stop flag is a note, not a stop; a late feed or a stopped runner warns', async () => {
+    const m = await collectUpdown(fwdDeps(FWD()));
+    expect(m.page!.decision).toContain('중지 규칙 도달: N1');
+    expect(m.alerts.some((a) => /N1 중지 규칙 도달/.test(a.text) && a.level === 'info')).toBe(true);
+    const late = await collectUpdown(fwdDeps(FWD({ as_of: '2026-12-07T02:50:00Z' })));
+    expect(late.state).toBe('warn');
+    expect(late.alerts.some((a) => /기록 갱신 멈춤/.test(a.text))).toBe(true);
+    const dead = await collectUpdown(fwdDeps(FWD({ jobs: [fwdJob('r5', '라운드 5', { runner_status: 'CRASHED' })] })));
+    expect(dead.alerts.some((a) => /러너 CRASHED/.test(a.text))).toBe(true);
+    const live = await collectUpdown(fwdDeps(FWD({ jobs: [fwdJob('r5', '라운드 5', { orders_enabled: true })] })));
+    expect(live.alerts.some((a) => /모의 전용 표시가 풀림/.test(a.text))).toBe(true);
+  });
+
+  it('before the window opens the headline says so; with no trades yet it says 아직 정산된 거래 없음', async () => {
+    const zero = FWD({ strategies: [fwdStrat('r5', 'X1', 'X1')] });
+    const open = await collectUpdown(fwdDeps(zero));
+    expect(open.page!.headline).toBe('모의거래 1개 가동 중 — 아직 정산된 거래 없음');
+    const d = fwdDeps(zero); d.now = () => Date.parse('2026-12-06T10:00:00Z');
+    expect((await collectUpdown(d)).page!.headline).toBe('모의거래 1개 대기 중 — 12-07 09:00에 시작');
+  });
+
+  it('no file → the page is exactly the old one (no extra alert); a broken file → old page + a warning', async () => {
+    const none = await collectUpdown(fwdDeps(null, { missing: true }));
+    expect(none.page!.headline).toBe('7일 엣지 +1.7%p — 대조군보다 앞섬');
+    expect(none.alerts.some((a) => /모의거래/.test(a.text))).toBe(false);
+    const broken = await collectUpdown(fwdDeps(null, { text: '{ not json' }));
+    expect(broken.page!.headline).toBe('7일 엣지 +1.7%p — 대조군보다 앞섬');
+    expect(broken.alerts.some((a) => /모의거래 기록 읽기 실패/.test(a.text))).toBe(true);
+  });
+
+  it('the paper record still shows when the game app (:3090) and the board are down', async () => {
+    const d = fwdDeps(FWD());
+    const down = deps({ urls: {}, now: () => FWD_NOW });
+    down.readTail = d.readTail; down.fileMtime = d.fileMtime;
+    const m = await collectUpdown(down);
+    expect(m.state).toBe('down');
+    expect(m.page!.headline).toContain('모의거래 4개 가동 중');
+    expect(m.metrics).toMatchObject({ '정산 거래': 75 });
+  });
+});
