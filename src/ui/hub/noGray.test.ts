@@ -3,6 +3,7 @@ import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { QrMetric } from '../../shared/quant-research';
 import { keyMetrics } from './QuantResearch';
+import { chartAxisText, isLightSurface } from './replay/chartTheme';
 
 /**
  * 회색 없애기 (오너 2026-12-07 "이거 UX/UI 맞아? 보기가 좀 별로야"): 글자·선 토큰은 남색 기운이 있는 잉크이고, 활성 CSS·TSX 에는
@@ -99,5 +100,63 @@ describe('손익 색은 파랑을 쓰지 않는다', () => {
       }
     }
     expect(bad).toEqual([]);
+  });
+});
+
+
+describe('어두운 바탕에서 #2A3C66 · #3A4B73 을 글자로 쓰지 않는다', () => {
+  const INK = /#2A3C66|#3A4B73/i;
+  const INK_OR_LINE = /#2A3C66|#3A4B73|--line-strong|--q-line-2|--q-zero/i;
+  const walk = (dir: string, out: string[] = []): string[] => {
+    for (const f of readdirSync(dir)) {
+      const p = join(dir, f);
+      if (statSync(p).isDirectory()) { if (f !== 'node_modules' && f !== 'dist') walk(p, out); }
+      else if (/\.(css|tsx?)$/.test(f) && !/\.test\.tsx?$/.test(f)) out.push(p);
+    }
+    return out;
+  };
+
+  it('차트 축 글자: 어두운 바탕(#0A0F1C/#111A2E/#16213A)은 #9DB2DE, #2A3C66은 밝은 칩(#C9D6F2 이상)만', () => {
+    for (const bg of ['#0A0F1C', '#111A2E', '#16213A', '#0a0f1c', 'rgb(22, 33, 58)']) {
+      expect(isLightSurface(bg), bg).toBe(false);
+      expect(chartAxisText(bg).toUpperCase()).toBe('#9DB2DE');
+    }
+    for (const bg of ['#C9D6F2', '#F4F7FF', '#ececf2', '#FFFFFF']) {
+      expect(isLightSurface(bg), bg).toBe(true);
+      expect(chartAxisText(bg).toUpperCase()).toBe('#2A3C66');
+    }
+  });
+
+  it('CSS color: 에 #2A3C66/#3A4B73 또는 그 선 토큰을 어두운 글자로 쓰지 않는다', () => {
+    const bad: string[] = [];
+    for (const file of walk(ui)) {
+      const text = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+      if (!file.endsWith('.css')) continue;
+      for (const m of text.matchAll(/(?:^|[;{\s])(?:color|-webkit-text-fill-color)\s*:\s*([^;]+)/g)) {
+        const val = m[1]!.trim();
+        if (!INK_OR_LINE.test(val)) continue;
+        const ruleStart = text.lastIndexOf('{', m.index);
+        const prevBrace = text.lastIndexOf('}', m.index);
+        const block = ruleStart > prevBrace ? text.slice(ruleStart, text.indexOf('}', ruleStart) + 1) : '';
+        const bg = /background(?:-color)?\s*:\s*([^;]+)/i.exec(block)?.[1]?.trim() ?? '';
+        if (bg && isLightSurface(bg)) continue;
+        bad.push(`${relative(ui, file)}: ${val}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('미확인 칩(--ev-un)은 어두운 바탕에서 #9DB2DE 이고, #3A4B73을 글자로 쓰지 않는다', () => {
+    const css = readFileSync(join(__dirname, '../nexus/ev-chip.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const un = [...css.matchAll(/--ev-un:\s*([^;]+);/g)].map((m) => m[1]!.trim());
+    expect(un.length).toBeGreaterThan(0);
+    for (const v of un) expect(v.toUpperCase(), v).toBe('#9DB2DE');
+  });
+
+  it('readChartTheme 의 축 글자(muted)는 어두운 --bg-raised 에서 #2A3C66/#3A4B73 이 아니다', () => {
+    const src = readFileSync(join(__dirname, 'replay/chartTheme.ts'), 'utf8');
+    expect(src).toMatch(/muted:\s*chartAxisText\(/);
+    expect(src).not.toMatch(/muted:\s*v\([^)]*#2A3C66/);
+    expect(src).not.toMatch(/muted:\s*v\([^)]*#3A4B73/);
   });
 });

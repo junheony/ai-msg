@@ -25,6 +25,45 @@ export interface ChartTheme {
 const LIGHT_SERIES = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'] as const;
 const DARK_SERIES = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767'] as const;
 
+/** Light-chip floor from the designer r2 follow-up: #3A4B73 / #2A3C66 may be text only on this or lighter. */
+const LIGHT_TEXT_BG = '#C9D6F2';
+const AXIS_ON_DARK = '#9DB2DE';
+const AXIS_ON_LIGHT = '#2A3C66';
+
+const lin = (c: number): number => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const lum = (r: number, g: number, b: number): number => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+
+/** Parse a CSS hex or rgb/rgba color. Unparseable values (tokens, color-mix) return null. */
+export function parseCssRgb(c: string): [number, number, number] | null {
+  const s = c.trim();
+  const hex = /^#([0-9a-f]{6})$/i.exec(s);
+  if (hex) {
+    const n = parseInt(hex[1]!, 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  const short = /^#([0-9a-f]{3})$/i.exec(s);
+  if (short) {
+    const [r, g, b] = short[1]!.split('').map((ch) => parseInt(ch + ch, 16));
+    return [r!, g!, b!];
+  }
+  const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(s);
+  if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
+  return null;
+}
+
+/** True when the surface is as light as a T2 chip (#C9D6F2) or lighter. Unknown colors are treated as dark. */
+export function isLightSurface(color: string): boolean {
+  const rgb = parseCssRgb(color);
+  if (!rgb) return false;
+  const floor = parseCssRgb(LIGHT_TEXT_BG)!;
+  return lum(...rgb) + 1e-9 >= lum(...floor);
+}
+
+/** Axis / tick label ink: T3 on dark chart surfaces, navy ink only on a light surface. */
+export function chartAxisText(bg: string): string {
+  return isLightSurface(bg) ? AXIS_ON_LIGHT : AXIS_ON_DARK;
+}
+
 export function isDarkTheme(): boolean {
   if (typeof document === 'undefined') return true;
   const stamp = document.documentElement.getAttribute('data-theme');
@@ -44,13 +83,14 @@ export function readChartTheme(el: Element, candleColors: CandleColors): ChartTh
   // which is the brand's blue since BRIEF18 and would read as "down" next to the 국내 setting.
   const [up, down] = candleColors === 'kr' ? [series[7]!, series[0]!] : [series[2]!, danger];
   const textPx = Math.max(9, Math.round(parseFloat(v('--fs-2xs', '')) || 11 * (parseFloat(v('--font-scale', '1')) || 1)));
+  const bg = v('--bg-raised', dark ? '#16213A' : '#ececf2');
   return {
     textPx,
     fontFamily: cs.fontFamily || 'inherit',
     dark,
-    bg: v('--bg-raised', dark ? '#1c1c26' : '#ececf2'),
+    bg,
     text: v('--fg', dark ? '#efeff6' : '#1c1c24'),
-    muted: v('--muted', dark ? '#9DB2DE' : '#2A3C66'),
+    muted: chartAxisText(bg),
     faint: v('--faint', dark ? '#9DB2DE' : '#2A3C66'),
     grid: dark ? 'rgba(91,157,255,.08)' : 'rgba(0,0,0,.06)',
     border: dark ? 'rgba(91,157,255,.18)' : 'rgba(0,0,0,.14)',
