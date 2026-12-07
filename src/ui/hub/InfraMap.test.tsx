@@ -265,8 +265,11 @@ describe('InfraMap v3 (사양, moving lines, reduced motion)', () => {
     expect(evo.known).toEqual(['GMKtec EVO-X5 Pro', 'AMD Ryzen AI Max+ PRO 495', '192GB', 'Lexar 2TB', 'Ubuntu', 'qwen4-35b-a3b, -fast']);
     expect(evo.pending).toBeNull();
     const nas = specShort(node(m, 'nas').def.spec!);
-    expect(nas.known).toEqual(['UGREEN DXP4800 Pro', '4베이', 'RAID 5']);
-    expect(nas.pending).toBe('CPU·메모리·드라이브·풀 확인 중');
+    expect(nas.known).toEqual(['UGREEN DXP4800 Pro', '4베이', 'RAID 5', NAS_SPEC.cpu, NAS_SPEC.ram, NAS_SPEC.drives, NAS_SPEC.pool]);
+    expect(nas.pending).toBeNull();
+    // a part nobody has written down yet reads 확인 중, never a guess
+    const half = { model: 'X', src: node(m, 'nas').def.spec!.src, parts: [{ k: 'CPU', v: null }, { k: '메모리', v: '8GB' }, { k: '풀', v: null }] };
+    expect(specShort(half)).toEqual({ known: ['X', '8GB'], pending: 'CPU·풀 확인 중' });
     expect(specShort(node(buildInfraMap(view(), NOW), 'nas').def.spec!).known).toContain(NAS_SPEC.model);
     for (const id of ['han', 'bswife', 'watch', 's3']) expect(node(m, id).def.spec).toBeUndefined();
   });
@@ -275,13 +278,15 @@ describe('InfraMap v3 (사양, moving lines, reduced motion)', () => {
     const evo = screen.getByTestId('im-spec-evo');
     expect(evo.textContent).toMatch(/^사양GMKtec EVO-X5 Pro/);
     expect(within(screen.getByTestId('im-node-evo')).getByTestId('im-spec-evo')).toBe(evo);
-    expect(screen.getByTestId('im-spec-nas').textContent).toContain('확인 중');
+    expect(screen.getByTestId('im-spec-nas').textContent).toContain('DXP4800 Pro');
+    expect(screen.getByTestId('im-spec-nas').textContent).not.toContain('확인 중');
     expect(screen.queryByTestId('im-spec-han')).toBeNull();
     fireEvent.click(screen.getByTestId('im-node-nas'));
     const d = screen.getByTestId('im-dspec');
     expect(d.textContent).toContain('오너 메모');
     expect(d.textContent).toContain('실측 아님');
-    expect(d.querySelectorAll('[data-pending="1"]').length).toBe(4);
+    expect(d.querySelectorAll('[data-pending="1"]').length).toBe(0);
+    expect(d.textContent).toContain('43.6TB');
   });
   it('flows by state: a warning stays amber, a recent run moves, an old one is quiet, a never-run and a plan are off', () => {
     const m = buildInfraMap(view(), NOW);

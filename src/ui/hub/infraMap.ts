@@ -33,7 +33,11 @@ export interface Spec { model: string | null; parts: SpecPart[]; src: DocRef }
 /** UGREEN NAS: the owner's model, bays and RAID level. CPU, memory, drives and pool size come from a separate check — fill
  *  them in here (null = 「확인 중」 on screen). */
 export interface NasSpec { model: string; bays: string; raid: string; cpu: string | null; ram: string | null; drives: string | null; pool: string | null }
-export const NAS_SPEC: NasSpec = { model: 'UGREEN DXP4800 Pro', bays: '4베이', raid: 'RAID 5', cpu: null, ram: null, drives: null, pool: null };
+/** Confirmed 2026-12-07 15:04 KST (UGOS 1.19; shares quant·docker·archive·backup). */
+export const NAS_SPEC: NasSpec = {
+  model: 'UGREEN DXP4800 Pro', bays: '4베이', raid: 'RAID 5',
+  cpu: 'i3-1315U 6코어/8스레드', ram: '8GB DDR5-5600', drives: '16TB HDD ×4 · M.2 비어 있음', pool: 'Btrfs · 43.6TB 사용 가능',
+};
 const nasSpec = (n: NasSpec): Spec => ({
   model: n.model, src: DOCS.owner,
   parts: [{ k: '베이', v: n.bays }, { k: 'RAID', v: n.raid }, { k: 'CPU', v: n.cpu }, { k: '메모리', v: n.ram }, { k: '드라이브', v: n.drives }, { k: '풀', v: n.pool }],
