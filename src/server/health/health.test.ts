@@ -1,12 +1,14 @@
+import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { autoApproveOf } from '../../shared/auto-approve';
 import { healthViewOf } from '../../shared/health-view';
 import { decideBucketOf } from '../../shared/decide-rule';
 import { cardOf, decideAction, EMPTY_STATE, FD_BAD, judge, parseState, RESTART_COOLDOWN_MS, restartArgsOf, type ActState, type Facts } from './judge';
-import { drainingSince, localStalledJobs, ownerOfJob, redactLine, tLimitSecOf, timedOutJobs, unserved, STALL_GRACE_MS, STALL_OVER_MS } from './probe';
+import { buildFact, drainingSince, localStalledJobs, ownerOfJob, redactLine, tLimitSecOf, timedOutJobs, unserved, STALL_GRACE_MS, STALL_OVER_MS } from './probe';
 import { ackJobsOf, resolveStalledMarks, sayOf, stalledCardOf, tallyOf, tick, writeStalledMarks, type WatchDeps } from './watch';
 
 const T0 = Date.parse('2026-11-16T05:00:00Z');
@@ -118,6 +120,20 @@ describe('judge', () => {
     expect(behind.danger).toEqual([]);
     expect(judge(full({ ...healthy(), build: { distAt: T0, mainAt: T0 - MIN, main: '1d76f716' } })).checks.find((c) => c.id === 'build')).toMatchObject({ level: 'ok', say: '서버 빌드가 main 보다 새로워요' });
     expect(judge(full({ ...healthy(), build: null })).checks.find((c) => c.id === 'build')).toBeUndefined();
+  });
+  it('buildFact reads dist/server/bin.js mtime and main\'s committer time; no bundle → no check', async () => {
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), 'health-build-'));
+    const repo = path.join(home, 'ai-msg');
+    await fs.mkdir(path.join(repo, 'dist', 'server'), { recursive: true });
+    const g = (args: string[]) => promisify(execFile)('git', ['-C', repo, ...args], { env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', GIT_COMMITTER_DATE: '2026-12-08T00:00:00Z' } });
+    await g(['init', '-q', '-b', 'main']);
+    await g(['commit', '-q', '--allow-empty', '-m', 'tip']);
+    expect(await buildFact(home)).toBeNull();
+    await fs.writeFile(path.join(repo, 'dist', 'server', 'bin.js'), '');
+    await fs.utimes(path.join(repo, 'dist', 'server', 'bin.js'), new Date('2026-12-07T23:50:00Z'), new Date('2026-12-07T23:50:00Z'));
+    const f = await buildFact(home);
+    expect(f).toMatchObject({ distAt: Date.parse('2026-12-07T23:50:00Z'), mainAt: Date.parse('2026-12-08T00:00:00Z') });
+    expect(judge(full({ ...healthy(), build: f })).checks.find((c) => c.id === 'build')!.level).toBe('warn');
   });
   it('raw facts stay out of the plain line', () => {
     const j = judge(full(leaking(T0)));

@@ -48,12 +48,6 @@ export async function mergeRun(o: { repo: string; branch: string; wt: string }, 
   if (cas.code !== 0) return { ok: false, why: `main 이 그 사이 움직임 — main 그대로 (${cas.out.slice(0, 120)})`, commit: commit.out, main: main.out };
   d.log(`update-ref main ${main.out.slice(0, 8)} → ${commit.out.slice(0, 8)}`);
 
-  const head = await out(['symbolic-ref', '-q', 'HEAD']);
-  const before = await out(['diff', '--cached', '--quiet', main.out]);
-  if (head.out === 'refs/heads/main' && before.code === 0) {
-    const sync = await out(['read-tree', '-m', '-u', main.out, commit.out]);
-    d.log(sync.code === 0 ? '체크아웃을 main 에 맞춤 (read-tree -m -u, 커밋 안 된 작업 파일은 그대로)' : `체크아웃을 맞추지 못함: ${sync.out.slice(0, 160)}`);
-  }
   const checkout = await lookCheckout(d.git, o.repo);
   return { ok: true, why: `main ${commit.out.slice(0, 8)} 머지`, commit: commit.out, main: main.out, checkout };
 }

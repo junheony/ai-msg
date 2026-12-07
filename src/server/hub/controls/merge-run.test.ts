@@ -34,7 +34,7 @@ async function repo() {
 const quiet = { log: () => {} };
 
 describe('mergeRun (msg-merge)', () => {
-  it('merges through a verified worktree with CAS update-ref and brings a clean checkout along, keeping uncommitted files', async () => {
+  it('merges through a verified worktree with CAS update-ref, never touching the checkout\'s files, and reports the index it left behind', async () => {
     const t = await repo();
     await fs.writeFile(path.join(t.r, 'owner.json'), '{"mine":1}\n');
     const old = await must(t.r, ['rev-parse', 'main']);
@@ -44,8 +44,8 @@ describe('mergeRun (msg-merge)', () => {
     expect(seen).toEqual(['b\n']);
     expect(await must(t.r, ['rev-parse', 'main^1'])).toBe(old);
     expect(await must(t.r, ['rev-parse', 'main^2'])).toBe(await must(t.r, ['rev-parse', 'feat/x']));
-    expect(res.checkout).toEqual({ main: res.commit, files: [] });
-    expect(await fs.readFile(path.join(t.r, 'b.txt'), 'utf8')).toBe('b\n');
+    expect(res.checkout).toEqual({ main: res.commit, files: ['b.txt'] });
+    await expect(fs.access(path.join(t.r, 'b.txt'))).rejects.toThrow();
     expect(await fs.readFile(path.join(t.r, 'owner.json'), 'utf8')).toBe('{"mine":1}\n');
   });
 
@@ -82,7 +82,7 @@ describe('mergeRun (msg-merge)', () => {
     expect(res).toMatchObject({ ok: false, why: '충돌: 파일 1개 (a.txt)' });
   });
 
-  it('a checkout whose index was already behind is not touched, and the stale files are reported', async () => {
+  it('a checkout whose index was already behind is reported with every file it differs by', async () => {
     const t = await repo();
     const base = await must(t.r, ['rev-parse', 'main~1']);
     await must(t.r, ['read-tree', base]);
