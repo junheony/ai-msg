@@ -48,6 +48,8 @@ export interface CtlApi {
   mergeApprove?(id: string): Promise<MergeApproveResult>;
   /** 한눈에 「보류」: written down on the server (who, when, which); the 개요 keeps it aside. */
   holdApproval?(id: string, undo?: boolean): Promise<{ ok: true; held: boolean }>;
+  /** 업적 토스트를 봤다고 서버(hub-game.json)에 남긴다: 다른 기기에서 다시 뜨지 않는다. */
+  seenBadges?(ids: string[]): Promise<{ seen: string[] }>;
   /** 봇 감사에서 고른 항목을 승인함 카드로 올린다 (적용은 안 함). */
   botAuditPick?(ids: string[]): Promise<{ say: string; filed: { id: string; approval: string }[]; ignored: string[] }>;
   /** 한눈에 바로 시키기: one line → its tab → a job (or 정하실 일 when it asks for something weighty). */
@@ -133,6 +135,7 @@ export function createCtlApi(fetchFn: typeof fetch = (...a) => fetch(...a)): Ctl
     tabDecide: (b) => post('tab/decide', b),
     mergeApprove: (id) => withRestartRetry(() => post<MergeApproveResult>(`approvals/${encodeURIComponent(id)}/merge`, {}), { say: '이미 처리된 요청이에요' } as MergeApproveResult),
     holdApproval: (id, undo) => post(`approvals/${encodeURIComponent(id)}/hold`, undo ? { undo: true } : {}),
+    seenBadges: (ids) => post('game/seen', { ids }),
     botAuditPick: (ids) => post('bot-audit/pick', { ids }),
     ask: (text) => post('ask', { text }),
   };

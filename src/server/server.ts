@@ -486,7 +486,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     // MSG Hub: localhost-only, GET-only status reads; the WS handle below is bound by the time a request arrives.
     const hubSelf = () => hubSelfOf({ startedAt, sessions: () => index.sessions(), running: () => ws.running(), activeTurns: () => ws.activeTurns(), usage: () => usage.snapshot(), accounts });
     // 개요 게이미피케이션: the per-day 장애 / 해결 record beside the other per-host state (0600, atomic, 90 days).
-    const hubHistory = createHubHistory({ file: path.join(cfg.configDir, 'hub-history.json'), seats: () => hubSelf().seats ?? [] });
+    const hubHistory = createHubHistory({ file: path.join(cfg.configDir, 'hub-history.json'), seats: () => hubSelf().seats ?? [], inputs: async () => (hubControls ? hubControls.gameInputs() : null) });
     // SR PREVIEW: MSG's own rebuilt snapshot under ~/.local/state/ai-msg/sr-preview/ (scripts/sr/refresh-preview.ts, run by
     // hand) — 미검증 fold material only; the room's production file is never read from or written to by this.
     const tradingSr = createSrService({ fetchJson: fetchSrJson, preview: createSrPreviewReader({ home: cfg.home }) });
@@ -542,7 +542,7 @@ export async function startServer(o: { cfg?: DeckConfig; onListening?: (info: Li
     // 정하실 일 ↔ 텔레그램 6344 거울: 개요와 같은 규칙으로 보내고, 승인함 상태가 바뀌면 같은 메시지를 고친다(push/TelegramDecideSync.ts).
     // 승인·보류 버튼은 MSG 전용 봇이 있을 때만 — 공용 알람 봇의 업데이트는 NEXUS 엔진이 읽는다.
     let tgDecide: TelegramDecideSync | null = null;
-    const hubControls = process.env.DECK_HUB_CONTROLS === '0' ? null : createHubControlsLive({ home: cfg.home, tgSync: () => tgDecide?.status() ?? null, onApprovalChange: () => { void tgDecide?.tick(); }, token, usage: () => usage.snapshot(), hubStatus: () => hubStatus.status(), sessionOf: (cwd) => index.sessions().filter((s) => s.cwd === cwd && !s.archived).sort((a, b) => b.lastModified - a.lastModified)[0]?.sessionId ?? null });
+    const hubControls = process.env.DECK_HUB_CONTROLS === '0' ? null : createHubControlsLive({ home: cfg.home, markBadgesSeen: (ids) => hubHistory.markSeen(ids), tgSync: () => tgDecide?.status() ?? null, onApprovalChange: () => { void tgDecide?.tick(); }, token, usage: () => usage.snapshot(), hubStatus: () => hubStatus.status(), sessionOf: (cwd) => index.sessions().filter((s) => s.cwd === cwd && !s.archived).sort((a, b) => b.lastModified - a.lastModified)[0]?.sessionId ?? null });
     // ctl/state is slow to build cold (3~5 s under load): built once when the session list is complete.
     if (hubControls) void index.scanDone().then(() => hubControls.warmState());
     if (hubControls && process.env.MSG_TG_TOPICS !== '0') {

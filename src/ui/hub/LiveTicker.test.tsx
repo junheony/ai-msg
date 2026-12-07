@@ -1,24 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fitTicks, LiveTicker, TICK_CHAR_BUDGET, TICK_WHAT_MAX, XpBars } from './HudParts';
-import { TICK_ROWS, type TickRow, type XpRow } from './hud';
-
-const xp = (who: string, bot: XpRow['bot'], level: number | null): XpRow => ({ key: who, who, bot, n: 1, xp: 10, level, toNext: level === null ? null : 40, done: level === null ? null : 5 });
-
-describe('개요 XP 줄 (P2-2: 모든 줄을 이름으로)', () => {
-  afterEach(cleanup);
-
-  it('every row shows its bot name the same way, with or without a level; no Lv badge on some rows only', () => {
-    render(<XpBars rows={[xp('OPS', 'ops', 9), xp('MSG 터미널', 'msg', null), xp('그록봇', null, null)]} />);
-    const rows = [...document.querySelectorAll('.xp-row')];
-    expect(rows.map((r) => r.querySelector('.nm .who')?.textContent)).toEqual(['OPS', 'MSG 터미널', '그록봇']);
-    expect(document.querySelectorAll('.xp-row .lv, .xp-row .sr-only')).toHaveLength(0);
-    // the level the server sent is still there, behind the name
-    expect(rows[0]!.querySelector('.nm')!.getAttribute('title')).toContain('Lv 9');
-    expect(rows[1]!.querySelector('.nm')!.getAttribute('title')).toBe('MSG 터미널');
-  });
-});
+import { fitTicks, LiveTicker, TICK_CHAR_BUDGET, TICK_WHAT_MAX } from './HudParts';
+import { TICK_ROWS, type TickRow } from './hud';
 
 describe('1440 라이브 (P2-1)', () => {
   afterEach(cleanup);

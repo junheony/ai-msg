@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { HubAlert, HubMode, HubModeId, HubState, HubStatus } from '../../shared/hub-types';
 import { HISTORY_DAYS, HISTORY_RESOLVED, alertKey, createHubHistory, foldPass, gameOf, parseHistory, type HubHistoryFile } from './history';
+import { kstDay } from '../../shared/hub-game';
 
 const mode = (id: HubModeId, state: HubState, alerts: HubAlert[] = []): HubMode => ({ id, name: id.toUpperCase(), state, lastActivity: null, metrics: {}, alerts, links: [], sources: [] });
 const status = (modes: HubMode[]): HubStatus => ({ modes, host: 'h', generated_at: '2026-11-04T00:00:00Z' });
@@ -111,13 +112,45 @@ describe('gameOf', () => {
   });
 });
 
+describe('게이미피케이션 저장', () => {
+  it('counts run totals per day from the pass-to-pass change, never back-filling, and saves 얼림 + badgeSeen on the server', async () => {
+    const file = path.join(dir, 'g', 'hub-history.json');
+    let now = T0;
+    let totals = { done: 10, ended: 12 };
+    const seat = { id: 'a', label: 'Claude A', status: 'ok', weekly: 10, weeklyResetsAt: null } as never;
+    const rec = createHubHistory({ file, now: () => now, seats: () => [seat], inputs: async () => ({ ...totals, decisions: [{ at: new Date(T0).toISOString(), waitMs: 3_600_000 }] }) });
+    await rec.record(status([mode('ops', 'ok')]));
+    totals = { done: 13, ended: 15 };
+    now += 10 * MIN;
+    const g = await rec.record(status([mode('ops', 'ok')]));
+    expect(Object.values(g.doneByDay!)).toEqual([3]);
+    expect(g.achievements).toHaveLength(12);
+    expect(g.badgeSeen).toEqual([]);
+    const earned = g.achievements.find((a) => a.earned)!;
+    expect(await rec.markSeen([earned.id, 'nope'])).toEqual([earned.id]);
+    const again = createHubHistory({ file, now: () => now, seats: () => [seat] });
+    expect((await again.record(status([mode('ops', 'ok')]))).badgeSeen).toEqual([earned.id]);
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'g', 'hub-game.json'), 'utf8')).badgeSeen).toEqual([earned.id]);
+  });
+  it('freezes yesterday once when it has no record but the day before does', async () => {
+    const file = path.join(dir, 'f', 'hub-history.json');
+    let now = T0;
+    const rec = createHubHistory({ file, now: () => now });
+    await rec.record(status([mode('ops', 'ok')]));
+    now += 2 * 86_400_000;
+    const g = await rec.record(status([mode('ops', 'ok')]));
+    expect(g.freezeUsedAt).toBe(kstDay(now - 86_400_000));
+    expect(g.streak).toBe(2);
+  });
+});
+
 describe('parseHistory', () => {
   it('a broken or foreign file starts over; bad entries are dropped one by one', () => {
     expect(parseHistory('{nope')).toEqual(blank());
     expect(parseHistory('[1,2]')).toEqual(blank());
     expect(parseHistory(JSON.stringify({ v: 2, days: [] }))).toEqual(blank());
     const h = parseHistory(JSON.stringify({ v: 1, days: [{ day: '2026-11-03', down: false, minScore: 90, maxAttention: 0 }, { day: 'yesterday', down: false, minScore: 1, maxAttention: 0 }], open: { k: { mode: 'evil', text: 'x', level: 'warn', since: 'x' } }, resolved: [{ mode: 'ops' }] }));
-    expect(h).toEqual({ v: 1, days: [{ day: '2026-11-03', down: false, minScore: 90, maxAttention: 0 }], open: {}, resolved: [] });
+    expect(h).toMatchObject({ v: 1, days: [{ day: '2026-11-03', down: false, minScore: 90, maxAttention: 0 }], open: {}, resolved: [], done: {}, freezeUsedAt: null });
   });
 });
 
@@ -128,7 +161,7 @@ describe('createHubHistory (temp dir only)', () => {
     const rec = createHubHistory({ file, now: () => now });
     await rec.record(status([mode('ops', 'warn', [{ level: 'warn', text: 'stalled' }])]));
     expect((fs.statSync(file).mode & 0o777).toString(8)).toBe('600');
-    expect(fs.readdirSync(path.dirname(file))).toEqual(['hub-history.json']);
+    expect(fs.readdirSync(path.dirname(file))).toEqual(['hub-game.json', 'hub-history.json']);
     now += 10 * MIN;
     const again = createHubHistory({ file, now: () => now });
     const g = await again.record(status([mode('ops', 'ok')]));

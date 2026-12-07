@@ -67,7 +67,8 @@ export interface ActRow {
   nums: TileNum[];
 }
 
-export interface ActCounts { owner: number; blocked: number; warn: number; running: number; idle: number; none: number; total: number }
+/** `ownerItems` = the owner's 정하실 일 items (the same `decide` list the headline counts): 「N곳 · M건」 on the 오너 확인 대기 chip. */
+export interface ActCounts { owner: number; blocked: number; warn: number; running: number; idle: number; none: number; total: number; ownerItems: number }
 
 /** The engine and seat a run used: Claude a/b/c, Codex, Hermes. */
 export function engineOfRun(r: Pick<RunItem, 'engine' | 'account' | 'source'>): string | null {
@@ -314,12 +315,12 @@ export function tabActivityOf({ tabs, modes, st, runs, org, decide, leaks, now }
   rows.push(loopRow(st, now), autopilotRow(st, org), jobsRow(runsBy.get('jobs') ?? [], org));
   // stable: within a state, the rail's order
   const sorted = rows.map((r, i) => ({ r, i })).sort((a, z) => ACT_ORDER.indexOf(a.r.state) - ACT_ORDER.indexOf(z.r.state) || a.i - z.i).map((x) => x.r);
-  return { rows: sorted, counts: countsOfRows(sorted) };
+  return { rows: sorted, counts: { ...countsOfRows(sorted), ownerItems: decide?.length ?? 0 } };
 }
 
 export function countsOfRows(rows: readonly ActRow[]): ActCounts {
-  const c: ActCounts = { owner: 0, blocked: 0, warn: 0, running: 0, idle: 0, none: 0, total: rows.length };
-  for (const r of rows) c[r.state]++;
+  const c: ActCounts = { owner: 0, blocked: 0, warn: 0, running: 0, idle: 0, none: 0, total: rows.length, ownerItems: 0 };
+  for (const r of rows) c[r.state as ActState]++;
   return c;
 }
 

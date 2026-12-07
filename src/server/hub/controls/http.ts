@@ -15,7 +15,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs/promises';
 import type http from 'node:http';
 import path from 'node:path';
-import { ApprovalError, type ApprovalItem, type ApprovalsService } from './approvals';
+import { ApprovalError, AUTO_BY, type ApprovalItem, type ApprovalsService } from './approvals';
 import { createSettleFacts, settledVerdicts, stillReasons, type SettleFacts } from './approvals-settled';
 import { readHeld, setHeld } from './approvals-held';
 import type { TgSyncView } from '../../push/TelegramDecideSync';
@@ -89,6 +89,8 @@ export interface ControlsDeps {
   tgSync?: () => TgSyncView | null;
   /** A 승인함 change from here (decide·hold·merge): the Telegram mirror edits the same message at once. */
   onApprovalChange?: () => void;
+  /** 업적 toast seen on a device → saved server-side (hub-game.json). Returns the full seen list. */
+  markBadgesSeen?: (ids: string[]) => Promise<string[]>;
 }
 
 /** 한눈에 > 루프 건강: the autopilot's last 24 hours, every number counted from the same lists it sends. */
@@ -323,6 +325,15 @@ export function createControls(deps: ControlsDeps) {
     return { enabled: st.enabled, killed: st.killed, today: st.today, dailyCap: st.dailyCap };
   }
 
+  /** What the 개요 게이미피케이션 needs from here: run totals (done / ended) and the owner's decisions with how long each waited. */
+  async function gameInputs(): Promise<{ done: number | null; ended: number | null; decisions: { at: string; waitMs: number }[] | null }> {
+    const [runs, ap] = await Promise.all([deps.jobs.list(Number.MAX_SAFE_INTEGER).catch(() => null), deps.approvals.list().catch(() => null)]);
+    // ended = a run that is no longer alive and wrote a verdict (done / blocked / partial / other); no report at all is unknown, not counted
+    const ended = runs ? runs.filter((r) => !r.alive && r.statusKind !== 'none') : null;
+    const decisions = ap ? ap.decided.filter((a) => a.decision && a.decision.by !== AUTO_BY).map((a) => ({ at: a.decision!.at, waitMs: Date.parse(a.decision!.at) - Date.parse(a.createdAt) })).filter((d) => Number.isFinite(d.waitMs) && d.waitMs >= 0) : null;
+    return { done: ended ? ended.filter((r) => r.statusKind === 'done').length : null, ended: ended ? ended.length : null, decisions };
+  }
+
   async function state() {
     const [approvalsRaw, held, eng, bots, allRuns, weekly, botAudit] = await Promise.all([deps.approvals.list().then(markSettled).then(humanCards), readHeld(deps.root), engines(), deps.tasks.bots(), deps.jobs.list(Number.MAX_SAFE_INTEGER).catch(() => undefined), deps.weekly ? deps.weekly().catch(() => null) : null, readBotAudit(deps.root).catch(() => null)]);
     // 루프 reads the newest 80 as before; 봇 레벨 (doneTotal) counts every finished run the server can see
@@ -384,6 +395,15 @@ export function createControls(deps: ControlsDeps) {
         await setHeld(deps.root, [id], false, 'owner(hub)').catch(() => undefined);
         deps.onApprovalChange?.();
         return { body: { item }, log: { id, decision, kind: item.kind, mode: item.mode } };
+      });
+    }
+    // 업적 토스트: the owner saw these; kept in hub-game.json so a second device does not show them again
+    if (rest === 'game/seen') {
+      if (!post) return json(res, 405, { error: 'method not allowed' });
+      if (!deps.markBadgesSeen) return json(res, 404, { error: 'not available' });
+      return mutate(req, res, 'game.seen', async (b) => {
+        const ids = Array.isArray(b.ids) ? b.ids.map((x) => s(x, 40)).filter(Boolean).slice(0, 12) : [];
+        return { body: { seen: await deps.markBadgesSeen!(ids) }, log: { n: ids.length } };
       });
     }
     // 봇 감사 > 고르기: the picked findings become 승인함 cards (the existing flow decides). Nothing is applied from here.
@@ -591,7 +611,7 @@ export function createControls(deps: ControlsDeps) {
   /** Builds the GET state cache once (at start, after the session scan): the hub's first call is then a cache answer. */
   const warmState = (): Promise<void> => stateCache.get().then(() => undefined, () => undefined);
 
-  return { handle, csrf, state, warmState, decideSnapshot, approveFromTelegram, holdFromTelegram, unholdFromTelegram, rejectFromTelegram, askFromTelegram, loopFromTelegram };
+  return { handle, csrf, state, warmState, gameInputs, decideSnapshot, approveFromTelegram, holdFromTelegram, unholdFromTelegram, rejectFromTelegram, askFromTelegram, loopFromTelegram };
 }
 
 export type ControlsService = ReturnType<typeof createControls>;

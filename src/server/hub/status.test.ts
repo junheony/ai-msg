@@ -165,8 +165,8 @@ describe('hub status aggregator', () => {
   });
 
   it('the history recorder adds `game` to the pass; its failure leaves the status without it', async () => {
-    const ok = createHubStatus(deps({}), { history: { record: async () => ({ streak: 3 }) as never } });
-    const fail = createHubStatus(deps({}), { history: { record: async () => { throw new Error('disk'); } } });
+    const ok = createHubStatus(deps({}), { history: { markSeen: async () => [], record: async () => ({ streak: 3 }) as never } });
+    const fail = createHubStatus(deps({}), { history: { markSeen: async () => [], record: async () => { throw new Error('disk'); } } });
     const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const [a, b] = await Promise.all([ok.status(), fail.status()]);
     err.mockRestore();

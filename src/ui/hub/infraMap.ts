@@ -435,7 +435,8 @@ function nodeLive(def: MapNodeDef, view: InfraView | null | undefined, now: numb
   if (L.kind === 'none') return { ...base, why: L.why };
   if (view === undefined || view === null) {
     const rack = L.kind === 'rack' ? L.slots.map((s) => ({ id: s, name: s, lamp: 'none' as const, cpuPct: null })) : undefined;
-    return { ...base, word: view === undefined ? '읽는 중' : '못 읽음', why: null, rack };
+    // 못 읽음 is said once, in the one chip line over the map (InfraMap), not on every machine
+    return { ...base, word: view === undefined ? '읽는 중' : '', why: null, rack };
   }
   if (L.kind === 'llm' || L.kind === 'nas') return boxLive(def, L, view);
   if (L.kind === 'tail') {

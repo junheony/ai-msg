@@ -34,7 +34,7 @@ export function tabFactsOf(st: HubStatus | null, mode: string) {
   };
 }
 
-export function createHubControlsLive(o: { home: string; token: string; usage: () => UsageSnapshot | null; hubStatus?: () => Promise<HubStatus>; sessionOf?: (cwd: string) => string | null; tgSync?: () => TgSyncView | null; onApprovalChange?: () => void }) {
+export function createHubControlsLive(o: { home: string; token: string; usage: () => UsageSnapshot | null; hubStatus?: () => Promise<HubStatus>; sessionOf?: (cwd: string) => string | null; tgSync?: () => TgSyncView | null; onApprovalChange?: () => void; markBadgesSeen?: (ids: string[]) => Promise<string[]> }) {
   const root = path.join(o.home, '.msg');
   const approvals = createApprovals({ root });
   // every 다음 작업 draft carries the owner's past rejections and reverts (loop-learn.ts)
@@ -63,6 +63,7 @@ export function createHubControlsLive(o: { home: string; token: string; usage: (
     ...(o.sessionOf ? { sessionOf: o.sessionOf } : {}),
     ...(o.tgSync ? { tgSync: o.tgSync } : {}),
     ...(o.onApprovalChange ? { onApprovalChange: o.onApprovalChange } : {}),
+    ...(o.markBadgesSeen ? { markBadgesSeen: o.markBadgesSeen } : {}),
     deploy: liveDeployQueue(root),
     weekly: weeklyLive({ home: o.home, root, jobs, approvals }),
     // the hub only flips the switch, writes KILL and shows the state; the ticks come from the systemd timer

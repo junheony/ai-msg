@@ -9,7 +9,7 @@ import type { HubGame } from '../../shared/hub-types';
 import type { OwnerShare } from '../../shared/owner-share';
 import { HubIcon } from './HubIcons';
 import { relTime } from './time';
-import { BOT_LOOK, LIVE_SHOWN, UNDO, type BotView, type LiveBot, type TickRow, type XpRow } from './hud';
+import { BOT_LOOK, LIVE_SHOWN, UNDO, type BotView, type LiveBot, type TickRow } from './hud';
 import { waitWordOf } from './glance';
 
 const P: Record<string, string> = {
@@ -299,48 +299,6 @@ export function TickLine({ rows, now, onOpen }: { rows: TickRow[]; now: number; 
     </div>
   );
 }
-
-/* ───────── 24시간 XP ───────── */
-
-export const XP_SHOWN = 4;
-
-/** One bar per bot (24-hour XP, longest = full), each row named; Lv and the XP left (hover) only when the server sent a running total. */
-export function XpBars({ rows }: { rows: XpRow[] }) {
-  const max = Math.max(1, ...rows.map((r) => r.xp));
-  const shown = rows.slice(0, XP_SHOWN), etc = rows.slice(XP_SHOWN);
-  const prev = useRef<Map<string, number> | null>(null);
-  const [up, setUp] = useState<Set<string>>(new Set());
-  useEffect(() => {
-    const was = prev.current;
-    prev.current = new Map(rows.flatMap((r) => (r.level === null ? [] : [[r.key, r.level] as [string, number]])));
-    if (!was) return;
-    const lv = rows.filter((r) => r.level !== null && was.has(r.key) && r.level > was.get(r.key)!).map((r) => r.key);
-    if (!lv.length) return;
-    setUp(new Set(lv));
-    const t = setTimeout(() => setUp(new Set()), 600);
-    return () => clearTimeout(t);
-  }, [rows]);
-  return (
-    <section className="hud-xp" data-testid="hud-xp" aria-label="24시간 XP">
-      <p className="xp-h"><Ic n="xp" />24시간 XP</p>
-      {rows.length === 0 ? <p className="tk-none">끝낸 일이 생기면 XP가 붙어요</p> : (
-        <ul className="xp-list">
-          {shown.map((r) => (
-            <li key={r.key} className={`xp-row${up.has(r.key) ? ' lvup' : ''}`} data-xp={r.xp}>
-              {/* P2-2 (2026-11-16): every row reads the same — icon + name; most runs carry no exact mode id, so a level on a few
-                  rows only made the list uneven. The level, when the server sent one, is in the name's hover text. */}
-              <span className="nm" title={r.level !== null ? `${r.who} · Lv ${r.level} · 지금까지 완료 ${r.done}건 · 다음 레벨까지 ${r.toNext} XP` : r.who}><BotGlyph bot={r.bot} /><span className="who">{r.who}</span></span>
-              <span className="track"><i className="fill" style={{ transform: `scaleX(${r.xp / max})` }} /></span>
-              <span className="v num" title={r.toNext !== null ? `다음 레벨까지 ${r.toNext} XP` : undefined}>{r.xp}</span>
-            </li>
-          ))}
-          {etc.length > 0 && <li className="xp-row etc"><span className="nm"><span>그 밖 {etc.length}곳</span></span><span /><span className="v num">{etc.reduce((n, r) => n + r.xp, 0)}</span></li>}
-        </ul>
-      )}
-    </section>
-  );
-}
-
 
 /* ───────── 탭 머리 (트레이딩 · QUANT: 같은 문법) ───────── */
 

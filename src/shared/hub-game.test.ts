@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { achievementsOf, dayBefore, healthScore, kstDay, streakOf } from './hub-game';
+import { ACHIEVEMENT_IDS, achievementsOf, dayBefore, fastDecisionRun, freezeCandidate, healthScore, kstDay, opsHealthOf, stageOfScore, streakOf } from './hub-game';
 import type { HubGameDay } from './hub-types';
 
 const day = (d: string, down = false, maxAttention = 1): HubGameDay => ({ day: d, down, minScore: down ? 40 : 90, maxAttention });
@@ -39,12 +39,76 @@ describe('streak', () => {
   });
 });
 
+describe('streak 얼림', () => {
+  const run = (from: string, n: number): HubGameDay[] => Array.from({ length: n }, (_, i) => day(dayBefore(from, -i)));
+  it('a 장애 day is never frozen: freezing a recorded day changes nothing, and a down yesterday is not a candidate', () => {
+    const days = [...run('2026-11-01', 3), day('2026-11-04', true), day('2026-11-05')];
+    expect(freezeCandidate(days, '2026-11-05', null)).toBeNull();
+    const s = streakOf(days, '2026-11-05', '2026-11-04');
+    expect(s.streak).toBe(1);
+    expect(s.last7.find((d) => d.day === '2026-11-04')!.state).toBe('down');
+  });
+  it('only a day with no record is frozen, once per 30 days', () => {
+    const days = [...run('2026-11-01', 3), day('2026-11-05')];
+    expect(freezeCandidate(days, '2026-11-05', null)).toBe('2026-11-04');
+    expect(freezeCandidate(days, '2026-11-05', '2026-10-20')).toBeNull();
+    expect(freezeCandidate(days, '2026-11-05', '2026-10-04')).toBe('2026-11-04');
+  });
+  it('a frozen day is not counted but the run continues over it', () => {
+    const days = [...run('2026-11-01', 3), day('2026-11-05')];
+    const s = streakOf(days, '2026-11-05', '2026-11-04');
+    expect(s.streak).toBe(4);
+    expect(s.last14.at(-2)).toEqual({ day: '2026-11-04', state: 'frozen' });
+    expect(streakOf(days, '2026-11-05', null).streak).toBe(1);
+  });
+  it('the best run is kept after a break and also spans a frozen day', () => {
+    const days = [...run('2026-10-01', 5), day('2026-10-07', true), ...run('2026-10-08', 2), ...run('2026-10-11', 3)];
+    const s = streakOf(days, '2026-10-13', '2026-10-10');
+    expect(s.best).toBe(5);
+    expect(s.streak).toBe(5);
+  });
+});
+
+describe('운영 건강', () => {
+  const week = Array.from({ length: 7 }, (_, i) => ({ day: dayBefore('2026-11-10', i), down: false, minScore: 100, maxAttention: 0 }));
+  it('is 0.4·건강 + 0.3·완료율 + 0.3·결정률, staged from 7 recorded days', () => {
+    const o = opsHealthOf({ days: week, today: '2026-11-10', doneRatePct: 90, decideRatePct: 80 });
+    expect(o).toMatchObject({ score: Math.round(40 + 27 + 24), stage: 4, note: null });
+    expect(stageOfScore(59)).toBe(1); expect(stageOfScore(60)).toBe(2); expect(stageOfScore(95)).toBe(5);
+  });
+  it('has no stage under 7 days and no score when a part cannot be read', () => {
+    expect(opsHealthOf({ days: week.slice(0, 3), today: '2026-11-10', doneRatePct: 90, decideRatePct: 80 })).toMatchObject({ stage: null, note: '7일 중 3일 기록 — 단계는 7일 뒤부터' });
+    expect(opsHealthOf({ days: week, today: '2026-11-10', doneRatePct: null, decideRatePct: 80 })).toMatchObject({ score: null, stage: null });
+  });
+});
+
+describe('업적 6·7·12와 잠금', () => {
+  const base = { days: [day('2026-11-04', false, 1)], today: '2026-11-04', streak: 1, best: 1, resolvedToday: 0, limits: [] };
+  it('10 decisions in a row within 12h earn #6; one late decision breaks the run', () => {
+    expect(fastDecisionRun([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((h) => h * 3_600_000))).toBe(10);
+    expect(fastDecisionRun([1, 2, 13, 4, 5].map((h) => h * 3_600_000))).toBe(2);
+    const by = (w: number[] | null, q: boolean | null) => Object.fromEntries(achievementsOf({ ...base, decisionWaitsMs: w, quantProfitWeek: q }).map((x) => [x.id, x]));
+    expect(by(Array(10).fill(3_600_000), true).fast10!.earned).toBe(true);
+    expect(by(null, null).fast10).toMatchObject({ earned: false, detail: '결정 기록을 못 읽음' });
+    expect(by([], false).quantWeek).toMatchObject({ earned: false, detail: '아직 흑자 주 없음' });
+    expect(by([], true).quantWeek!.earned).toBe(true);
+  });
+  it('#12 needs a 7일 완료율 ≥ 95% over ≥ 50 ended runs; slots 8–11 are listed locked and never earned', () => {
+    const pick = (dw: { ratePct: number | null; finished: number } | null) => achievementsOf({ ...base, doneWeek: dw }).find((x) => x.id === 'done95')!;
+    expect(pick({ ratePct: 96, finished: 60 }).earned).toBe(true);
+    expect(pick({ ratePct: 99, finished: 20 })).toMatchObject({ earned: false });
+    expect(pick({ ratePct: 80, finished: 60 }).earned).toBe(false);
+    for (const x of achievementsOf({ ...base, best: 99, streak: 99 }).filter((a) => ['udWinWeek', 'printer7', 'longform7', 'blogCadence'].includes(a.id))) expect(x).toMatchObject({ earned: false, locked: 'p2' });
+  });
+});
+
 describe('업적', () => {
   const base = { days: [day('2026-11-03', false, 0), day('2026-11-04', false, 2)], today: '2026-11-04', streak: 2, best: 2, resolvedToday: 1 };
   it('locks what the record cannot show and earns what it can', () => {
     const a = achievementsOf({ ...base, limits: [{ id: 'a', label: 'Claude A', weekly: 40, resetsAt: null }, { id: 'c', label: 'Claude C', weekly: 88, resetsAt: null }] });
     const by = Object.fromEntries(a.map((x) => [x.id, x]));
-    expect(a.map((x) => x.id)).toEqual(['streak7', 'streak30', 'quietDay', 'resolved3', 'limits80']);
+    expect(a.map((x) => x.id)).toEqual([...ACHIEVEMENT_IDS]);
+    expect(a).toHaveLength(12);
     expect(by.streak7).toMatchObject({ earned: false, detail: '2 / 7일' });
     expect(by.streak7!.progress).toBeCloseTo(2 / 7);
     expect(by.quietDay).toMatchObject({ earned: true });

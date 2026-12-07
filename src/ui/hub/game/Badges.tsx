@@ -1,0 +1,54 @@
+import { useEffect, useRef, useState } from 'react';
+import type { HubAchievement, HubGame } from '../../../shared/hub-types';
+import { GameIcon } from '../HubIcons';
+import { useCtl } from '../controls/context';
+import { reducedMotion } from './motion';
+
+const md = (day: string) => `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`;
+
+/** 업적 12개: 얻음은 초록 칸 + 날짜, 못 얻음은 자물쇠 + 규칙 + 진행 글자, 준비 중(P2)은 규칙만. 탭을 열어서 얻는 업적은 없다. */
+export function BadgeGrid({ items, earnedAt }: { items: readonly HubAchievement[]; earnedAt?: Readonly<Record<string, string>> }) {
+  return (
+    <ul className="gm-badges gm-bd" aria-label="업적">
+      {items.map((a) => (
+        <li key={a.id} className={a.earned ? 'earned' : a.locked ? 'soon' : 'locked'} data-ach={a.id}>
+          <span className="gm-medal" aria-hidden="true"><GameIcon name={a.earned ? 'medal' : 'lock'} size={22} /></span>
+          <span className="gm-badge-l">{a.label}</span>
+          <span className="gm-badge-r">{a.rule}</span>
+          <span className="gm-badge-d">{a.earned ? `획득${earnedAt?.[a.id] ? ` · ${md(earnedAt[a.id]!)}` : ''}${a.detail ? ` · ${a.detail}` : ''}` : a.locked ? '준비 중 · 아직 받을 수 없어요' : a.detail}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * 업적 토스트 (M5): an 업적 earned and not yet in the server's `badgeSeen` shows one 4 s toast (no sound), then is reported
+ * seen so it never shows again, on any device. Several at once: the first name and "외 N개".
+ */
+export function BadgeToast({ game }: { game: HubGame | undefined }) {
+  const ctl = useCtl();
+  const seenApi = ctl?.feed.api.seenBadges;
+  const done = useRef(new Set<string>());
+  const [shown, setShown] = useState<HubAchievement[] | null>(null);
+  const fresh = game && game.badgeSeen ? game.achievements.filter((a) => a.earned && !game.badgeSeen!.includes(a.id) && !done.current.has(a.id)) : [];
+  const key = fresh.map((a) => a.id).join(',');
+  useEffect(() => {
+    if (!fresh.length) return;
+    // without a way to save "seen" a toast would repeat on every poll: show nothing rather than nag
+    if (!seenApi) return;
+    for (const a of fresh) done.current.add(a.id);
+    setShown(fresh);
+    void seenApi(fresh.map((a) => a.id)).catch(() => undefined);
+    const t = setTimeout(() => setShown(null), 4000);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the ids
+  }, [key, seenApi]);
+  if (!shown) return null;
+  return (
+    <p className={`gm-toast${reducedMotion() ? ' still' : ''}`} role="status" data-testid="badge-toast">
+      <span className="gm-toast-i" aria-hidden="true"><GameIcon name="medal" size={22} /></span>
+      <span><b>업적 얻음</b> {shown[0]!.label}{shown.length > 1 ? ` 외 ${shown.length - 1}개` : ''}</span>
+    </p>
+  );
+}

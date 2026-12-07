@@ -1,0 +1,74 @@
+// @vitest-environment jsdom
+import { readFileSync, readdirSync } from 'node:fs';
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { Gauge, gaugeTone } from './Gauge';
+import { RecordCard, wonText } from './RecordCard';
+import { Ring } from './Ring';
+import { heatCells } from './DoneHeatmap';
+import { oldestWait } from './rates';
+
+afterEach(cleanup);
+
+describe('고리·게이지는 자료가 없으면 지어내지 않는다', () => {
+  it('Ring: value null → 점선 트랙 + "—" + 문구, 호와 눈금 없음', () => {
+    const { container } = render(<Ring value={null} goal={90} label="작업 완료" emptyText="오늘 끝난 작업이 아직 없어요" testId="r" />);
+    expect(container.querySelector('.gm-ring-track.dashed')).not.toBeNull();
+    expect(container.querySelector('.gm-ring-arc')).toBeNull();
+    expect(container.querySelector('.gm-ring-tick')).toBeNull();
+    expect(screen.getByTestId('r').textContent).toContain('—');
+    expect(screen.getByTestId('r').textContent).toContain('오늘 끝난 작업이 아직 없어요');
+  });
+  it('Ring: 값이 있으면 목표 눈금과 숫자', () => {
+    const { container } = render(<Ring value={95} goal={90} label="작업 완료" emptyText="x" />);
+    expect(container.querySelector('.gm-ring-arc')).not.toBeNull();
+    expect(container.querySelector('.gm-ring.met')).not.toBeNull();
+  });
+  it('Gauge: null → 막대 없이 문구만, 80/95%에서 주의/위험 칩', () => {
+    const { container, rerender } = render(<Gauge pct={null} label="한도" valueText="—" emptyText="한도를 읽지 못했어요" />);
+    expect(container.querySelector('[role="meter"]')).toBeNull();
+    expect(container.textContent).toContain('한도를 읽지 못했어요');
+    rerender(<Gauge pct={85} label="한도" valueText="85%" />);
+    expect(container.querySelector('.gm-chip')?.textContent).toBe('주의');
+    expect(gaugeTone(96)).toBe('bad');
+    expect(gaugeTone(10)).toBe('calm');
+  });
+  it('히트맵: 12주×7일, 세지 않은 날은 null(외곽선), 미래는 숨김', () => {
+    const cols = heatCells({ '2026-12-07': 5 }, '2026-12-08');
+    expect(cols).toHaveLength(12);
+    expect(cols.every((c) => c.length === 7)).toBe(true);
+    const flat = cols.flat();
+    expect(flat.find((c) => c.day === '2026-12-07')?.n).toBe(5);
+    expect(flat.find((c) => c.day === '2026-12-01')?.n).toBeNull();
+    expect(flat.find((c) => c.day === '2026-12-09')?.future).toBe(true);
+  });
+  it('기록 카드: 표본 부족이면 숫자 없이 이유, 손실은 부호 있는 숫자', () => {
+    render(<RecordCard records={{ quantBest: null, quantWorst: null, quantNote: '표본 부족' }} today="2026-12-08" />);
+    expect(screen.getByTestId('record-empty').textContent).toContain('표본 부족');
+    expect(wonText(-1_200_000)).toBe('−120만 원');
+    expect(wonText(1840000)).toBe('+184만 원');
+  });
+  it('가장 오래 기다린 일은 실제 시각에서만', () => {
+    const now = Date.parse('2026-12-08T03:00:00Z');
+    expect(oldestWait([], now)).toBeNull();
+    expect(oldestWait([{ createdAt: '2026-12-08T02:00:00Z', title: 'a' }, { createdAt: '2026-12-08T01:00:00Z', title: 'b' }], now)).toEqual({ ms: 7_200_000, title: 'b' });
+  });
+});
+
+describe('금지 항목 (가짜 XP·색종이·소리)', () => {
+  const dir = 'src/ui/hub/';
+  const files = ['Glance.tsx', 'controls/TabNext.tsx', 'HudParts.tsx', 'hud.ts', ...readdirSync(`${dir}game`).filter((f) => /\.(tsx?|css)$/.test(f) && !/\.test\./.test(f)).map((f) => `game/${f}`)];
+  it('XP 문자열 0', () => {
+    // comments may name what was removed; rendered strings and code may not
+    const code = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '');
+    for (const f of files) expect(code(readFileSync(dir + f, 'utf8')), f).not.toMatch(/\bXP\b|\+10 XP/);
+  });
+  it('색종이·소리 없음', () => {
+    for (const f of files.filter((x) => x.startsWith('game/'))) expect(readFileSync(dir + f, 'utf8'), f).not.toMatch(/confetti|new Audio|AudioContext|\.play\(/i);
+  });
+  it('새 CSS는 회색 계열 hex 없이 토큰만', () => {
+    const css = readFileSync('src/ui/hub/game/game.css', 'utf8');
+    expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    expect(css).not.toMatch(/\b(gray|grey|silver)\b/i);
+  });
+});

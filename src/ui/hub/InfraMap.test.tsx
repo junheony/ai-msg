@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /** 개요 맨 위 인프라 구조도: every machine the owner named is on the map; numbers only where something measured them (with
  *  the time), static roles and flows marked with their document; unmeasured machines say 「측정 안 됨」, never healthy. */
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { InfraMap, slotText } from './InfraMap';
@@ -161,18 +162,21 @@ describe('InfraMap (screen)', () => {
   });
   it('error: a banner, and the map still shows the documented layout', () => {
     render(<InfraMap view={null} now={NOW} onOpenCards={() => {}} />);
-    expect(screen.getByRole('alert').textContent).toContain('실측을 읽지 못했어요');
+    const chip = screen.getByTestId('im-unread');
+    expect(chip.getAttribute('role')).toBe('status');
+    expect(chip.textContent).toMatch(/실측 못 읽음 · \d\d:\d\d 시도/);
     expect(screen.getByTestId('im-node-linux')).toBeTruthy();
     expect(screen.getByTestId('infra-map').getAttribute('data-read')).toBe('error');
     const linux = screen.getByTestId('im-node-linux').textContent ?? '';
-    expect(linux).toContain('못 읽음');
+    expect(linux).not.toContain('못 읽음');
+    expect(screen.getAllByText(/못 읽음/)).toHaveLength(1);
     expect(linux).not.toContain('아래는 문서 기준이에요');
     expect(linux).not.toContain('실측을 읽지 못했어요');
   });
   it('stale: a banner that says not to trust the numbers', () => {
     const old = buildInfraView({ doc: doc({ generated_at: iso(60) }), mtimeIso: iso(60), error: null }, none, NOW);
     render(<InfraMap view={old} now={NOW} onOpenCards={() => {}} />);
-    expect(screen.getByRole('alert').textContent).toContain('믿지 마세요');
+    expect(document.querySelector('.im-chipline')?.textContent).toContain('수집기가 멈췄을 수 있어요');
   });
   it('loading: the layout with 읽는 중, no numbers', () => {
     render(<InfraMap view={undefined} now={NOW} onOpenCards={() => {}} />);
@@ -408,5 +412,25 @@ describe('InfraMap v4 (lines lead: shapes, labels, the S3 copy moving to the NAS
     const slot = screen.getByTestId('im-slot-upbit');
     expect(slot.textContent).toContain('업비트');
     expect(slot.querySelector('.im-slot-chip.warn')?.textContent).toBe('연결 안 됨');
+  });
+});
+
+describe('A: 연결선 스타일 (infra-map.css / ink.css)', () => {
+  const strip = (x: string) => x.replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = strip(readFileSync('src/ui/hub/infra-map.css', 'utf8'));
+  const ink = strip(readFileSync('src/ui/hub/ink.css', 'utf8'));
+  const rules = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].map((m) => ({ sel: m[1]!.trim(), body: m[2]! }));
+  it('차트 선 토큰은 #4A5F8F', () => expect(ink).toMatch(/--chart-line:\s*#4A5F8F/i));
+  it('기본 연결선은 chart-line 1.5px 실선', () => {
+    const base = rules.find((r) => r.sel === '.im-wt')!;
+    expect(base.body).toMatch(/stroke:\s*var\(--chart-line\)/);
+    expect(base.body).toMatch(/stroke-width:\s*1\.5\b/);
+    expect(base.body).not.toMatch(/dasharray/);
+  });
+  it('점선은 끊긴 연결(bad)의 #FF6B6B 계열 4 4뿐이다', () => {
+    const dashed = rules.filter((r) => /\.im-wt\b/.test(r.sel) && /stroke-dasharray/.test(r.body));
+    expect(dashed.map((r) => r.sel)).toEqual(['[data-motion="bad"] > .im-wt']);
+    expect(dashed[0]!.body).toMatch(/stroke-dasharray:\s*4 4/);
+    expect(dashed[0]!.body).toMatch(/stroke:\s*var\(--danger\)/);
   });
 });

@@ -14,7 +14,9 @@ import './infra-map.css';
 
 const KIND_SAY: Record<FlowLive['def']['kind'], string> = { feed: '데이터', backup: '백업', depends: '기대는 곳', move: '옮기는 중', plan: '계획' };
 
-export function InfraMap({ view, now, onOpenCards }: { view: InfraView | null | undefined; now: number; onOpenCards: (target: string | null) => void }) {
+const HM = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false });
+
+export function InfraMap({ view, now, onOpenCards, onRetry, attemptAt }: { view: InfraView | null | undefined; now: number; onOpenCards: (target: string | null) => void; onRetry?: () => void; attemptAt?: number | null }) {
   const model = useMemo(() => buildInfraMap(view, now), [view, now]);
   const [sel, setSel] = useState<string | null>(null);
   const pick = (id: string) => setSel((s) => (s === id ? null : id));
@@ -34,7 +36,7 @@ export function InfraMap({ view, now, onOpenCards }: { view: InfraView | null | 
 
   return (
     <section className="im" ref={root} data-testid="infra-map" data-read={model.read} data-motion={motion ? 'on' : 'off'} aria-label="인프라 구조도">
-      <Head model={model} now={now} onPick={(id) => setSel(id.startsWith('flow:') ? 'hdd' : id)} />
+      <Head model={model} now={now} onRetry={onRetry} attemptAt={attemptAt ?? null} onPick={(id) => setSel(id.startsWith('flow:') ? 'hdd' : id)} />
       <div className="im-board" ref={box} data-sel={sel ?? ''}>
         <svg className="im-wires" aria-hidden="true" width={lines.w} height={lines.h}>
           {lines.paths.map((p) => (
@@ -128,7 +130,7 @@ export function useMotion(ref: RefObject<HTMLElement | null>): boolean {
 
 /* ───────── the one sentence ───────── */
 
-function Head({ model, now, onPick }: { model: InfraMapModel; now: number; onPick: (id: string) => void }) {
+function Head({ model, now, onPick, onRetry, attemptAt }: { model: InfraMapModel; now: number; onPick: (id: string) => void; onRetry: (() => void) | undefined; attemptAt: number | null }) {
   const { head } = model;
   const top = head.tone === 'bad' || head.tone === 'warn';
   const fresh = model.read === 'ok' && !!model.liveAt && !model.stale;
@@ -143,7 +145,7 @@ function Head({ model, now, onPick }: { model: InfraMapModel; now: number; onPic
     <header className="im-head">
       <div className="im-say" data-tone={head.tone} role="status">
         <h2 className="im-h">인프라 구조도</h2>
-        <p className="im-lead" {...(model.read === 'error' ? { role: 'alert' as const } : {})}>
+        <p className="im-lead">
           {top ? <button type="button" className="im-lead-b" onClick={() => onPick(head.leadId ?? 'linux')}>{head.lead}</button> : head.lead}
         </p>
         {head.rest.length > 0 && (
@@ -152,14 +154,20 @@ function Head({ model, now, onPick }: { model: InfraMapModel; now: number; onPic
           ))}</p>
         )}
       </div>
+      {model.read === 'error' ? (
+        <p className="im-chipline" data-tone="warn" data-testid="im-unread" role="status">
+          <span>실측 못 읽음 · <time className="num" dateTime={new Date(attemptAt ?? now).toISOString()}>{HM.format(attemptAt ?? now)}</time> 시도</span>
+          {onRetry && <button type="button" className="im-retry" onClick={onRetry}>다시 읽기</button>}
+        </p>
+      ) : (
       <p className="im-when" data-testid="im-when" data-fresh={fresh ? '1' : '0'}>
         <i className="im-beat" aria-hidden="true" />
         <span>
           {model.read === 'loading' && '실측 읽는 중'}
-          {model.read === 'error' && '실측 못 읽음'}
-          {model.read === 'ok' && (model.liveAt ? <>실측 <time className="num" dateTime={model.liveAt}>{stamp(model.liveAt)}</time> · {relTime(model.liveAt, now)} · 3분마다</> : '수집기 기록 없음')}
+                    {model.read === 'ok' && (model.liveAt ? <>실측 <time className="num" dateTime={model.liveAt}>{stamp(model.liveAt)}</time> · {relTime(model.liveAt, now)} · 3분마다</> : '수집기 기록 없음')}
         </span>
       </p>
+      )}
       <div className="im-keys">
         <ul className="im-fkeys" aria-label="선 읽는 법" data-testid="im-fkeys">
           {keys.map((k) => <li key={k.m} data-motion={k.m}><svg viewBox="0 0 28 8" aria-hidden="true" data-motion={k.m}><path className="im-wt" d="M2 4H26" />{k.m === 'live' && <path className="im-wf" d="M2 4H26" />}</svg>{k.say}<b className="num">{k.n}</b></li>)}
@@ -170,7 +178,7 @@ function Head({ model, now, onPick }: { model: InfraMapModel; now: number; onPic
           <li><i data-t="none" aria-hidden="true" />측정 안 됨</li>
         </ul>
       </div>
-      {model.stale && <p className="im-banner" data-tone="warn" role="alert">마지막 실측이 {relTime(model.liveAt, now)} 값이에요. 수집기가 멈췄을 수 있으니 숫자를 지금 상태로 믿지 마세요.</p>}
+      {model.stale && <p className="im-chipline" data-tone="warn" role="status"><span>마지막 실측이 {relTime(model.liveAt, now)} 값이에요 · 수집기가 멈췄을 수 있어요</span></p>}
     </header>
   );
 }
@@ -218,7 +226,7 @@ function Top({ n, now, tag }: { n: NodeLive; now: number; tag?: string }) {
       <span className="im-pn">{n.def.name}</span>
       {tag && <em className="im-new">{tag}</em>}
       <span className="im-age">
-        {n.lamp !== 'ok' && <span className="im-w" data-lamp={n.lamp}>{n.word}</span>}
+        {n.lamp !== 'ok' && n.word && <span className="im-w" data-lamp={n.lamp}>{n.word}</span>}
         {n.at && <time className="num" dateTime={n.at}>{relTime(n.at, now)}</time>}
       </span>
     </span>

@@ -714,16 +714,46 @@ export interface HubStatus {
 export interface HubGameDay { day: string; down: boolean; minScore: number; /** Most warn/bad 주의 seen at once that day. */ maxAttention: number }
 /** A warn/bad 주의 that was in the previous pass and is gone from this one (the mode still answering). */
 export interface HubResolved { mode: HubModeId; modeName: string; text: string; level: 'warn' | 'bad'; since: string; resolvedAt: string; tookMs: number }
-export type HubAchievementId = 'streak7' | 'streak30' | 'quietDay' | 'resolved3' | 'limits80';
-export interface HubAchievement { id: HubAchievementId; label: string; earned: boolean; /** 0…1. */ progress: number; /** "5 / 7일", "Claude C 88%". */ detail: string }
+export type HubAchievementId = 'streak7' | 'streak30' | 'quietDay' | 'resolved3' | 'limits80' | 'fast10' | 'quantWeek' | 'udWinWeek' | 'printer7' | 'longform7' | 'blogCadence' | 'done95';
+export type HubStreakCell = 'ok' | 'down' | 'none' | 'frozen';
+export interface HubAchievement { id: HubAchievementId; label: string; /** How it is earned, one line. */ rule?: string; /** 'p2': listed but no data feed yet, never awarded. */ locked?: 'p2'; earned: boolean; /** 0…1. */ progress: number; /** "5 / 7일", "Claude C 88%". */ detail: string }
 /** One seat's weekly quota (the usage snapshot the header already has); used % or null when not reported. */
+export interface HubOpsHealth { recordedDays: number; health: number | null; done: number | null; decide: number | null; score: number | null; stage: number | null; note: string | null }
+/** One 개인 기록: `best` is the number to beat; `at` the KST day. */
+export interface HubRecord { value: number; at: string; /** The record before this one, when `at` is today. */ prev?: { value: number; at: string } | null }
+export interface HubRecords {
+  /** QUANT 하루 합계 손익 best / worst; only counted from 체결 10건 (otherwise null). */
+  quantBest: HubRecord | null; quantWorst: HubRecord | null;
+  /** Why none: 'sample' = under 10 fills. */
+  quantNote: string | null;
+}
 export interface HubGameLimit { id: string; label: string; weekly: number | null; resetsAt: string | null }
 export interface HubGame {
   /** Consecutive KST days up to today with no 장애 (today counts while it has none); gaps in the record break it. */
   streak: number;
   best: number;
   /** The last 7 KST days, oldest first: 'ok' no 장애 · 'down' 장애 · 'none' not recorded. */
-  last7: { day: string; state: 'ok' | 'down' | 'none' }[];
+  last7: { day: string; state: HubStreakCell }[];
+  /** The last 14 KST days (무장애 띠), oldest first; 'frozen' = 얼림. Absent on an older server. */
+  last14?: { day: string; state: HubStreakCell }[];
+  /** The one frozen day (얼림), null when none used; one per 30 days. */
+  freezeUsedAt?: string | null;
+  /** Finished runs per KST day (the 12-week 히트맵); days before recording began are absent. */
+  doneByDay?: Record<string, number>;
+  /** Runs that ended (done + blocked + partial + other) per KST day: the 작업 완료 ring is doneByDay ÷ this. */
+  endedByDay?: Record<string, number>;
+  /** Today's record row (lowest 건강 점수, 장애, most 주의 at once); null before the first pass of the day is recorded. */
+  today?: { minScore: number; down: boolean; maxAttention: number } | null;
+  /** 업적 ids already shown as a toast (saved in hub-game.json, so another device does not repeat it). */
+  badgeSeen?: string[];
+  /** Earned 업적 → KST day first earned. */
+  badgeEarnedAt?: Record<string, string>;
+  /** 운영 건강 (공식은 hub-game.ts opsHealthOf). */
+  ops?: HubOpsHealth;
+  /** The previous 단계 when it changed, for "3단계 → 2단계". */
+  stageChange?: { from: number; to: number; at: string } | null;
+  /** 개인 기록 (hub-records.json). */
+  records?: HubRecords;
   /** First recorded KST day. */
   since: string;
   /** Newest first, at most 20. */

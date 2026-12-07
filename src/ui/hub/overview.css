@@ -7,7 +7,7 @@
    panel (the BRIEF19/20 980px split did): 3 columns from 1080px, 2 from 640px with 정하실 일 on top when it has
    something, 1 below. Loaded after hub-brand.css; lacquer.css paints over it. */
 
-.hub-page.ov { gap: 0; max-width: 1280px; padding-top: 0; }
+.hub-page.ov { gap: 0; max-width: 1096px; margin-inline: auto; padding-top: 0; }
 .ov > * + * { margin-top: 40px; }
 .ov > .hub-notice { margin-top: 16px; }
 

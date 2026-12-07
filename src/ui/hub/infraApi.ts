@@ -14,15 +14,21 @@ export async function fetchInfra(): Promise<InfraView | null> {
   } catch { return null; }
 }
 
+export interface InfraState { view: InfraView | null | undefined; /** Reads again now (the 다시 읽기 button). */ retry: () => void; /** When the last read was tried (ms), null before the first. */ attemptAt: number | null }
+
 /** The board's data, polled every minute. undefined until the first answer (the strip stays quiet), null = could not read. */
-export function useInfra(): InfraView | null | undefined {
+export function useInfraState(): InfraState {
   const [v, setV] = useState<InfraView | null | undefined>(undefined);
+  const [attemptAt, setAt] = useState<number | null>(null);
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     let live = true;
-    const pull = () => { void fetchInfra().then((x) => { if (live) setV((prev) => x ?? (prev ?? null)); }); };
+    const pull = () => { setAt(Date.now()); void fetchInfra().then((x) => { if (live) setV((prev) => x ?? (prev ?? null)); }); };
     pull();
     const id = window.setInterval(pull, POLL_MS);
     return () => { live = false; window.clearInterval(id); };
-  }, []);
-  return v;
+  }, [tick]);
+  return { view: v, retry: () => setTick((t) => t + 1), attemptAt };
 }
+
+export function useInfra(): InfraView | null | undefined { return useInfraState().view; }

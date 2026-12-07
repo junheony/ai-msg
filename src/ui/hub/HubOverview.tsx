@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { LIMIT_TICK } from '../../shared/hub-game';
-import type { HubAchievement, HubGame, HubGameLimit, HubMode, HubResolved, HubStatus } from '../../shared/hub-types';
-import { ChevronRightIcon, GameIcon, ReloadIcon } from './HubIcons';
+import type { HubGame, HubGameLimit, HubMode, HubResolved, HubStatus } from '../../shared/hub-types';
+import { ChevronRightIcon, ReloadIcon } from './HubIcons';
 import { isTechnical, plain } from './plain';
 import { shownModes, STATE_LABEL, type HubModeKey } from './modes';
 import { OpsMap, type OpsActions } from './OpsMap';
@@ -10,6 +10,13 @@ import { opsMapOf, retitleRuns, type OpsAct } from './opsmap';
 import { relTime, spanText, untilTime } from './time';
 import { DAY_MS, modeLabel, isLive, LEAK_SHOWN, leaksOf, markSeen, readDecideHeld, readSeen, sinceOf, standText, writeDecideHeld, writeSeen, type DecideHeld, type Leak } from './briefing';
 import { Glance } from './Glance';
+import { TodayRings } from './game/TodayRings';
+import { StreakStrip } from './game/StreakStrip';
+import { DoneHeatmap } from './game/DoneHeatmap';
+import { RecordCard } from './game/RecordCard';
+import { OpsHealth } from './game/OpsHealth';
+import { BadgeGrid, BadgeToast } from './game/Badges';
+import './game/game.css';
 import { OverviewBoard } from './OverviewBoard';
 import { seatsOf } from './board';
 import { activityVerdict, tabActivityOf } from './tabActivity';
@@ -17,7 +24,7 @@ import { ownerDecisionsOf } from './glance';
 import { overviewBoardOn } from '../features';
 import { InfraStrip } from './InfraStrip';
 import { InfraMap } from './InfraMap';
-import { useInfra } from './infraApi';
+import { useInfraState } from './infraApi';
 import { ApprovalInbox, inboxFoldNote } from './controls/Approvals';
 import { useCtl } from './controls/context';
 import { Recommendations } from './controls/Recommend';
@@ -37,28 +44,6 @@ import { ownerText, sessionName } from '../../shared/devtext';
 import { HEALTH_WORD, type HealthView } from '../../shared/health-view';
 import { DECIDE_HASH } from './attention';
 
-const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토'];
-const weekdayOf = (day: string) => WEEKDAY[new Date(`${day}T00:00:00Z`).getUTCDay()] ?? '';
-
-/** 무장애 연속: the run, the last seven KST days as ticks (oldest first), the best run. */
-function Streak({ game, today }: { game: HubGame; today: string }) {
-  const first = game.since === today;
-  return (
-    <section className="ov-cell ov-streak" aria-label="무장애 연속">
-      <span className="ov-cell-l">무장애 연속</span>
-      <span className="ov-cell-v"><b>{game.streak}</b>일</span>
-      <ol className="ov-week" aria-label="최근 7일">
-        {game.last7.map((d) => (
-          <li key={d.day} className={d.state} title={`${d.day} ${d.state === 'ok' ? '무장애' : d.state === 'down' ? '장애' : '기록 없음'}`}>
-            <i />
-            <span>{weekdayOf(d.day)}</span>
-          </li>
-        ))}
-      </ol>
-      <span className="ov-cell-s">최장 {game.best}일, 오늘 해결 {game.resolvedToday}건, {first ? '오늘부터 기록' : `${game.since.slice(5).replace('-', '/')}부터 기록`}</span>
-    </section>
-  );
-}
 
 /** 해결 기록: a 주의 that left, struck through, with how long it stood. */
 function Resolved({ items, now }: { items: HubResolved[]; now: number }) {
@@ -95,21 +80,6 @@ function Limits({ limits, now }: { limits: HubGameLimit[]; now: number }) {
           </li>
         );
       })}
-    </ul>
-  );
-}
-
-function Badges({ items }: { items: HubAchievement[] }) {
-  return (
-    <ul className="gx-badges" aria-label="업적">
-      {items.map((a) => (
-        <li key={a.id} className={a.earned ? 'earned' : 'locked'} data-ach={a.id}>
-          <span className="gx-medal" aria-hidden="true"><GameIcon name={a.earned ? 'medal' : 'lock'} size={22} /></span>
-          <span className="gx-badge-l">{a.label}</span>
-          <span className="gx-badge-d">{a.earned ? `획득, ${a.detail}` : a.detail}</span>
-          {!a.earned && <span className="gx-prog" role="meter" aria-label={`${a.label} 진행`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(a.progress * 100)}><i style={{ width: `${Math.round(a.progress * 100)}%` }} /></span>}
-        </li>
-      ))}
     </ul>
   );
 }
@@ -296,7 +266,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   // 배포 큐가 모으는 중이면 접힌 줄에서도 보이게: '배포 대기 n건 · hh:mm 적용' (health/judge.ts 의 문구 그대로)
   const deployWait = health?.checks.find((c) => c.id === 'deploy' && c.say.startsWith('배포 대기'))?.say ?? null;
   const healthCounts = health ? [['위험', health.checks.filter((c) => c.level === 'bad').length], ['주의', health.checks.filter((c) => c.level === 'warn').length]].filter(([, n]) => n).map(([w, n]) => ` · ${w} ${n}`).join('') : '';
-  const infra = useInfra();
+  const { view: infra, retry: retryInfra, attemptAt: infraAt } = useInfraState();
   const { org: orgRead, refresh: refreshOrg } = useOrgFeed();
   const org = orgRead ?? null;
   const feedRuns = ctl?.feed.runs ?? null;
@@ -421,7 +391,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
       {!status && !error && <div className="hub-notice muted hub-loading" role="status">상태를 불러오는 중…</div>}
       {status && (
         <>
-          <InfraMap view={infra} now={now} onOpenCards={openInfraCard} />
+          <InfraMap view={infra} now={now} onOpenCards={openInfraCard} onRetry={retryInfra} attemptAt={infraAt} />
           {/* the per-machine cards, folded under the map (구조도 2026-12-07): a machine on the map opens them at its own card */}
           <details className="sec ov-fold" id="ov-fold-infra" data-testid="ov-fold-infra">
             <summary><span className="sec-title">장비별 상세 카드</span><span className="n">디스크·스왑·경고 전체, 테일넷 기기 목록</span></summary>
@@ -430,7 +400,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
           <Glance st={st} feed={ctl?.feed ?? null} runs={runs} now={now} held={held} onHold={hold} onUnhold={unhold}
             onReport={(id) => { const r = runs?.find((x) => x.id === id); if (r) setReport(r); }} onNext={onNext} onOpenInbox={() => openFold('ov-fold-inbox')}
             modes={modes} game={game} onOpenMode={(m) => onOpenMode(m as HubModeKey)}
-            {...(act ? { sayOf: (n: number | null) => activityVerdict(act.rows, n), board: <OverviewBoard rows={act.rows} counts={act.counts} seats={seats} now={now} onOpenMode={onOpenMode} />, lean: true } : {})}
+            {...(act ? { sayOf: (n: number | null) => activityVerdict(act.rows, n), board: <><TodayRings game={game ?? undefined} decided={st?.approvals.decided ?? null} now={now} /><OverviewBoard rows={act.rows} counts={act.counts} seats={seats} now={now} onOpenMode={onOpenMode} /></>, lean: true } : {})}
             stamp={<span className="gl-stamp" title={`${KST.format(now)} 기준${ctl ? '' : ' · 읽기 전용'}`}><time className="num">{HM.format(now)}</time><button type="button" className="gl-reload" onClick={onRefresh} disabled={loading} aria-busy={loading} aria-label="지금 새로고침" title="새로고침"><ReloadIcon /></button></span>} />
           <div className="ov-three ov-rest">
             <LeakBlock leaks={leaks} paused={modes.filter((m) => m.paused)} waits={st?.waits ?? []} now={now} act={leakAct} reportOf={reportOf} onNext={onNext} st={st} old={weeklyOld} />
@@ -495,9 +465,12 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
               <details className="sec ov-fold" id="ov-fold-record">
                 <summary><span className="sec-title">기록과 업적</span><span className="n">무장애 {game.streak}일, 해결 {game.resolved.length}건, 업적 {game.achievements.filter((a) => a.earned).length}/{game.achievements.length}</span></summary>
                 <div className="b ov-record">
-                  <Streak game={game} today={today} />
+                  <OpsHealth game={game} />
+                  <StreakStrip game={game} />
+                  <DoneHeatmap doneByDay={game.doneByDay} today={today} />
+                  <RecordCard records={game.records} today={today} />
                   <Resolved items={game.resolved.slice(0, 8)} now={now} />
-                  <Badges items={game.achievements} />
+                  <BadgeGrid items={game.achievements} earnedAt={game.badgeEarnedAt} />
                   <p className="gx-foot">무장애와 해결 기록은 한국 날짜 기준, 최근 90일. 10분 안에 사라진 알림은 해결로 세지 않아요.</p>
                 </div>
               </details>
@@ -518,6 +491,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
           </div>
         </>
       )}
+      <BadgeToast game={game ?? undefined} />
       {nextOf && ctl && <NextTask feed={ctl.feed} runId={nextOf} onClose={() => setNextOf(null)} onShowRuns={ctl.openRuns} />}
       {report && <RunViewer run={report} what="report" onClose={() => setReport(null)} />}
     </div>

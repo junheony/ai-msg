@@ -48,7 +48,7 @@ describe('rows', () => {
 
   it('counts are the rows counted, and the sentence names the same rows', () => {
     const { rows, counts } = tabActivityOf(input({ modes: [mode({ id: 'nexus', state: 'down' }), mode({ id: 'msg' })], decide: [ask('msg')] }));
-    expect(counts).toEqual(countsOfRows(rows));
+    expect(counts).toEqual({ ...countsOfRows(rows), ownerItems: 1 });
     expect(counts.total).toBe(rows.length);
     for (const s of ACT_ORDER) expect(counts[s]).toBe(rows.filter((r) => r.state === s).length);
     expect(counts.owner + counts.blocked + counts.running + counts.warn + counts.idle + counts.none).toBe(rows.length);
@@ -192,5 +192,17 @@ describe('tile numbers, honest', () => {
   it('a number whose value is a 데이터 없음 placeholder is not shown as a number', () => {
     const m = mode({ id: 'game', metrics: { '전체 게시': '데이터 없음', '검증 후 변경': 0 } });
     expect(byKey({ modes: [m] }).game!.nums).toEqual([{ label: '검증 후 변경', value: '0' }]);
+  });
+});
+
+describe('headline count = chip count (P0-2)', () => {
+  it('the verdict and the 오너 확인 대기 chip count the same pending set: 「N곳 · M건」', () => {
+    const decide = [ask('trading'), ask('trading', '두 번째'), ask('msg')];
+    const { rows, counts } = tabActivityOf(input({ modes: [mode({ id: 'trading' }), mode({ id: 'msg' })], decide }));
+    expect(counts.ownerItems).toBe(decide.length);
+    expect(counts.owner).toBe(rows.filter((r) => r.state === 'owner').length);
+    expect(activityVerdict(rows, counts.ownerItems)).toContain(`정하실 일 ${decide.length}건`);
+    expect(activityVerdict(rows, 0)).toContain('정하실 일 없음');
+    expect(tabActivityOf(input({ decide: [] })).counts.ownerItems).toBe(0);
   });
 });

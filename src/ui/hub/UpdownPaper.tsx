@@ -3,6 +3,8 @@
  * 거래 없는 전략과 비교용 전략은 접힌 칸. 자세한 숫자는 줄을 눌러 펼친다.
  * 색은 손익(초록/빨강)과 상태 점에만 쓰고, 상태는 글자도 같이 적는다. 실주문 없음 · 전부 가상 $100 고정.
  */
+import { Gauge } from './game/Gauge';
+import './game/game.css';
 import { useId } from 'react';
 import type { UdPoint, UdStrategy, UpdownPaperView } from '../../shared/updown-paper';
 import { relTime } from './time';
@@ -112,6 +114,7 @@ export function UpdownPaper({ v, now }: { v: UpdownPaperView; now: number }) {
               <div><dt>거래</dt><dd>{h.n}<span className="ud-unit">건</span></dd></div>
             </dl>
           )}
+          {!empty && h.winRate !== null && <Gauge testId="ud-winrate" label="승률" valueText={pct(h.winRate)} pct={h.winRate * 100} tick={h.breakEven === null ? 50 : h.breakEven * 100} warnAt={101} badAt={101} />}
           {!empty && <p className="ud-sub">{h.w}승 {h.l}패{h.breakEven !== null && <> · 본전 승률 {pct(h.breakEven, 0)}{beat === null ? '' : beat ? ' 넘음' : ' 못 미침'}</>}</p>}
         </div>
         {!empty && <EquityChart points={v.series} now={now} />}

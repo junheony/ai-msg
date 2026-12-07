@@ -1,3 +1,6 @@
+import { oldestWait } from './game/rates';
+import { spanText } from './time';
+import './game/game.css';
 import { useState } from 'react';
 import { ATTN_ORDER, ATTN_STATUS_WORD, ATTN_TITLE, DECIDE_HASH, attentionHeadline, leftLine, type Attention, type AttnGo, type AttnRow } from './attention';
 import { useCtl } from './controls/context';
@@ -24,6 +27,8 @@ export function AttentionPage({ a, now, onOpenMode }: { /** The one list (HubVie
   const [report, setReport] = useState<RunItem | null>(null);
   const unread = !a.ctlRead;
   const left = leftLine(a.left);
+  // 가장 오래 기다린 일: the oldest `since` among the rows that carry one (a row with no time is left out, not guessed)
+  const oldest = oldestWait(a.rows.filter((r) => r.since).map((r) => ({ createdAt: r.since!, title: r.who + ' · ' + r.text })), now);
 
   const go = (g: AttnGo) => {
     if (g.to === 'session') { if (ctl?.openSession) ctl.openSession(g.sessionId); else onOpenMode('msg'); return; }
@@ -65,6 +70,7 @@ export function AttentionPage({ a, now, onOpenMode }: { /** The one list (HubVie
       </header>
       <div className="attn" data-testid="attention-page">
         <p className="attn-head" data-testid="attn-head" role="status">{unread && !a.rows.length ? '승인함과 루프 기록을 읽는 중이에요' : attentionHeadline(a)}</p>
+        {oldest && <p className="gm-oldest" data-testid="attn-oldest">가장 오래 기다린 일 <b className="num">{spanText(oldest.ms)}</b> · {oldest.title}</p>}
         {unread && a.rows.length > 0 && <p className="attn-note">승인함과 루프 기록은 아직 확인 안 됨 — 터미널 대기만 보여요.</p>}
         {!unread && !a.rows.length && <p className="attn-note" data-testid="attn-empty">터미널 승인, 직접 정하실 일, 예상 못 한 정지, 멈춘 작업, 반복 알림이 모두 없어요.</p>}
         {ATTN_ORDER.map((k) => {

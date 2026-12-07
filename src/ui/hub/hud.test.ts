@@ -6,7 +6,8 @@ import { buttonsOf } from '../../shared/decide-rule';
 import { doneTotals } from '../../shared/run-hub-mode';
 import type { ApprovalItem, ControlsState, RunItem } from './controls/types';
 import { flowOf, ownerDecisionsOf, resultsOf } from './glance';
-import { botsOf, levelOf, primaryOf, questRestOf, ringStateOf, tickerOf, TICK_ROWS, UNDO, xpOf, xpRowsOf, xpToNext } from './hud';
+import * as hud from './hud';
+import { botsOf, primaryOf, questRestOf, ringStateOf, tickerOf, TICK_ROWS, UNDO } from './hud';
 
 const T = Date.parse('2026-11-16T03:00:00Z');
 const MIN = 60_000;
@@ -48,13 +49,9 @@ describe('개요 HUD — every figure comes from the list behind it', () => {
     expect(primaryOf({ item: appr({ title: 'x', hook: true }), share: '로그인' })).toBe('open');
   });
 
-  it('T3: the 24h gauge, the result groups and the XP bars count the same runs', () => {
+  it('T3: the 24h gauge and the result groups count the same runs', () => {
     const groups = resultsOf(runs, T);
-    const resultN = groups.reduce((s, g) => s + g.rows.length, 0);
-    const xp = xpRowsOf(groups, () => undefined);
-    expect(xp.reduce((s, r) => s + r.n, 0)).toBe(resultN);
-    expect(xp.find((r) => r.bot === 'trading')!.xp).toBe(20);
-    expect(xp.find((r) => r.bot === 'video')!.xp).toBe(0);
+    expect(groups.reduce((s, g) => s + g.rows.length, 0)).toBe(resultsOf(runs, T).flatMap((g) => g.rows).length);
   });
 
   it('T4: the ring tick feed reads only real runs, newest first, at most 4 lines', () => {
@@ -97,30 +94,9 @@ describe('개요 HUD — every figure comes from the list behind it', () => {
     for (const t of ['--hud-primary', '--hud-on-primary']) expect(ink).toContain(t);
   });
 
-  it('T8: XP is 10 per finished run, once per run, 0 for partial; levels need the server total', () => {
-    expect(xpOf([{ runId: 'a', partial: false }, { runId: 'a', partial: false }, { runId: 'b', partial: true }])).toBe(10);
-    expect([0, 49, 50, 149, 150, 500].map(levelOf)).toEqual([1, 1, 2, 2, 3, 5]);
-    expect(xpToNext(0)).toBe(50);
-    expect(xpToNext(60)).toBe(90);
-    const groups = resultsOf(runs, T);
-    const rows = xpRowsOf(groups, (id) => (id === 'trading' ? 15 : undefined));
-    expect(rows.find((r) => r.bot === 'trading')).toMatchObject({ level: 3, toNext: 150 });
-    expect(rows.find((r) => r.bot === 'video')).toMatchObject({ level: null, toNext: null });
-  });
-
-  it('P1-3: a level only for a group every row of which names its bot by mode id; a job name never lends one', () => {
-    const total = (id: string) => ({ msg: 18, quant: 1 } as Record<string, number>)[id];
-    // "msg-quant-…" without a mode: labelled 터미널 by its name, so no level at all (before: QUANT's level beside 터미널)
-    const named = resultsOf([run({ id: 'jobs:a', name: 'msg-quant-report-20261116', mode: null })], T);
-    expect(named[0]).toMatchObject({ exact: null });
-    expect(xpRowsOf(named, total)[0]).toMatchObject({ level: null, toNext: null, done: null });
-    // own mode id: the level of that very bot
-    const own = xpRowsOf(resultsOf([run({ id: 'jobs:b', name: 'g1', mode: 'quant' })], T), total);
-    expect(own[0]).toMatchObject({ bot: 'quant', level: levelOf(10), done: 1 });
-    // one name-placed row in an exact group hides the level for the whole group
-    const mixed = resultsOf([run({ id: 'jobs:c', name: 'c', mode: 'msg' }), run({ id: 'jobs:d', name: 'msg-d', title: '다른 일', mode: null })], T);
-    expect(mixed).toHaveLength(1);
-    expect(xpRowsOf(mixed, total)[0]!.level).toBeNull();
+  it('T8: no XP / level exists any more — the 운영 건강 단계 (hub-game.ts) replaces it', () => {
+    for (const k of ['XP_PER_DONE', 'xpOf', 'levelOf', 'xpToNext', 'xpRowsOf']) expect(hud).not.toHaveProperty(k);
+    expect(hud.stageOfScore(95)).toBe(5);
   });
 
   it('P1-3: the server running total counts runs by their mode id, not by words in the job name', () => {

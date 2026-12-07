@@ -1,7 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { quantText } from '../quantText';
 import { Ic } from '../HudParts';
-import { XP_PER_DONE } from '../hud';
 import '../hud.css';
 import { haeyo } from '../../../shared/haeyo';
 import type { PipeView, TabRec, TabTimelineItem } from '../../../server/hub/controls/tabnext.types';
@@ -65,7 +64,6 @@ export function RecCard({ mode, rec, n, locked, onDone, variant = 'card' }: { mo
       <div className="tn-body">
         {variant === 'pinned' && (
           <p className="qn-tags" data-testid="qn-tags">
-            <span className="qn-tag xp"><Ic n="xp" /> 완료 +{XP_PER_DONE} XP</span>
             {rec.eta && <span className="qn-tag">예상 {rec.eta}</span>}
           </p>
         )}

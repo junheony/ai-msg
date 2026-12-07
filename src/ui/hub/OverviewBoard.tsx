@@ -63,7 +63,7 @@ export function OverviewBoard({ rows, counts, seats, now, onOpenMode }: { rows: 
       <div className="ta-head">
         <h2 id="ta-h" className="ta-h">탭마다 지금 하는 일</h2>
         <p className="ta-counts" data-testid="ta-counts">
-          {COUNT_ORDER.filter((k) => counts[k] > 0).map((k) => <span key={k} data-state={k}><i className="ta-mark" aria-hidden="true" />{ACT_WORD[k]} <b className="num">{counts[k]}</b></span>)}
+          {COUNT_ORDER.filter((k) => counts[k] > 0).map((k) => <span key={k} data-state={k}><i className="ta-mark" aria-hidden="true" />{ACT_WORD[k]} <b className="num">{counts[k]}</b>{k === 'owner' ? '곳' : ''}{k === 'owner' && counts.ownerItems > 0 ? <> · <b className="num">{counts.ownerItems}</b>건</> : null}</span>)}
         </p>
       </div>
       {rows.length === 0

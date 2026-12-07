@@ -50,8 +50,10 @@
 .im-tkeys i[data-t="spec"] { border: 1px solid var(--line-strong); }
 .im-tkeys i[data-t="none"] { border: 1px dashed var(--line-strong); background: repeating-linear-gradient(135deg, var(--line-strong) 0 1px, transparent 1px 4px); }
 
-.im-banner { grid-column: 1 / -1; margin: 0; padding: 8px 12px; border-left: 3px solid var(--warn); font-size: var(--fs-sm); color: var(--fg-strong); }
-.im-banner[data-tone="bad"] { border-left-color: var(--danger); }
+.im-chipline { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0; padding: 4px 12px; min-height: 40px; border-radius: 8px; background: var(--hub-warn-soft); font-size: 13px; font-weight: 600; color: var(--fg-strong); }
+.im-retry { min-height: 32px; padding: 0 12px; border: 1px solid var(--warn); border-radius: 8px; background: transparent; color: var(--fg-strong); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color 150ms ease-out, transform 100ms ease-out; }
+.im-retry:hover { background: var(--hub-warn-soft); }
+.im-retry:active { transform: scale(.97); }
 
 /* ── the board: one night panel, three columns and two open lanes where the buses run.
    home's edge (Macs, Vercel) | lane | home's equipment (Linux, shelf, NAS, EVO) | lane | Seoul AWS */
@@ -78,27 +80,19 @@
 .im-wires { position: absolute; inset: 0; z-index: 0; overflow: visible; pointer-events: none; }
 .im-wires path, .im-fs-line path, .im-fkeys path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
 .im-wh { stroke: var(--frame); stroke-width: 14; }
-.im-wt { stroke: var(--line-strong); stroke-width: 3; stroke-opacity: 1; }
-.im-ws { fill: var(--frame); stroke: var(--line-strong); stroke-width: 2; }
-.im-wp { fill: var(--line-strong); }
-[data-kind="depends"] > .im-wt { stroke-dasharray: 2 7; }
-[data-kind="move"] > .im-wt { stroke-dasharray: 16 6; stroke: color-mix(in srgb, var(--accent) 50%, transparent); }
+/* 연결선 (스펙 §3-6): 실선 1.5px 차트 중립색. 점선은 끊긴 연결 하나뿐 */
+.im-wt { stroke: var(--chart-line); stroke-width: 1.5; stroke-opacity: 1; }
+.im-ws { fill: var(--frame); stroke: var(--chart-line); stroke-width: 1.5; }
+.im-wp { fill: var(--chart-line); }
 /* idle: ran on time, nothing now — the track stays visible at line-strong */
-[data-motion="idle"] > .im-wt { stroke: var(--line-strong); stroke-opacity: 1; }
-/* off / plan: dashed accent at about 50%, never muted gray beads */
-[data-motion="off"] > .im-wt, [data-kind="plan"] > .im-wt {
-  stroke: var(--accent); stroke-opacity: .5; stroke-width: 3; stroke-dasharray: 8 6; stroke-linecap: butt;
-}
-[data-motion="off"] > .im-ws, [data-kind="plan"] > .im-ws { stroke: var(--accent); stroke-opacity: .5; }
-[data-motion="off"] > .im-wp, [data-kind="plan"] > .im-wp { fill: transparent; stroke: var(--accent); stroke-opacity: .5; stroke-width: 1.5; }
-/* a line that is going away (the S3 copy onto qbk5, moving to the NAS): dashed accent at 50% */
-[data-moving="1"] > .im-wt { stroke: var(--accent); stroke-opacity: .5; stroke-dasharray: 10 7; stroke-linecap: butt; }
+[data-motion="idle"] > .im-wt { stroke: var(--chart-line); stroke-opacity: 1; }
+/* off / plan / moving: also a solid chart line (no gray or accent dots for a plan) */
 /* live / run: the track takes the accent, packets ride on it */
-[data-motion="live"] > .im-wt, [data-motion="run"] > .im-wt { stroke: var(--accent); stroke-opacity: .38; stroke-width: 6; }
+[data-motion="live"] > .im-wt, [data-motion="run"] > .im-wt { stroke: var(--accent); stroke-opacity: 1; stroke-width: 1.5; }
 [data-motion="live"] > .im-ws, [data-motion="run"] > .im-ws { stroke: var(--accent); }
 [data-motion="live"] > .im-wp, [data-motion="run"] > .im-wp { fill: var(--accent); }
 .im-wires .im-wf, .im-fs-line .im-wf, .im-fkeys .im-wf { stroke-linecap: butt; }
-.im-wf { stroke: var(--accent); stroke-width: 6; stroke-dasharray: 10 26; }
+.im-wf { stroke: var(--accent); stroke-width: 3; stroke-dasharray: 10 26; }
 [data-motion="run"] > .im-wf { stroke-dasharray: 12 16; }
 .im[data-motion="on"] [data-motion="live"] > .im-wf { animation: im-flow 1.2s linear infinite; }
 .im[data-motion="on"] [data-motion="run"] > .im-wf { animation: im-flow-run .5s linear infinite; }
@@ -106,7 +100,8 @@
 @keyframes im-flow-run { to { stroke-dashoffset: -28; } }
 /* trouble: coloured, solid, still */
 [data-motion="warn"] > .im-wt { stroke: var(--warn); stroke-opacity: 1; }
-[data-motion="bad"] > .im-wt { stroke: var(--danger); stroke-opacity: 1; }
+/* 끊긴 연결만 빨간 1.5px dash 4 4 */
+[data-motion="bad"] > .im-wt { stroke: var(--danger); stroke-opacity: 1; stroke-dasharray: 4 4; stroke-linecap: butt; }
 [data-motion="warn"] > .im-ws { stroke: var(--warn); }
 [data-motion="bad"] > .im-ws { stroke: var(--danger); }
 [data-motion="warn"] > .im-wp { fill: var(--warn); }
@@ -390,11 +385,8 @@
 .im-fl[data-lamp="warn"] { color: var(--warn); }
 .im-fl[data-lamp="bad"] { color: var(--danger); }
 .im-fl[data-lamp="ok"] { color: var(--fg); }
-.im-fk i { flex: none; display: inline-block; width: 22px; height: 0; border-top: 1.5px solid var(--faint); transform: translateY(-3px); }
-.im-fk i[data-k="backup"] { border-top-style: dashed; }
-.im-fk i[data-k="depends"], .im-fk i[data-k="plan"] { border-top-style: dotted; }
-.im-fk i[data-k="move"] { border-top-style: dashed; border-top-width: 2.5px; }
-.im-fk i[data-k="plan"] { border-top-color: var(--line-strong); }
+.im-fk i { flex: none; display: inline-block; width: 22px; height: 0; border-top: 1.5px solid var(--chart-line); transform: translateY(-3px); }
+.im-fk i[data-k="backup"], .im-fk i[data-k="depends"], .im-fk i[data-k="plan"], .im-fk i[data-k="move"] { border-top-style: solid; }
 
 .im-ledger > summary { min-height: 32px; display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: var(--fs-sm); color: var(--fg); list-style: none; }
 .im-ledger > summary::-webkit-details-marker { display: none; }

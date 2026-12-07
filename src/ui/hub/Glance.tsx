@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 're
 import { createPortal } from 'react-dom';
 import type { HubGame, HubMode, HubModeId } from '../../shared/hub-types';
 import { isTechnical, plain } from './plain';
-import { relTime } from './time';
+import { relTime, spanText } from './time';
 import type { DecideHeld } from './briefing';
 import { humanize, modeLabel } from './briefing';
 import { CtlConfirm } from './controls/Confirm';
@@ -10,8 +10,8 @@ import type { ControlsFeed } from './controls/useControls';
 import { onCtlRestarting, RESTARTING_TEXT } from './controls/api';
 import type { ControlsState, RunItem } from './controls/types';
 import { firstShareOf, flowOf, GLANCE_PAST_SHOWN, glanceHeadline, loopHealthOf, ownerDecisionsOf, resultsOf, tgSyncOf, waitWordOf, type AutoRow, type FlowChip, type FlowRow, type OwnerDecide, type PastDecide, type ResultGroup } from './glance';
-import { BOT_LOOK, botsOf, LIVE_SHOWN, liveBotsOf, primaryOf, questRestOf, RISK_WORD, tickerOf, topicOf, UNDO, xpRowsOf, type TickRow } from './hud';
-import { DoneGauge, LiveRail, Ic, LiveTicker, TickLine, LoopRing, QuestRest, SHARE_ICON, StreakChip, XpBars, BotGlyph } from './HudParts';
+import { BOT_LOOK, botsOf, LIVE_SHOWN, liveBotsOf, primaryOf, questRestOf, RISK_WORD, tickerOf, topicOf, UNDO, type TickRow } from './hud';
+import { DoneGauge, LiveRail, Ic, LiveTicker, TickLine, LoopRing, QuestRest, SHARE_ICON, StreakChip, BotGlyph } from './HudParts';
 import { hubModeOf } from '../../shared/run-hub-mode';
 import { consequenceOf, type Consequence } from '../../shared/consequence';
 import { autoDoneOf, tallyOf } from '../../shared/health-view';
@@ -107,7 +107,6 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
   const phone = usePhone();
   const [head, setHead] = useState<Element | null>(null);
   useEffect(() => { setHead(document.querySelector('[data-testid="hub-head"]')); }, []);
-  const xpRows = useMemo(() => xpRowsOf(results, (id: HubModeId) => st?.modes[id]?.doneTotal), [results, st]);
   const [restOpen, setRestOpen] = useState(false);
   const openTick = (r: TickRow) => { if (r.verb === '끝냄') onReport(r.key.slice(2)); else setMore(true); };
   const [askOpen, setAskOpen] = useState(false);
@@ -147,8 +146,8 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
     const r = await api.decide(d.item.id, 'approve', '');
     if (r === 'already') { done('이미 처리된 요청이에요 · 결과는 정하실 일에서 확인해요'); return; }
     done('승인을 기록했어요. 기다리던 작업이 이어서 해요');
-    // the promise only: XP lands when the run it starts closes DONE (hud.ts xpOf), never on the press
-    setToast('+10 XP 예정 · 작업이 끝나면 붙어요');
+    // how long it waited for the owner: the real age of the request, never a promised reward
+    setToast(`기다린 시간 ${spanText(Math.max(0, now - Date.parse(d.item.createdAt)))}`);
   };
   const rerun = async (r: FlowRow) => {
     if (!api?.cardAct) return;
@@ -198,7 +197,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
         <p className="q-chips">
           <span className="chip" data-testid="q-scope">{c.scope}</span>
           <span className={`chip${u.risk === 'high' ? ' r-high' : ''}`} data-testid="q-undo">{c.undo}</span>
-          <span className="chip xpchip"><Ic n="xp" />완료 시 +10 XP</span>
+          <span className="chip waitchip" data-testid="q-wait">기다린 시간 {spanText(Math.max(0, now - Date.parse(d.item.createdAt)))}</span>
           {locked && <span className="chip lockchip" title="직접 열어서 정하기" aria-label="승인 잠김"><Ic n="lock" /></span>}
         </p>
         <span className="q-act">
@@ -374,7 +373,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
       {board}
       {/* 390: the live feed's newest lines, one at a time, right under the cards (the 4-line feed below is 1440's) */}
       {!lean && <TickLine rows={ticksAll} now={now} onOpen={openTick} />}
-      {toast && <p className="hud-toast" role="status" data-testid="hud-toast"><Ic n="xp" />{toast}</p>}
+      {toast && <p className="hud-toast" role="status" data-testid="hud-toast">{toast}</p>}
       {note && <p className={`gl-note ${note.tone}`} role={note.tone === 'bad' ? 'alert' : 'status'}>{note.text}</p>}
 
       {!lean && <>
@@ -385,7 +384,6 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
       </div>
       <div className="hud-bottom">
         <LiveTicker rows={ticks} now={now} onOpen={openTick} more={{ open: more, onToggle: () => setMore((o) => !o) }} />
-        <XpBars rows={xpRows} />
       </div>
       </>}
 

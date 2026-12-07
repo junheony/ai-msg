@@ -1,6 +1,6 @@
 /**
  * 개요 HUD (designer 03, 2026-11-16; owner 00:21 "텍스트가 너무 많아, agentic 느낌이나 … 게이미피케이션이 하나도 없잖아"):
- * the pure parts — the nine bot rings, the quest set, XP and levels, the live feed. Every figure is the length or the sum
+ * the pure parts — the nine bot rings, the quest set, the live feed. Every figure is the length or the sum
  * of a list built in glance.ts, so a ring, a tile or a bar never says more than the rows behind it.
  */
 import { HUB_MODE_IDS, type HubMode, type HubModeId } from '../../shared/hub-types';
@@ -112,30 +112,8 @@ export const topicOf = (w: string): string => {
   return c >= 0 && c <= 11171 && c % 28 !== 0 ? `${w}은` : `${w}는`;
 };
 
-/* ───────── XP · 레벨 ───────── */
-
-/** XP is for finished work only: one run closed DONE = 10 XP. A partial (or failed) run is 0, a run counts once. */
-export const XP_PER_DONE = 10;
-export const xpOf = (rows: readonly Pick<ResultRow, 'runId' | 'partial'>[]): number => new Set(rows.filter((r) => !r.partial).map((r) => r.runId)).size * XP_PER_DONE;
-/** Level n → n+1 takes 50·n XP (50 = Lv 2, 150 = Lv 3, 500 = Lv 5): a square-root curve, so 1,000 finished runs is Lv 20, not 100. */
-export const levelOf = (xp: number): number => Math.floor((Math.sqrt(1 + (8 * Math.max(0, xp)) / 50) - 1) / 2) + 1;
-/** XP still missing for the next level. */
-export const xpToNext = (xp: number): number => { const l = levelOf(xp); return 25 * l * (l + 1) - xp; };
-
-export interface XpRow { key: string; who: string; bot: HubModeId | null; n: number; xp: number; level: number | null; toNext: number | null; done: number | null }
-
-/**
- * 24시간 XP: one bar per result group (its finished rows × 10). The level comes from the server's running total
- * (`modes[].doneTotal`) and only for a hub bot that has one — nothing is guessed from the 24-hour window.
- */
-export function xpRowsOf(groups: readonly ResultGroup[], doneTotal: (id: HubModeId) => number | undefined): XpRow[] {
-  return groups.map((g) => {
-    // exact id only (P1-3): a level next to a name it does not belong to is worse than none
-    const total = g.exact ? doneTotal(g.exact) : undefined;
-    const lifetime = total === undefined ? null : total * XP_PER_DONE;
-    return { key: g.who, who: g.who, bot: g.bot, n: g.rows.length, xp: xpOf(g.rows), level: lifetime === null ? null : levelOf(lifetime), toNext: lifetime === null ? null : xpToNext(lifetime), done: total ?? null };
-  }).sort((a, b) => b.xp - a.xp || b.n - a.n);
-}
+/* 운영 건강 단계 replaces the old XP level: hub-game.ts opsHealthOf (0.4 건강 + 0.3 완료율 + 0.3 12시간 결정률). Nothing here is earned per click. */
+export { opsHealthOf, stageOfScore, OPS_WEIGHTS } from '../../shared/hub-game';
 
 /* ───────── 라이브 피드 ───────── */
 

@@ -5,6 +5,8 @@
  * Read-only except 공장 막힌 작업 (FactoryBlockers.tsx) and 크로스포스팅 할 일 (CrosspostTodo.tsx), whose buttons go through the hub controls' confirm step.
  * Every unknown is a word (미공개 · 미수집 · 측정 불가), never a 0 or a bar.
  */
+import { Ring } from './game/Ring';
+import './game/game.css';
 import { useState } from 'react';
 import type { HubState, SfBlocker, SfChannelYpp, SfYppMetric, SfLongform, SfLongformItem, SfLoopRule, SfOwnerItem, SfOwnerQueue, SfRoutineRow, SfAccountState, SfChannel, SfDistribution, SfFile, SfUploadState, SfLedger, SfLedgerItem, SfLedgerStatus, SfLedgerType, SfPlatformId, SfViralLoop, ShortsFactoryView } from '../../shared/hub-types';
 import { SF_LEDGER_STATUSES, SF_PLATFORMS } from '../../shared/hub-types';
@@ -392,6 +394,9 @@ function Longform({ lf, now }: { lf: SfLongform; now: number }) {
   const rows = [...lf.pending, ...lf.published];
   return (
     <Sec title="롱폼" note={`오늘 ${lf.doneToday ?? '—'}/${lf.targetPerDay ?? '—'} · 게시 ${lf.published.length} · 업로드 대기 ${lf.pending.length} · 큐 ${lf.queue.length}`} testid="sf-longform">
+      <Ring testId="sf-longform-ring" label="오늘 롱폼" goal={100} unit="%" size={56} pulseKey="longform"
+        value={lf.doneToday !== null && lf.targetPerDay ? Math.min(100, (lf.doneToday / lf.targetPerDay) * 100) : null}
+        sub={`목표 ${lf.targetPerDay ?? '—'}편 · 오늘 ${lf.doneToday ?? '—'}편`} emptyText="오늘 목표나 게시 기록을 못 읽었어요" />
       {!rows.length ? <div className="sec-empty">롱폼 없음</div> : (
         <div className="twrap">
           <table className="t sf-t">
