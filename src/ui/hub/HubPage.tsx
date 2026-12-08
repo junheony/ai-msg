@@ -168,7 +168,9 @@ export function Lead({ state, headline, decision, compact, strategy, loop }: { s
 }
 
 export function Kpi({ k }: { k: HubKpi }) {
-  const value = plain(k.value) || k.value;
+  // no data is said in words, not as a dash a person could read as zero
+  const shown = plain(k.value) || k.value;
+  const value = /^[—–-]$/.test(shown.trim()) ? '못 읽음' : shown;
   const { hint } = plainLine('', k.hint);
   // display size fits ~9 digit-width glyphs in the narrowest tile; Hangul/CJK glyphs are ~1.8 digits wide
   const width = Array.from(value).reduce((n, ch) => n + (/[\u1100-\u11ff\u3000-\u9fff\uac00-\ud7af\uff00-\uffef]/.test(ch) ? 1.8 : 1), 0) + (k.unit?.length ?? 0) * 0.7;
