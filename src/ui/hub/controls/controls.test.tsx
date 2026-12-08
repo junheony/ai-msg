@@ -6,7 +6,7 @@ import { HubView } from '../HubView';
 import '../HubPage';
 import { hubStatusFixture } from '../__fixtures__/status';
 import type { HubFeed } from '../useHubStatus';
-import { approveConsequenceOf, shortTitle } from './Approvals';
+import { ApprovalSlip, approveConsequenceOf, shortTitle } from './Approvals';
 import { consequenceOf } from '../../../shared/consequence';
 import { createCtlApi, type CtlApi } from './api';
 import { loadTab } from './TabButtons';
@@ -178,28 +178,22 @@ describe('hub controls on the 개요', () => {
     expect(screen.queryByTestId('ctl-acts-trading')).toBeNull(); // state has landed: only then is "no buttons" a real claim
   });
 
-  it('an owner request waiting over 24 hours stays in 정하실 일 (owner, 2026-11-11); 승인함 folds it under 오래됨 — once, still decidable', async () => {
+  it('an owner request waiting over 24 hours stays in 정하실 일 (owner, 2026-11-11); the 승인 대기 list shows it too, once, still decidable — only past 48h it leaves the 개요', async () => {
     localStorage.clear();
     const s = state();
     const old = new Date(Date.now() - 30 * 3600_000).toISOString();
-    s.approvals.pending = [appr({ id: 'a1', title: 'Channel login expired' }), appr({ id: 'o1', title: 'Old deploy of the shorts factory', createdAt: old }), appr({ id: 'o2', mode: 'trading', title: 'Old trading', createdAt: old, locked: 'mode trading', lockedLabel: LOCK })];
+    const stale = new Date(Date.now() - 60 * 3600_000).toISOString();
+    s.approvals.pending = [appr({ id: 'a1', title: 'Channel login expired' }), appr({ id: 'o1', title: 'Old deploy of the shorts factory', createdAt: old }), appr({ id: 'o2', mode: 'trading', title: 'Old trading', createdAt: old, locked: 'mode trading', lockedLabel: LOCK }), appr({ id: 'o3', title: 'Three days ago', createdAt: stale })];
     const { api, calls } = fakeApi(s);
     view(api, 'home');
     const block = await screen.findByTestId('gl-decide');
     await waitFor(() => expect([...block.querySelectorAll('[data-decide]')].map((r) => r.getAttribute('data-decide'))).toEqual(['a1', 'o1']));
     const inbox = await screen.findByTestId('approval-inbox');
-    expect(inbox.textContent).toContain('결정할 것 1건 · 오래됨 2건');
-    const fold = within(inbox).getByTestId('approval-old-fold') as HTMLDetailsElement;
-    expect(fold.open).toBe(false);
-    expect(fold.querySelector('summary')!.textContent).toBe('오래됨 2건 · 24시간 넘게 대기');
-    // each request in one list only
-    expect(inbox.querySelectorAll('[data-testid="approval-o1"]')).toHaveLength(1);
-    expect(inbox.querySelectorAll('[data-testid="approval-o2"]')).toHaveLength(1);
-    expect(within(inbox).queryByTestId('approval-locked-fold')).toBeNull();
-    fireEvent.click(within(within(fold).getByTestId('approval-o1')).getByRole('button', { name: '승인' }));
+    expect([...inbox.querySelectorAll('ul.ctl-top-rows > li')].map((li) => li.getAttribute('data-testid'))).toEqual(['approval-a1', 'approval-o1']);
+    expect(inbox.querySelector('[data-testid="approval-o2"], [data-testid="approval-o3"]')).toBeNull();
+    fireEvent.click(within(within(inbox).getByTestId('approval-o1')).getByRole('button', { name: '승인' }));
     fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '승인' }));
     await waitFor(() => expect(calls).toContain('decide o1 approve'));
-    expect(within(within(fold).getByTestId('approval-o2')).getByTestId('approval-locked')).toBeTruthy();
   });
 
   it('collapses to a strip when nothing is hub-decidable on a mode page', async () => {
@@ -219,20 +213,14 @@ describe('hub controls on the 개요', () => {
     expect(within(screen.getByTestId('approval-nx1')).getByTestId('approval-locked')).toBeTruthy();
   });
 
-  it('approve-inbox-collapse: the 개요 inbox with nothing hub-decidable folds to the idle chip, and opens on a press', async () => {
+  it('approve-inbox-collapse: nothing hub-decidable → the 개요 draws no 승인 대기 section at all', async () => {
     const s = state();
     s.approvals.pending = [appr({ id: 'nx1', mode: 'video', kind: 'deploy', title: 'NEXUS callJson timeout', locked: 'nexus-engine', lockedLabel: LOCK })];
     s.approvals.decided = [];
     const { api } = fakeApi(s);
     view(api, 'home');
-    const inbox = await screen.findByTestId('approval-inbox') as HTMLDetailsElement;
-    expect(inbox.tagName.toLowerCase()).toBe('details');
-    expect(inbox.hasAttribute('data-idle')).toBe(true);
-    expect(inbox.open).toBe(false);
-    expect(within(inbox).getByText(/승인함 0 · 다른 곳 1건/)).toBeTruthy();
-    fireEvent.click(inbox.querySelector('summary')!);
-    expect(inbox.open).toBe(true);
-    expect(await screen.findByTestId('approval-nx1')).toBeTruthy();
+    await screen.findByTestId('ov-glance');
+    expect(screen.queryByTestId('approval-inbox')).toBeNull();
   });
 
   it('NEXUS draws no 승인함 at the page top — its home folds it into the one `승인 N건` line (2026-11-11)', async () => {
@@ -280,32 +268,31 @@ describe('hub controls on the 개요', () => {
     expect(shortTitle({ title: 'x'.repeat(80) }).length).toBeLessThanOrEqual(40 + ' 승인'.length);
   });
 
-  it('a trading request is read-only: lock band, no approve or reject', async () => {
-    const { api } = fakeApi();
-    view(api);
-    const slip = await screen.findByTestId('approval-tr1');
-    expect(within(slip).getByTestId('approval-locked').textContent).toContain(LOCK);
-    expect(within(slip).queryByRole('button', { name: '승인' })).toBeNull();
-    expect(within(slip).queryByRole('button', { name: '거절' })).toBeNull();
+  it('a trading request is read-only: lock band, no approve or reject (slip as a mode page draws it)', () => {
+    const tr = appr({ id: 'tr1', mode: 'trading', title: 'Enable maker on SR', locked: 'mode trading', lockedLabel: LOCK });
+    const { container } = render(<ApprovalSlip item={tr} lockedLabel={LOCK} now={Date.now()} />);
+    const slip = container.querySelector('article')!;
+    expect(within(slip as HTMLElement).getByTestId('approval-locked').textContent).toContain(LOCK);
+    expect(within(slip as HTMLElement).queryByRole('button', { name: '승인' })).toBeNull();
+    expect(within(slip as HTMLElement).queryByRole('button', { name: '거절' })).toBeNull();
   });
 
-  it('shows a PR request with its diff stat and the record-only note', async () => {
-    const { api } = fakeApi();
-    view(api);
-    const slip = await screen.findByTestId('approval-pr1');
+  it('shows a PR request with its diff stat and the record-only note (slip)', () => {
+    const pr = state().approvals.pending.find((a) => a.id === 'pr1')!;
+    const { container } = render(<ApprovalSlip item={pr} lockedLabel={LOCK} now={Date.now()} onDecide={() => {}} />);
+    const slip = container.querySelector('article')!;
     // branches are for agents: only inside the folded 자세히(에이전트용)
     expect(slip.querySelector('.agent-detail')!.textContent).toContain('main ← feat/hub-controls');
     expect(slip.querySelector('.agent-detail')!.hasAttribute('open')).toBe(false);
     expect(slip.textContent).toContain('+840');
     expect(slip.textContent).toContain('기록만 남아요');
-    expect(within(slip).getByRole('link', { name: /PR 열기/ }).getAttribute('href')).toBe('https://github.com/x/y/pull/9');
+    expect(within(slip as HTMLElement).getByRole('link', { name: /PR 열기/ }).getAttribute('href')).toBe('https://github.com/x/y/pull/9');
   });
 
   it('approve goes through the confirm dialog before anything is sent', async () => {
     const { api, calls } = fakeApi();
     view(api);
     const slip = await screen.findByTestId('approval-a1');
-    fireEvent.change(within(slip).getByRole('textbox'), { target: { value: 'ok' } });
     fireEvent.click(within(slip).getByRole('button', { name: '승인' }));
     expect(calls).toEqual([]);
     const dlg = screen.getByRole('alertdialog');
@@ -315,7 +302,7 @@ describe('hub controls on the 개요', () => {
     fireEvent.click(within(slip).getByRole('button', { name: '승인' }));
     await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '승인' })); });
     expect(calls).toEqual(['decide a1 approve']);
-    expect(api.decide).toHaveBeenCalledWith('a1', 'approve', 'ok');
+    expect(api.decide).toHaveBeenCalledWith('a1', 'approve', '');
   });
 
   it('승인함 confirm: an owner-kind card reads what 승인 changes with its scope and undo, the same lines as the 개요 card; an agent\'s card keeps its words', async () => {
@@ -620,19 +607,16 @@ describe('추천 다음 작업', () => {
     await screen.findByTestId('recommendations');
     // NEXUS 장애 (연결 실패) and OPS 주의 (sub1 하트비트) → look-and-draft cards, each citing its alert
     const nexus = within(lane('go')).getByText(/연결 실패 — 원인 조사/).closest('article')!;
-    expect(nexus.querySelector('.rec-top')!.getAttribute('aria-expanded')).toBe('false');
+    expect(nexus.querySelector('.rec-top')!.getAttribute('aria-expanded')).toBe('true'); // the first card of the queue stands open
     expect(within(openRec('mode:nexus')).getByRole('list', { name: '근거' }).textContent).toContain('연결 실패');
     expect(card('mode:ops')!.textContent).toContain('sub1 하트비트 정지');
     // SNS 성과 is 미확인 with only an info line: not a reason to start anything
     expect(card('mode:yapping')).toBeNull();
-    // the two open requests ask; the trading one is not the hub's
-    expect(within(lane('ask')).getAllByRole('article').map((a) => a.getAttribute('data-rec'))).toEqual(['appr:pr1', 'appr:a1']);
-    // numbered as one queue, 승인 필요 first
-    expect(Array.from(document.querySelectorAll('[data-rec] .rec-n')).slice(0, 3).map((n) => n.textContent)).toEqual(['1', '2', '3']);
-    // the branches are agent text (승인함's 자세히(에이전트용)); the card says how big
-    expect(openRec('appr:pr1').textContent).toContain('파일 12 · +840 · −30');
-    expect(openRec('appr:pr1').textContent).not.toContain('feat/hub-controls');
-    expect(card('appr:tr1')).toBeNull();
+    // owner 2026-12-08: the 개요 queue is only what can be started (top 3); requests are the 승인 대기 list above it
+    expect(screen.queryByTestId('rec-lane-ask')).toBeNull();
+    expect(document.querySelectorAll('[data-rec^="appr:"]').length).toBe(0);
+    expect(document.querySelectorAll('[data-rec]').length).toBeLessThanOrEqual(3);
+    expect(Array.from(document.querySelectorAll('[data-rec] .rec-n')).map((n) => n.textContent)).toEqual(['1', '2'].slice(0, document.querySelectorAll('[data-rec]').length));
     for (const a of document.querySelectorAll('[data-rec]')) expect(a.getAttribute('data-rec')).not.toMatch(/trading|quant/);
     // no engine, folder or rule text on the default screen
     const box = screen.getByTestId('recommendations');
@@ -665,15 +649,12 @@ describe('추천 다음 작업', () => {
     expect(within(card('mode:nexus')!).getByRole('alert').textContent).toContain('비밀값이 든 브리프는 거절합니다');
   });
 
-  it('진행 on an ask card decides nothing: it only takes the owner to the slip, whose confirm is still ahead', async () => {
+  it('requests are not recommendation cards on the 개요: they are rows of 승인 대기, decided only through the confirm', async () => {
     const { api, calls } = fakeApi();
     view(api);
     await screen.findByTestId('recommendations');
-    const slip = await screen.findByTestId('approval-pr1');
-    const scroll = vi.fn();
-    slip.scrollIntoView = scroll;
-    fireEvent.click(within(card('appr:pr1')!).getByRole('button', { name: /승인함에서 결정/ }));
-    expect(scroll).toHaveBeenCalled();
+    expect(card('appr:pr1')).toBeNull();
+    expect(await screen.findByTestId('approval-pr1')).toBeTruthy();
     expect(calls).toEqual([]);
     expect(api.decide).not.toHaveBeenCalled();
   });
@@ -714,7 +695,8 @@ describe('추천 다음 작업', () => {
     const done = run({ id: 'jobs:done', title: 'Copy pass', mode: 'game', alive: false, pids: [], status: 'DONE', statusKind: 'done', hasReport: true, endedAt: ago(1_200_000), updatedAt: ago(1_200_000) });
     const old = run({ id: 'jobs:old', title: 'Ancient', mode: 'game', alive: false, pids: [], status: 'DONE', statusKind: 'done', hasReport: true, endedAt: ago(10 * 86_400_000), updatedAt: ago(10 * 86_400_000) });
     const { api, calls } = fakeApi(state(), [stopped, done, old]);
-    view(api);
+    const quiet: HubFeed = { ...feed, status: { ...feed.status!, modes: feed.status!.modes.map((m) => ({ ...m, state: 'ok' as const, alerts: [] })) } };
+    render(<HubView mode="home" onChangeMode={() => {}} feed={quiet} pushOn={false} controls={api} />);
     await screen.findByTestId('recommendations');
     expect(openRec('rerun:jobs:lim').textContent).toContain('사용 한도에 걸려');
     expect(card('report:jobs:old')).toBeNull();

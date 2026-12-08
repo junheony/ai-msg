@@ -14,7 +14,7 @@
   --hover: #1B2846; --selected: rgba(91, 157, 255, .14);
   --line: #213158; --line-strong: #2E4478; --track: #263C70;
   --fg: #C9D6F2; --fg-strong: #F4F7FF; --muted: #8FAEF2; --faint: #8FAEF2;
-  --accent: #5B9DFF; --accent-fg: #0A0F1C; --accent-soft: rgba(91, 157, 255, .14); --link: #5B9DFF;
+  --accent: #5B9DFF; --accent-fg: #0A0F1C; --accent-soft: rgba(91, 157, 255, .14); --accent-chip: #1E3366; --link: #5B9DFF;
   --ok: #34D399; --warn: #FFB020; --danger: #FF6B6B; --danger-soft: rgba(255, 107, 107, .14);
   /* 트레이딩 리스크 게이지 채움 (오너 확정 2026-11-16: 50% 미만 · 50–80% · 80% 초과) */
   --chart-line: #4A5F8F; /* 지도 연결선·고리 보조선: 글자에는 쓰지 않는 차트 중립색 */
