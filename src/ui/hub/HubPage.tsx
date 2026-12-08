@@ -629,8 +629,9 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
   ) : quantAlertsLate ? (
     <>
       {/* 오너 12/06 19:19: 오더북 수집 품질이 탭 첫 줄에서 보이게 — 한 줄 결론, 누르면 아래 「오더북 수집 품질」로 */}
-      {mode?.quantCollect && <QuantCollectStrip v={mode.quantCollect} />}
+      {/* 오너 12/08: 라이브 계정 · 디떱 → AWS 수집 → 긴 기록 순. 게임판(연구 카드)을 맨 위로, 수집 한 줄은 그 아래. */}
       {mode?.quantResearch && <QuantResearchCards v={mode.quantResearch} />}
+      {mode?.quantCollect && <QuantCollectStrip v={mode.quantCollect} />}
       {!accountSection && <QuantStatusCards s={{ kind: 'cards', title: '우리 계정 3개', items: ['한', '천억', 'OKX'].map((title) => ({ title, badge: '확인 불가', sub: 'PAPER ONLY · 읽기 전용', rows: [{ label: '오늘 손익', value: '확인 불가' }] })) }} />}
       {quantCurrent.map((source, i) => {
         const s = quantSection(source);

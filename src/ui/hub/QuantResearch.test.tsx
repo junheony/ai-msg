@@ -24,7 +24,7 @@ describe('QuantResearchCards', () => {
     const v = researchView(example);
     const { container } = render(<QuantResearchCards v={v} now={NOW} />);
     const text = container.textContent ?? '';
-    expect(screen.getByRole('heading', { name: '연구 점검' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'QUANT 지금' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: '업비트 갭 가설 중간 점검' })).toBeTruthy();
     expect(text).toContain('검증 중');
     expect(text).toContain('업비트');

@@ -6,6 +6,7 @@ import type { QrBar, QrCard, QrEvent, QrMetric, QrPrec, QrTone, QuantResearchVie
 import { pnlSign } from '../../shared/pnlSign';
 import { kst } from './QuantCollect';
 import './quant-research.css';
+import { GameBoard } from './QuantGame';
 
 function meta(c: QrCard): string {
   return [c.strategy, c.source, c.at ? kst(c.at) : ''].filter(Boolean).join(' · ');
@@ -198,11 +199,15 @@ function Events({ events, now, fallback }: { events: QrEvent[]; now: number; fal
   );
 }
 
+/** 게임판이 이미 크게 보여 주는 숫자는 칸으로 다시 그리지 않는다. */
+const GAME_DUP = /^(실현 손익|최종 손익|오늘 손익|승률|연승|매수 시간)$/;
+
 function ResearchCard({ c, now }: { c: QrCard; now: number }) {
   return (
-    <article className="qr-card" data-testid="quant-research-card" data-card={c.id}>
+    <article className={`qr-card${c.game?.kind === 'live' ? ' qg-live' : c.game?.kind === 'done' ? ' qg-done' : ''}`} data-testid="quant-research-card" data-card={c.id}>
       <div className="qr-card-head">
         <h3>{c.title}</h3>
+        {c.game?.kind === 'live' && <span className="qg-live-dot">LIVE</span>}
       </div>
       {c.period && <p className="qr-period">{c.period}</p>}
       {meta(c) && <p className="qr-meta">{meta(c)}</p>}
@@ -212,7 +217,8 @@ function ResearchCard({ c, now }: { c: QrCard; now: number }) {
           {c.conclusion}
         </p>
       )}
-      <Metrics metrics={c.metrics} />
+      {c.game && <GameBoard g={c.game} />}
+      {!(c.game && ['roadmap', 'lights', 'missions'].includes(c.game.kind)) && <Metrics metrics={c.game ? c.metrics.filter((m) => !GAME_DUP.test(m.label)) : c.metrics} />}
       <Bars bars={c.bars} />
       <Precision rows={c.precision} title={c.precision_title} />
       <Events events={c.events} now={now} fallback={c.next} />
@@ -232,7 +238,7 @@ export function QuantResearchCards({ v, now }: { v: QuantResearchView; now?: num
   return (
     <section className="qr-wrap" aria-label="연구 점검" data-testid="quant-research">
       <div className="qo-heading">
-        <h2>연구 점검</h2>
+        <h2>QUANT 지금</h2>
       </div>
       {v.cards.map((c) => <ResearchCard key={c.id} c={c} now={t} />)}
     </section>

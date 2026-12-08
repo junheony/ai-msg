@@ -190,7 +190,7 @@ describe('readFeed (EVO model servers, NAS mounts)', () => {
     expect(readFeed(base, null).llm).toBeNull();
     expect(buildInfraView({ doc: base, mtimeIso: at, error: null }, { doc: null, mtimeIso: null, error: 'x' }, Date.parse(at)).llm).toBeUndefined();
   });
-  it('nas: only /mnt/nas/* mounts, named by their share, unmounted ones kept with the note', () => {
+  it('nas: shares under ~/nas or /mnt/nas, named by their share; other paths are dropped', () => {
     const f = readFeed({ ...base, nas: { as_of: at, ok: true, root: true, mounts: [
       { mount: '/mnt/nas/archive', mounted: true, size_gb: 11900, used_gb: 3100, avail_gb: 8800, used_pct: 26.05, inode_pct: null },
       { mount: '/mnt/nas/backup', mounted: false, note: '마운트 안 됨' },
@@ -199,10 +199,25 @@ describe('readFeed (EVO model servers, NAS mounts)', () => {
     expect(f.nas!.mounts.map((m) => m.name)).toEqual(['archive', 'backup']);
     expect(f.nas!.mounts[0]).toMatchObject({ usedPct: 26.1, availGb: 8800, inodePct: null, mounted: true });
     expect(f.nas!.mounts[1]).toMatchObject({ mounted: false, usedPct: null, note: '마운트 안 됨' });
+    const fuse = readFeed({ ...base, nas: { ok: true, mounts: [
+      { mount: '/home/max/nas/archive', name: 'archive', fs: 'fuse.rclone', mounted: true, size_gb: 44000, used_gb: 2100, avail_gb: 41900, used_pct: 4.8 },
+      { mount: '/home/max/nas/backup', mounted: true, size_gb: 44000, used_gb: 2100, avail_gb: 41900, used_pct: 4.8 },
+    ] } }, null);
+    expect(fuse.nas!.mounts.map((m) => m.name)).toEqual(['archive', 'backup']);
+    expect(fuse.nas!.mounts[0]).toMatchObject({ sizeGb: 44000, usedPct: 4.8, mounted: true });
+  });
+  it('desk: loopback health is kept; an older file has no desk at all', () => {
+    const up = readFeed({ ...base, desk: { as_of: at, ok: true, up: true, status: 200, mode: 'PAPER_ONLY', reason: null } }, null);
+    expect(up.desk).toMatchObject({ ok: true, up: true, status: 200, mode: 'PAPER_ONLY' });
+    const down = readFeed({ ...base, desk: { ok: true, up: false, status: null, reason: '응답 없음' } }, null);
+    expect(down.desk).toMatchObject({ ok: true, up: false, reason: '응답 없음' });
+    expect(readFeed(base, null).desk).toBeNull();
+    const v = buildInfraView({ doc: { ...base, desk: { ok: true, up: false, reason: '응답 없음' } }, mtimeIso: at, error: null }, { doc: null, mtimeIso: null, error: 'x' }, Date.parse(at));
+    expect(v.desk).toMatchObject({ up: false, reason: '응답 없음' });
   });
   it('the view keeps llm/nas through stripSecrets (no secret-looking field names)', () => {
-    const v = buildInfraView({ doc: { ...base, llm: { ok: true, servers: [{ up: true, out_total: 5, out_seconds_total: 1 }] }, nas: { ok: true, mounts: [] } }, mtimeIso: at, error: null }, { doc: null, mtimeIso: null, error: 'x' }, Date.parse(at));
-    const keys = JSON.stringify({ llm: v.llm, nas: v.nas }).match(/"(\w+)":/g)!.map((k) => k.slice(1, -2));
+    const v = buildInfraView({ doc: { ...base, llm: { ok: true, servers: [{ up: true, out_total: 5, out_seconds_total: 1 }] }, nas: { ok: true, mounts: [] }, desk: { ok: true, up: true, status: 200, mode: 'PAPER_ONLY' } }, mtimeIso: at, error: null }, { doc: null, mtimeIso: null, error: 'x' }, Date.parse(at));
+    const keys = JSON.stringify({ llm: v.llm, nas: v.nas, desk: v.desk }).match(/"(\w+)":/g)!.map((k) => k.slice(1, -2));
     for (const k of keys) expect(/key|token|secret|vault|wallet|password|passwd|credential|cookie|authorization|bearer|seed|mnemonic/i.test(k)).toBe(false);
     expect(v.llm!.servers[0]!.avgPerS).toBe(5);
   });

@@ -78,42 +78,37 @@ export interface MapNodeDef {
 const ttariRuns: MapRun[] = [{ bot: '따리', what: '엔진·감시 수백 개, 도커 DB(Postgres 155GB)' }];
 export const MAP_NODES: readonly MapNodeDef[] = [
   {
-    id: 'linux', shape: 'core', zone: 'home', name: '리눅스 서버', role: '허브·대시보드·페이퍼 거래, 거의 모든 봇이 여기 상주', spec: box('AMD Ryzen 7 7800X3D', '16스레드', '187GiB', 'NVMe 1.8TB × 3', DOCS.cleanup),
+    id: 'linux', shape: 'core', zone: 'home', name: '리눅스 서버', role: '허브·대시보드·페이퍼 거래, 봇 상주 — 빌드·테스트는 맥으로 옮기는 중', spec: box('AMD Ryzen 7 7800X3D', '16스레드', '187GiB', 'NVMe 1.8TB × 3', DOCS.cleanup),
     owner: ['MSG', '퀀트', '따리', '트레이딩룸'],
     runs: [
       { bot: 'MSG', what: '허브·사용량 덱·Hermes·야핑·게임 큐·워커' },
       { bot: '트레이딩룸', what: '페이퍼 거래·원장(보호 포트, 재시작 금지)', paper: true },
       ...ttariRuns,
       { bot: '퀀트', what: '시세 미러·IOC 채점·연구 배치' },
-      { bot: '연구 봇들', what: '반도체·BBai lab·온체인 레이더·로컬 LLM' },
+      { bot: '연구 봇들', what: '반도체·BBai lab·온체인 레이더' },
     ],
     note: '실행 중 서비스 166개 · 타이머 약 430개 · 실패 12개 (07:47 조사)',
     live: { kind: 'device', slot: 'linux' }, src: DOCS.cleanup,
   },
   {
-    id: 'macbook', shape: 'laptop', zone: 'home', name: '맥북 M4 Max', role: '빌드·테스트·서명, 따리 백업을 매일 당겨 옴', spec: box('M4 Max', '16코어', '128GB', '1TB', DOCS.cleanup),
+    id: 'macbook', shape: 'laptop', zone: 'home', name: '맥북 M4 Max', role: '집의 계산 장비 — 빌드·테스트·워커, 서명 빌드, 따리 백업을 매일 당겨 옴', spec: box('M4 Max', '16코어', '128GB', '1TB', DOCS.cleanup),
     owner: ['MSG', '따리'],
-    runs: [{ bot: 'MSG', what: '개발·GitHub 올리기·서명 빌드·바이낸스 우회 터널 경유' }, { bot: '따리', what: '서버 밖 백업 당김 07:30' }, { bot: '트레이딩룸', what: 'RiseX 프린터 2개', paper: true }],
+    runs: [{ bot: 'MSG', what: '빌드·테스트·워커·GitHub 올리기·서명 빌드' }, { bot: '따리', what: '서버 밖 백업 당김 07:30' }, { bot: '트레이딩룸', what: 'RiseX 프린터 2개', paper: true }],
     note: '전원 연결해도 1분 뒤 잠자기 (끄려면 오너 승인)',
     live: { kind: 'device', slot: 'macbook' }, src: DOCS.cleanup,
   },
   {
-    id: 'macmini', shape: 'mini', zone: 'home', name: '맥미니', role: '오너 데스크톱, 가벼운 잡만', spec: box('M4', '10코어', '16GB', '245GB', DOCS.cleanup),
-    owner: ['오너'],
-    runs: [{ bot: '오너', what: 'TradingView·Chrome' }, { bot: 'MSG', what: '일요일 교훈 점검 1개' }],
+    id: 'macmini', shape: 'mini', zone: 'home', name: '맥미니', role: '집의 계산 장비 — 오너 데스크톱, 위키와 가벼운 상주 작업', spec: box('M4', '10코어', '16GB', '245GB', DOCS.cleanup),
+    owner: ['오너', 'MSG'],
+    runs: [{ bot: '오너', what: '데스크톱·TradingView·Chrome' }, { bot: 'MSG', what: '위키·일요일 교훈 점검' }],
     note: '실패한 우회 에이전트 1개, 42일째 도는 옛 프록시 3개 — 정리 후보',
     live: { kind: 'device', slot: 'macmini' }, src: DOCS.cleanup,
   },
   {
-    id: 'nas', shape: 'nas', zone: 'home', name: 'UGREEN NAS', role: '집의 두 번째 사본 자리 — S3 오더북 사본도 여기로 옮길 계획 (아직 연결 전)', spec: nasSpec(NAS_SPEC),
+    id: 'nas', shape: 'nas', zone: 'home', name: 'UGREEN NAS', role: '집의 두 번째 사본 — 아카이브·백업 공유가 리눅스에 붙어 있고, S3 오더북 사본도 백업 공유로 와요', spec: nasSpec(NAS_SPEC),
     owner: ['오너', 'MSG'], runs: [],
-    note: '리눅스에 아직 마운트 안 됨 · 공유·계정 만들기는 오너 승인 대기',
+    note: '리눅스가 rclone으로 아카이브·백업 공유를 마운트해 두었어요',
     live: { kind: 'nas', match: /ugreen|^nas$/i, why: 'CPU·메모리는 측정 안 됨 — NAS 관리 화면에 로그인하지 않아요' }, src: DOCS.cleanup,
-  },
-  {
-    id: 'evo', shape: 'ai', zone: 'home', name: 'EVO 로컬 LLM', role: '로컬 LLM 추론만', spec: { model: 'GMKtec EVO-X5 Pro', src: DOCS.owner, parts: [{ k: 'CPU', v: 'AMD Ryzen AI Max+ PRO 495' }, { k: '메모리', v: '192GB' }, { k: '저장', v: 'Lexar 2TB' }, { k: 'OS', v: 'Ubuntu' }, { k: '서빙', v: 'qwen4-35b-a3b, -fast' }] },
-    owner: ['MSG'], runs: [{ bot: 'MSG', what: 'LLM 추론 (리눅스 ollama와 겹침)' }],
-    live: { kind: 'llm', match: /csnas|evo/i, why: 'CPU·메모리·디스크는 측정 안 됨 — 테일넷 정책상 이 서버에서 EVO로 접속할 수 없어요' }, src: DOCS.cleanup,
   },
   {
     id: 'hdd', shape: 'shelf', zone: 'home', name: '백업 HDD', role: '리눅스에 꽂힌 1차 콜드백업 (같은 장소)', spec: { model: null, src: DOCS.cleanup, parts: [{ k: '구성', v: '8TB HDD × 5 + T7 SSD 1TB' }] },
@@ -153,7 +148,7 @@ export const MAP_NODES: readonly MapNodeDef[] = [
     live: { kind: 'rack', slots: ['bithumb1', 'bithumb2', 'will', 'bs3', 'upbit'] }, src: DOCS.plan,
   },
   {
-    id: 's3', shape: 'bucket', zone: 'aws', name: 'S3 오더북 보관함', role: '수집 원본 보관 — 집 사본은 qbk5에서 NAS로 옮길 예정', owner: ['퀀트'], runs: [],
+    id: 's3', shape: 'bucket', zone: 'aws', name: 'S3 오더북 보관함', role: '수집 원본 보관 — 집 사본은 NAS 백업 공유', owner: ['퀀트'], runs: [],
     live: { kind: 'none', why: 'AWS 권한을 쓰지 않아서 측정 안 함' }, src: DOCS.cleanup,
   },
 ];
@@ -162,7 +157,7 @@ export const MAP_NODES: readonly MapNodeDef[] = [
 export interface VercelDef { id: string; name: string; what: string; owner: string; dep: 'linux' | 'aws' | 'none' | 'unknown'; depSay: string; broken?: boolean }
 export const VERCEL: readonly VercelDef[] = [
   { id: 'cblabs-demo', name: 'cblabs-demo', what: 'cblabs 공개 사이트', owner: '페이백', dep: 'linux', depSay: '실시간 화면이 리눅스 원장 스냅샷을 씀' },
-  { id: 'trading-research-desk', name: 'trading-research-desk', what: '리서치 데스크', owner: '트레이딩룸', dep: 'linux', depSay: '리눅스 프록시 — 받는 쪽이 꺼져 끊긴 것으로 보임', broken: true },
+  { id: 'trading-research-desk', name: 'trading-research-desk', what: '리서치 데스크', owner: '트레이딩룸', dep: 'linux', depSay: '리눅스 프록시' },
   { id: 'bbai-updown-lab', name: 'bbai-updown-lab', what: 'BBai 랩', owner: 'BBai', dep: 'aws', depSay: 'AWS DB 사용' },
   { id: 'seoulbox-cloud', name: 'seoulbox-cloud', what: '컴퓨팅 임대', owner: '임대 봇', dep: 'none', depSay: '독립' },
   { id: 'green-lin-forest', name: 'green-lin-forest', what: '그린린', owner: '그린린 봇', dep: 'none', depSay: '독립' },
@@ -191,14 +186,13 @@ export const FLOWS: readonly FlowDef[] = [
   { id: 'hub-par', from: 'quanthub', to: 'linux', kind: 'move', short: '병행 시험', say: '새 시세 허브가 리눅스와 같은 시세를 받아 지연을 비교 중 (리눅스 수신은 그대로)', src: DOCS.setup },
   { id: 'ttari-move', from: 'ttari', to: 'linux', kind: 'move', short: '따리 이전', say: '따리 감시 묶음을 옮길 준비 — 코드 전송·기동은 오너 승인 뒤', src: DOCS.setup },
   { id: 'vc-cblabs', from: 'vercel:cblabs-demo', to: 'linux', kind: 'depends', short: '실시간 원장', say: 'cblabs 공개 사이트의 실시간 화면이 리눅스 원장 스냅샷에 기대요', src: DOCS.cleanup },
-  { id: 'vc-desk', from: 'vercel:trading-research-desk', to: 'linux', kind: 'depends', short: '프록시 끊김?', say: 'trading-research-desk가 리눅스 프록시를 부르는데 받는 쪽이 꺼져 있어 끊긴 것으로 보여요', broken: true, src: DOCS.cleanup },
+  { id: 'vc-desk', from: 'vercel:trading-research-desk', to: 'linux', kind: 'depends', short: '리서치 데스크', say: 'trading-research-desk가 리눅스 프록시를 부릅니다', src: DOCS.cleanup },
   { id: 'bk-cold', from: 'linux', to: 'hdd', kind: 'backup', short: '콜드백업', name: '따리 콜드백업', say: '따리 콜드백업 (DB 207개) → qbk4', job: 'nexus-coldbackup', everyH: 24, disk: '/mnt/qbk4', src: DOCS.cleanup },
   { id: 'bk-off', from: 'linux', to: 'macbook', kind: 'backup', short: '따리 묶음', name: '따리 묶음 → 맥북', say: '따리 묶음 백업을 리눅스가 05:10에 만들고 맥북이 07:30에 당겨 가요 (7일 보관)', job: 'nexus-backup', everyH: 24, src: DOCS.cleanup },
-  { id: 'bk-s3', from: 's3', to: 'hdd', kind: 'backup', short: 'S3 받아오기', name: 'S3 오더북 주간', say: 'S3 오더북 보관함 → qbk5 주간 사본 (리눅스가 수집 서버를 거쳐 당김, 58일) — NAS로 옮겨 갈 예정', job: 'aws-qbk-backup', everyH: 24 * 7, disk: '/mnt/qbk5', movingTo: 'ob-archive', src: DOCS.cleanup },
-  { id: 'bk-msg', from: 'linux', to: 'hdd', kind: 'backup', short: '매일 백업', name: '위키·MSG 매일', say: '위키·MSG 기록 → qbk1 (NAS가 연결되면 NAS에도), 30일', job: 'msg-daily-backup', everyH: 24, disk: '/mnt/qbk1', src: DOCS.units },
+  { id: 'bk-s3', from: 's3', to: 'nas', kind: 'backup', short: 'S3 받아오기', name: 'S3 오더북 주간', say: 'S3 오더북 보관함 → NAS 백업 공유 주간 사본 (리눅스가 수집 서버를 거쳐 당김)', job: 'aws-qbk-backup', everyH: 24 * 7, src: DOCS.cleanup },
+  { id: 'bk-msg', from: 'linux', to: 'hdd', kind: 'backup', short: '매일 백업', name: '위키·MSG 매일', say: '위키·MSG 기록 → qbk1, NAS에도 2차 사본, 30일', job: 'msg-daily-backup', everyH: 24, disk: '/mnt/qbk1', src: DOCS.units },
   { id: 'bk-ledger', from: 'linux', to: 'hdd', kind: 'backup', short: '원장 복사', name: '원장 매일', say: '거래 원장 읽기 전용 사본 → qbk1, 30일 (원장은 건드리지 않음)', job: 'trading-ledger-backup', disk: '/mnt/qbk1', src: DOCS.units },
-  { id: 'bk-nas', from: 'linux', to: 'nas', kind: 'plan', short: '2차 백업', say: '2차 백업·옛 아카이브를 NAS로 — 아직 연결 안 됨 (오너 승인 대기)', src: DOCS.cleanup },
-  { id: 'ob-archive', from: 's3', to: 'nas', kind: 'plan', short: 'S3 사본 → NAS', name: 'S3 오더북 → NAS', say: 'S3 오더북 아카이브의 집 사본을 qbk5 대신 NAS 백업 공유로 — 원본은 S3, NAS가 두 번째 사본 (아직 연결 전)', src: DOCS.archive },
+  { id: 'bk-nas', from: 'linux', to: 'nas', kind: 'backup', short: '2차 백업', say: '2차 백업·옛 아카이브 — 아카이브·백업 공유가 리눅스에 붙어 있어요', src: DOCS.cleanup },
 ];
 
 /** What each backup HDD holds (document), keyed by mount. */
@@ -207,7 +201,7 @@ export const DISK_ROLES: Readonly<Record<string, string>> = {
   '/mnt/qbk2': '옛 작업',
   '/mnt/qbk3': '압축 아카이브',
   '/mnt/qbk4': '따리 콜드백업',
-  '/mnt/qbk5': 'S3 오더북 사본 → NAS로 옮길 예정',
+  '/mnt/qbk5': '옛 S3 오더북 사본 (주간 사본은 NAS로 옮겨짐)',
   '/mnt/t7': '따리 라이브 DB',
 };
 const SHELF = ['/mnt/qbk1', '/mnt/qbk2', '/mnt/qbk3', '/mnt/qbk4', '/mnt/qbk5', '/mnt/t7'];
@@ -309,7 +303,7 @@ function deviceMeters(d: InfraDevice, all: boolean): Meter[] {
   const busy = d.load1 !== null && d.cores ? d.load1 / d.cores >= 1.5 : (d.cpuPct ?? 0) >= 95;
   if (d.cpuPct !== null) out.push({ k: 'CPU', pct: clamp(d.cpuPct), v: pct(d.cpuPct), hot: busy });
   if (d.memAvailGb !== null && d.memTotalGb) {
-    out.push({ k: '메모리', pct: clamp(100 - (d.memAvailGb / d.memTotalGb) * 100), v: `${gb(d.memAvailGb)} 남음`, hot: d.warnings.some((w) => w.kind === 'memory') });
+    out.push({ k: '메모리 남음', pct: clamp(100 - (d.memAvailGb / d.memTotalGb) * 100), v: gb(d.memAvailGb), hot: d.warnings.some((w) => w.kind === 'memory') });
   }
   if (d.swapPct !== null && (all || d.swapPct >= 80)) out.push({ k: '스왑', pct: clamp(d.swapPct), v: pct(d.swapPct), hot: d.swapPct >= 80 });
   const disks = d.disks.filter((k) => !isBackupMount(k.mount) && k.mount !== '/mnt/t7' && k.usedPct !== null);
@@ -344,6 +338,20 @@ function flowState(def: FlowDef, view: InfraView | null | undefined, ends: Map<s
     if (j.exitStatus !== null && j.exitStatus !== 0) return { def, lamp: 'warn', say: `${stamp(j.lastRunAt)} 실행이 오류로 끝났어요 (종료 코드 ${j.exitStatus})${next}`, basis: 'live', at, run: R('code', j) };
     if (late) return { def, lamp: 'warn', say: `마지막 실행 ${stamp(j.lastRunAt)} — 예정보다 늦어요`, basis: 'live', at: j.lastRunAt, run: R('late', j) };
     return { def, lamp: 'ok', say: `${stamp(j.lastRunAt)} 실행${j.exitStatus === 0 ? ' · 정상 종료' : ''}${next}`, basis: 'live', at, run: R('ok', j) };
+  }
+  if (def.id === 'vc-desk') {
+    const d = view?.desk;
+    if (!d) return { def, lamp: 'none', say: view ? '프록시 상태는 수집기 갱신 배포 후 보여요' : '프록시 상태를 아직 못 읽었어요', basis: 'doc', at: null, run: null };
+    if (d.up) return { def, lamp: 'on', say: d.mode === 'PAPER_ONLY' ? '리눅스 프록시 정상 · PAPER ONLY' : '리눅스 프록시 정상', basis: 'live', at: d.asOf, run: null };
+    return { def, lamp: 'warn', say: d.reason ? `리눅스 프록시 응답 없음 — ${d.reason}` : '리눅스 프록시 응답 없음', basis: 'live', at: d.asOf, run: null };
+  }
+  if (def.kind === 'backup' && !def.job && def.to === 'nas') {
+    const nas = view?.nas;
+    if (!nas) return { def, lamp: 'none', say: view ? 'NAS 연결은 수집기 갱신 배포 후 보여요' : 'NAS 연결을 아직 못 읽었어요', basis: 'doc', at: null, run: null };
+    const up = nas.mounts.filter((m) => m.mounted && m.usedPct !== null);
+    if (up.length === 0) return { def, lamp: 'none', say: '리눅스에 마운트된 NAS 공유가 없어요', basis: 'live', at: nas.asOf, run: null };
+    const n = up.length;
+    return { def, lamp: 'on', say: `NAS 공유 ${n}곳이 붙어 있어요`, basis: 'live', at: nas.asOf, run: null };
   }
   if (def.kind === 'depends' || def.kind === 'plan' || def.kind === 'move') {
     return { def, lamp: def.broken ? 'warn' : def.kind === 'plan' ? 'none' : 'on', say: def.broken ? '끊긴 것으로 보여요 (문서 기준)' : def.kind === 'plan' ? '아직 없음 (계획)' : '문서 기준', basis: 'doc', at: null, run: null };
@@ -396,7 +404,7 @@ function shelfOf(linux: InfraDevice | null, flows: FlowLive[]): ShelfDisk[] {
   });
 }
 
-/** EVO and the NAS: the tailnet says on/off; the collector's GETs (models) or the /mnt/nas mounts say the rest. */
+/** The NAS: the tailnet can say on/off; the collector's mounts under ~/nas or /mnt/nas say the rest. */
 function boxLive(def: MapNodeDef, L: Extract<LiveHow, { kind: 'llm' | 'nas' }>, view: InfraView): NodeLive {
   const base: NodeLive = { def, lamp: 'none', word: '측정 안 됨', at: null, figures: [], meters: [], load: null, issues: [], why: null, device: null, blind: L.why };
   const t = tailFind(view, L.match);
@@ -419,7 +427,7 @@ function boxLive(def: MapNodeDef, L: Extract<LiveHow, { kind: 'llm' | 'nas' }>, 
   const n = view.nas;
   if (!n) return { ...base, lamp: on ? 'on' : 'none', word: on ? '켜짐' : '측정 안 됨', at: on ? view.tailnet.asOf : null, why: '용량은 새 수집기(이 변경)가 배포되면 3분마다 보여요', nas: null };
   const rows = nasRows(n.mounts);
-  if (rows.length === 0) return { ...base, lamp: on ? 'on' : 'none', word: on ? '켜짐' : '측정 안 됨', at: on ? view.tailnet.asOf : n.asOf, why: '아직 연결 전 — 리눅스에 마운트된 공유가 없어요', nas: [] };
+  if (rows.length === 0) return { ...base, lamp: on ? 'on' : 'none', word: on ? '켜짐' : '측정 안 됨', at: on ? view.tailnet.asOf : n.asOf, why: '리눅스에 마운트된 NAS 공유가 없어요', nas: [] };
   const hot = rows.filter((r) => r.lamp !== 'ok');
   return {
     ...base, lamp: hot.length ? 'warn' : 'ok', word: hot.length ? '확인' : '정상', at: n.asOf, nas: rows,
@@ -480,6 +488,19 @@ function nodeLive(def: MapNodeDef, view: InfraView | null | undefined, now: numb
   };
 }
 
+
+/** trading-research-desk: a live loopback probe when the collector has one, never a hardcoded break. */
+export function vercelLive(def: VercelDef, view: InfraView | null | undefined): VercelDef {
+  if (def.id !== 'trading-research-desk') return { ...def, broken: !!def.broken };
+  const d = view?.desk;
+  if (!d) {
+    const depSay = view === undefined ? '리눅스 프록시 상태를 읽는 중' : view === null ? '리눅스 프록시 상태를 못 읽었어요' : '프록시 상태는 수집기 갱신 배포 후 보여요';
+    return { ...def, broken: false, depSay };
+  }
+  if (d.up) return { ...def, broken: false, depSay: d.mode === 'PAPER_ONLY' ? '리눅스 프록시 정상 · PAPER ONLY' : '리눅스 프록시 정상' };
+  return { ...def, broken: true, depSay: d.reason ? `리눅스 프록시 응답 없음 — ${d.reason}` : '리눅스 프록시 응답 없음' };
+}
+
 export function buildInfraMap(view: InfraView | null | undefined, now: number): InfraMapModel {
   const nodes = MAP_NODES.map((def) => nodeLive(def, view, now));
   const byId = new Map(nodes.map((n) => [n.def.id, n]));
@@ -513,5 +534,5 @@ export function buildInfraMap(view: InfraView | null | undefined, now: number): 
     : top
       ? { tone: top.tone, lead: top.lead ?? `${top.name} — ${top.say}`, leadId: top.id, rest: rest.slice(1).map(({ lead: _l, ...r }) => r) }
       : { tone: 'ok', lead: `측정한 장비 ${measuredN}곳 모두 괜찮아요`, leadId: null, rest: [] };
-  return { nodes, flows, vercel: VERCEL, head, liveAt, stale, read };
+  return { nodes, flows, vercel: VERCEL.map((v) => vercelLive(v, view)), head, liveAt, stale, read };
 }

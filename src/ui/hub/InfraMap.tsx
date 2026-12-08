@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { InfraView } from '../../shared/infra-health';
-import { MOTION_SAY, MOVING_SAY, buildInfraMap, runWord, specShort, stamp, type FlowLive, type FlowMotion, type InfraMapModel, type Lamp, type LoadBar, type Meter, type NodeLive, type NodeShape, type VercelDef } from './infraMap';
+import { MOTION_SAY, MOVING_SAY, buildInfraMap, runWord, specShort, stamp, type FlowLive, type FlowMotion, type InfraMapModel, type Lamp, type LoadBar, type Meter, type NodeLive, type NodeShape, type VercelDef } from './infra-map-model';
 import { relTime } from './time';
 import './infra-map.css';
 
@@ -86,11 +86,9 @@ export function InfraMap({ view, now, onOpenCards, onRetry, attemptAt }: { view:
 
   const fullCols = (
     <>
-        <h3 className="im-zh im-zh-home">집<span>리눅스 서버에 거의 모든 일이 몰려 있어요</span></h3>
+        <h3 className="im-zh im-zh-home">집<span>리눅스와 맥이 집의 계산을 나눠요</span></h3>
         <h3 className="im-zh im-zh-aws">서울 AWS<span>수집·감시, 옮겨 가는 서버</span></h3>
         <div className="im-col im-col-l">
-          <Node n={node('macbook')} {...P} />
-          <Node n={node('macmini')} {...P} />
           <div className="im-web" aria-label="Vercel">
             <h4 className="im-sh">Vercel<span>웹 7개 · 배포 상태 측정 안 함</span></h4>
             <ul className="im-vl">
@@ -100,10 +98,15 @@ export function InfraMap({ view, now, onOpenCards, onRetry, attemptAt }: { view:
         </div>
         <div className="im-lane im-lane-l" aria-hidden="true" />
         <div className="im-col im-col-c">
-          <Linux n={node('linux')} {...P} />
-          <Shelf n={node('hdd')} {...P} />
-          <NasPlate n={node('nas')} {...P} />
-          <LlmPlate n={node('evo')} {...P} />
+          <div className="im-compute-row" aria-label="집 계산 장비">
+            <Compute n={node('macbook')} {...P} />
+            <Compute n={node('linux')} {...P} />
+            <Compute n={node('macmini')} {...P} />
+          </div>
+          <div className="im-storage-row">
+            <NasPlate n={node('nas')} {...P} />
+            <Shelf n={node('hdd')} {...P} />
+          </div>
         </div>
         <div className="im-lane im-lane-r" aria-hidden="true" />
         <div className="im-col im-col-r">
@@ -282,13 +285,12 @@ function CompactCols({ model, node, linked, P, sel, onPickVercel }: {
   const named = new Set<string>([model.head.leadId ?? '', ...model.head.rest.map((r) => r.id)].map((id) => (id.startsWith('flow:') ? 'hdd' : id)));
   const big = (id: string) => id === 'linux' || isTrouble(node(id).lamp) || named.has(id);
   const home = ['macbook', 'macmini'];
-  const mid = ['linux', 'hdd', 'nas', 'evo'];
+  const mid = ['linux', 'hdd', 'nas'];
   const aws = ['quanthub', 'ttari', 'obcollector', 's3', 'obxcollector', 'han', 'bswife', 'watch'];
   const card = (id: string) => {
-    if (id === 'linux') return <Linux key={id} n={node(id)} {...P} />;
+    if (id === 'linux' || id === 'macbook' || id === 'macmini') return <Compute key={id} n={node(id)} {...P} />;
     if (id === 'hdd') return <Shelf key={id} n={node(id)} {...P} />;
     if (id === 'nas') return <NasPlate key={id} n={node(id)} {...P} />;
-    if (id === 'evo') return <LlmPlate key={id} n={node(id)} {...P} />;
     if (id === 'watch') return <Rack key={id} n={node(id)} {...P} />;
     const tag = id === 'quanthub' || id === 'ttari' ? '병행' : undefined;
     return <Node key={id} n={node(id)} {...P} tag={tag} quiet={!linked.has(id)} />;
@@ -306,7 +308,7 @@ function CompactCols({ model, node, linked, P, sel, onPickVercel }: {
   return (
     <>
       <h3 className="im-zh im-zh-home">집<span>맥북·맥미니·Vercel</span></h3>
-      <h3 className="im-zh im-zh-linux">리눅스<span>리눅스 서버에 거의 모든 일이 몰려 있어요</span></h3>
+      <h3 className="im-zh im-zh-linux">리눅스<span>리눅스와 맥이 집의 계산을 나눠요</span></h3>
       <h3 className="im-zh im-zh-aws">서울 AWS<span>수집·감시, 옮겨 가는 서버</span></h3>
       <div className="im-col im-col-l">
         {home.filter(big).map(card)}
@@ -323,7 +325,7 @@ function CompactCols({ model, node, linked, P, sel, onPickVercel }: {
       </div>
       {mid.includes('hdd') && big('hdd') && (
         <div className="im-bottom">
-          {chips(['nas', 'evo'])}
+          {chips(['nas'])}
           <Shelf n={node('hdd')} {...P} />
         </div>
       )}
@@ -533,7 +535,7 @@ function Vital({ n }: { n: NodeLive }) {
   const hot = n.meters.filter((m) => m.hot);
   if (hot.length) return <Meters ms={hot} lamp={n.lamp} />;
   const cpu = n.meters.find((m) => m.k === 'CPU');
-  const mem = n.meters.find((m) => m.k === '메모리');
+  const mem = n.meters.find((m) => m.k === '메모리' || m.k === '메모리 남음');
   if (!cpu && !mem) return null;
   return <span className="im-vit num">{cpu && <>CPU <b>{cpu.v}</b></>}{cpu && mem && ' · '}{mem && <>메모리 <b>{mem.v.replace(' 남음', '')}</b> 남음</>}</span>;
 }
@@ -582,7 +584,7 @@ function Face({ n, now, children, className, tag }: PlateP & { children: ReactNo
   return (
     <>
       <span className="im-fh">
-        <Glyph shape={n.def.shape} lamp={n.lamp} size={className === 'im-linux' ? 44 : 36} />
+        <Glyph shape={n.def.shape} lamp={n.lamp} size={className === 'im-linux' || className === 'im-compute' ? 44 : 36} />
         <Top n={n} now={now} tag={tag} />
       </span>
       {children}
@@ -590,12 +592,14 @@ function Face({ n, now, children, className, tag }: PlateP & { children: ReactNo
   );
 }
 
-function Linux(p: PlateP) {
+/** A first-class home computer — Linux, the MacBook and the Mac mini share this plate. */
+function Compute(p: PlateP) {
   const { n, sel, onPick } = p;
   const bots = [...new Map(n.def.runs.map((r) => [r.bot, r])).values()];
+  const home = n.def.id === 'linux' ? 'im-linux' : n.def.id === 'macbook' ? 'im-macbook' : 'im-macmini';
   return (
-    <button className="im-plate im-linux" {...plateProps(n, sel, onPick)}>
-      <Face {...p} className="im-linux">
+    <button className={`im-plate im-compute ${home}`} {...plateProps(n, sel, onPick)}>
+      <Face {...p} className="im-compute">
         {n.load ? <Load l={n.load} lamp={n.lamp} /> : null}
         <Meters ms={n.meters} lamp={n.lamp} />
         <Why n={n} />
@@ -634,38 +638,7 @@ function Shelf(p: PlateP) {
 const perS = (n: number) => `${n >= 100 ? Math.round(n) : n.toFixed(1)}`;
 /** 「슬롯 1/2」: how many of the model server's request slots are generating right now, in words. */
 export const slotText = (r: { busy: number | null; slots: number | null }) => `슬롯 ${r.busy ?? 0}/${r.slots ?? '?'}`;
-/** EVO: one line per model — its slots in words (생성 중 when one is busy), and a speed that says which speed it is. */
-function LlmPlate(p: PlateP) {
-  const { n, sel, onPick } = p;
-  return (
-    <button className="im-plate im-box" {...plateProps(n, sel, onPick)}>
-      <Face {...p}>
-        {n.llm && n.llm.length > 0 ? (
-          <span className="im-mrows">
-            {n.llm.map((r) => (
-              <span key={r.name} className="im-mrow" data-lamp={r.lamp} data-busy={r.busy ? '1' : '0'}>
-                <span className="im-mn">{r.name}</span>
-                {r.up ? (
-                  <span className="im-mv num">
-                    <span className="im-slot" data-busy={r.busy ? '1' : '0'}>{slotText(r)}{r.busy ? ' 생성 중' : ''}</span>
-                    {r.busy && r.nowPerS !== null ? <> · <b>{perS(r.nowPerS)}</b>/초</> : r.avgPerS !== null ? <> · 평균 <b>{perS(r.avgPerS)}</b>/초</> : null}
-                  </span>
-                ) : <span className="im-mv" data-lamp="bad">응답 없음</span>}
-              </span>
-            ))}
-          </span>
-        ) : <Why n={{ ...n, at: null }} />}
-        {n.issues[0] && n.lamp === 'bad' && !n.llm?.length && <span className="im-iss" data-tone="bad">{n.issues[0].say}</span>}
-        <span className="im-foot">
-          {n.blind && <span className="im-blind">CPU·메모리·디스크 측정 안 됨</span>}
-          <SpecLine n={n} />
-        </span>
-      </Face>
-    </button>
-  );
-}
-
-/** NAS: one line per mounted share with a thin fill bar; nothing mounted yet = 연결 전, said calmly, with what is coming. */
+/** NAS: one line per mounted share with a thin fill bar; nothing mounted = 연결이 아직 없음. */
 function NasPlate(p: PlateP) {
   const { n, sel, onPick } = p;
   return (
@@ -763,7 +736,7 @@ function FlowList({ model }: { model: InfraMapModel }) {
 
 /* ───────── the opened machine ───────── */
 
-const CARD_OF: Record<string, string | null> = { hdd: 'ib-backup', nas: 'ib-tailnet', evo: 'ib-tailnet', s3: null, watch: 'ib-sec-aws' };
+const CARD_OF: Record<string, string | null> = { hdd: 'ib-backup', nas: 'ib-tailnet', s3: null, watch: 'ib-sec-aws' };
 
 function cardTargetOf(n: NodeLive): string | null {
   return n.def.id in CARD_OF ? CARD_OF[n.def.id]! : n.def.live.kind === 'device' ? `ib-card-${n.def.live.slot}` : null;
@@ -985,7 +958,7 @@ function NasBody({ n, model, now }: { n: NodeLive; model: InfraMapModel; now: nu
       <Blind n={n} />
       {plans.length > 0 && (
         <section className="im-plans" data-testid="im-nas-plans">
-          <h4>이 NAS로 올 것 <small>계획 · 아직 연결 전</small></h4>
+          <h4>이 NAS로 올 것 <small>계획</small></h4>
           <ul>{plans.map((f) => <li key={f.def.id} data-flow={f.def.id}><b>{f.def.short}</b> {f.def.say} <small>{f.def.src.doc} {f.def.src.at}</small></li>)}</ul>
         </section>
       )}
@@ -1002,8 +975,11 @@ function VercelDetail({ v, onClose }: { v: VercelDef; onClose: () => void }) {
         <p>{v.what} · 담당 {v.owner}</p>
         <button type="button" className="im-x" onClick={onClose} aria-label="닫기">닫기</button>
       </div>
-      <p className="im-src" data-none="1">배포 상태는 측정 안 됨 — 허브에 Vercel 연결이 없어요</p>
-      <p className="im-quiet">{v.depSay} (구성: 인프라 정리안 12/7 08:45)</p>
+      <p className="im-src" data-none={v.id === 'trading-research-desk' && !v.broken && v.depSay.includes('정상') ? undefined : '1'}>
+        {v.id === 'trading-research-desk' ? v.depSay : '배포 상태는 측정 안 됨 — 허브에 Vercel 연결이 없어요'}
+      </p>
+      {v.id !== 'trading-research-desk' && <p className="im-quiet">{v.depSay} (구성: 인프라 정리안 12/7 08:45)</p>}
+      {v.id === 'trading-research-desk' && <p className="im-quiet">Vercel 배포 상태는 측정 안 함 — 리눅스 프록시만 실측해요 (구성: 인프라 정리안 12/7 08:45)</p>}
     </div>
   );
 }
@@ -1074,6 +1050,23 @@ export function roundPath(raw: Pt[], r = 10): string {
 }
 /** Rough width of a label at the map's 13px: Hangul and wide signs a full em, the rest about half. */
 const textW = (s: string) => [...s].reduce((w, c) => w + (c.charCodeAt(0) > 0x2000 ? 13 : 7.4), 0);
+/** Push a later label down when two captions share the same patch of the map. */
+function separateLabels(paths: Wire[]): void {
+  const labs = paths.map((p) => p.label).filter((l): l is WireLabel => !!l);
+  const box = (l: WireLabel) => {
+    const w = Math.max(textW(l.text), l.sub ? textW(l.sub) : 0);
+    const x0 = l.anchor === 'start' ? l.x : l.anchor === 'end' ? l.x - w : l.x - w / 2;
+    return { x0, x1: x0 + w, y0: l.y - 11, y1: l.y + (l.sub ? 28 : 4) };
+  };
+  const hit = (a: ReturnType<typeof box>, b: ReturnType<typeof box>) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  for (let i = 1; i < labs.length; i++) {
+    for (let k = 0; k < 6; k++) {
+      const bi = box(labs[i]!);
+      if (!labs.slice(0, i).some((p) => hit(bi, box(p)))) break;
+      labs[i]!.y += 16;
+    }
+  }
+}
 
 /**
  * The lines, measured from the DOM. The map is three columns — the home's edge (Macs, Vercel) | the home's equipment
@@ -1239,16 +1232,17 @@ function useWires(box: RefObject<HTMLDivElement | null>, model: InfraMapModel, s
         const sub = f.def.kind === 'plan' ? '계획' : f.def.movingTo ? MOVING_SAY : null;
         let label: WireLabel | null = null;
         if (p.drop && f.def.disk) {
-          // drops onto the shelf: one label per drive, the first to the right of its line, the next to the left a row down
+          // drops onto the shelf: one caption per drive, in the gap above it — outward so neighbouring labels do not meet
           const same = drops.filter((d) => d.f.def.disk === f.def.disk);
           if (same[0] === p) {
             const i = dropDisk.indexOf(f.def.disk);
             const xs = same.map((d) => d.pts[0]![0]);
-            const [y0, y1] = [p.pts[0]![1], p.pts[1]![1]];
+            const y0 = p.pts[0]![1], y1 = p.pts[1]![1];
+            const mid = (y0 + y1) / 2 + 4;
             const words = same.map((d) => d.f.def.short).join(' · ');
             label = i % 2 === 0
-              ? { x: Math.max(...xs) + 8, y: y0 + (y1 - y0) * 0.42, anchor: 'start', text: words, sub: null }
-              : { x: Math.min(...xs) - 8, y: y0 + (y1 - y0) * 0.86, anchor: 'end', text: words, sub: null };
+              ? { x: Math.min(...xs) - 10, y: mid, anchor: 'end', text: words, sub: null }
+              : { x: Math.max(...xs) + 10, y: mid, anchor: 'start', text: words, sub: null };
           }
         } else if (p.drop) {
           const [x, y0] = p.pts[0]!, y1 = p.pts[1]![1];
@@ -1277,6 +1271,7 @@ function useWires(box: RefObject<HTMLDivElement | null>, model: InfraMapModel, s
         }
         paths.push({ id: f.def.id, kind: f.def.kind, lamp: f.lamp, motion: f.motion, on: on(f), moving: !!f.def.movingTo, d: roundPath(p.pts), start: p.pts[0]!, end: p.pts[p.pts.length - 1]!, label, title: p.merged ? mergedTitles.get(p.merged) : undefined, nodots: compactBoard && (!!p.drop || !!p.merged) });
       }
+      separateLabels(paths);
       setOut({ w: b.width, h: b.height, paths });
     };
     draw();

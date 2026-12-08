@@ -107,6 +107,25 @@ async function setup(runs: RunItem[], o: { pending?: Partial<ApprovalItem>[]; de
 const alive = (pid: number, extra: Partial<ProcInfo> = {}): ProcInfo => ({ pid, alive: true, startTime: '1', cwd: '/x', cmdline: 'node vite', cgroup: '0::/user.slice/session-1.scope', ...extra });
 
 describe('autopilot tick', () => {
+  it('체크아웃 정체: an index that still differs from main one tick later gets one card, closed once it matches', async () => {
+    const files = { out: 'src/a.ts\nsrc/b.ts\n' };
+    const gitSh = (argv: string[]): Sh => argv.includes('rev-parse') && argv.includes('main') ? { code: 0, out: 'abc1234567\n' } : argv.includes('--cached') ? { code: 0, out: files.out } : { code: 1, out: '' };
+    const first = await setup([], { sh: gitSh });
+    await first.ap.tick();
+    expect(first.requested).toEqual([]);
+    const since = new Date(NOW - 10 * MIN).toISOString();
+    const s = await setup([], { sh: gitSh, state: { day: kstDay(NOW), dispatches: 0, chains: {}, resumeOf: {}, fixes: {}, ship: {}, events: [], seen: {}, filed: {}, resumed: {}, killed: {}, checkout: { since, main: 'abc1234567' } } });
+    const acts = await s.ap.tick();
+    expect(s.requested).toEqual(['체크아웃 정체: ~/ai-msg 인덱스가 main 과 파일 2개 다름']);
+    expect(acts.find((a) => a.act.startsWith('체크아웃 정체'))).toMatchObject({ result: '인덱스가 main 과 파일 2개 다름 → req-1', ok: true });
+    await s.ap.tick();
+    expect(s.requested).toHaveLength(1);
+    files.out = '';
+    await s.ap.tick();
+    expect(s.closed).toEqual(['req-1']);
+    expect(JSON.parse(await fs.readFile(path.join(s.root, 'autopilot', 'state.json'), 'utf8')).checkout).toBeUndefined();
+  });
+
   it('does nothing while the stop file exists', async () => {
     const s = await setup([run({ alive: true, stalled: 'reported', pids: [{ pid: 50, alive: true, source: 'pidfile', file: 'dev.pid', stoppable: false, why: null }] })]);
     await fs.writeFile(path.join(s.home, '.msg-autopilot.stop'), '');

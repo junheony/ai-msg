@@ -5,7 +5,7 @@
  * 숫자는 파일에 적힌 값만 옮긴다. 여기서 계산하거나 만들어 내지 않는다.
  */
 import path from 'node:path';
-import type { QrBar, QrCard, QrEvent, QrMetric, QrPrec, QrTone, QuantResearchView } from '../../shared/quant-research';
+import type { QrBar, QrCard, QrEvent, QrGame, QrGameKind, QrLight, QrMetric, QrPrec, QrTone, QuantResearchView } from '../../shared/quant-research';
 import { isObj, scrub, toIso, type HubDeps } from './shared';
 
 export const QR_CARDS_FILE = 'quant-status/research-cards.json';
@@ -91,6 +91,34 @@ function qrEventsOf(o: Record<string, unknown>): QrEvent[] {
   return out;
 }
 
+const QG_KINDS: QrGameKind[] = ['live', 'done', 'roadmap', 'lights', 'missions', 'research', 'none'];
+const QG_LIGHTS: QrLight[] = ['green', 'yellow', 'red', 'off'];
+const arr = (v: unknown, n: number): unknown[] => (Array.isArray(v) ? v.slice(0, n) : []);
+
+/** 게임판 자료: 모양이 맞는 칸만 옮긴다. 숫자를 새로 만들지 않는다. */
+export function qrGameOf(v: unknown): QrGame | null {
+  if (!isObj(v)) return null;
+  const kind = QG_KINDS.includes(v.kind as QrGameKind) ? (v.kind as QrGameKind) : 'none';
+  const p = isObj(v.pnl) ? v.pnl : null;
+  const pv = p ? num(p.value) : null;
+  const w = isObj(v.winrate) ? v.winrate : null;
+  const st = isObj(v.streak) ? v.streak : null;
+  const cd = isObj(v.countdown) ? v.countdown : null;
+  const cdAt = cd ? toIso(cd.at) : null;
+  return {
+    kind,
+    pnl: pv !== null ? { value: pv, delta: p ? num(p.delta) : null, unit: text(p?.unit, 4) || '원' } : null,
+    winrate: w && num(w.wins) !== null && num(w.losses) !== null ? { wins: num(w.wins)!, losses: num(w.losses)! } : null,
+    streak: st && num(st.cur) !== null ? { cur: num(st.cur)!, best: num(st.best) ?? 0 } : null,
+    gauges: arr(v.gauges, 6).filter(isObj).map((g) => ({ label: text(g.label, 40), value: num(g.value) ?? 0, max: num(g.max) ?? 100, text: text(g.text, 40) })).filter((g) => g.label),
+    countdown: cd && cdAt ? { label: text(cd.label, 80), at: cdAt } : null,
+    level: num(v.level),
+    stages: arr(v.stages, 8).filter(isObj).map((s, i) => ({ n: num(s.n) ?? i + 1, label: text(s.label, 30), state: (s.state === 'done' || s.state === 'now' ? s.state : 'next') as 'done' | 'now' | 'next', note: text(s.note, 60) })).filter((s) => s.label),
+    missions: arr(v.missions, 12).filter(isObj).map((m) => ({ label: text(m.label, 80), done: m.done === true })).filter((m) => m.label),
+    lights: arr(v.lights, 40).filter(isObj).map((l) => ({ label: text(l.label, 30), state: (QG_LIGHTS.includes(l.state as QrLight) ? l.state : 'off') as QrLight, note: text(l.note, 80), main: l.main === true })).filter((l) => l.label),
+  };
+}
+
 function cardOf(o: unknown, i: number): QrCard | null {
   if (!isObj(o)) return null;
   const title = text(o.title, 160);
@@ -116,6 +144,7 @@ function cardOf(o: unknown, i: number): QrCard | null {
     precision: qrPrecisionOf(o),
     precision_title: text(o.precision_title, 40),
     events: qrEventsOf(o),
+    game: qrGameOf(o.game),
   };
 }
 
