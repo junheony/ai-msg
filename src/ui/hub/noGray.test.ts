@@ -160,3 +160,33 @@ describe('어두운 바탕에서 #2A3C66 · #3A4B73 을 글자로 쓰지 않는�
     expect(src).not.toMatch(/muted:\s*v\([^)]*#3A4B73/);
   });
 });
+
+describe('인프라 구조도 · 회색 없음', () => {
+  const files = ['infra-map.css', 'InfraMap.tsx'] as const;
+  const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  it('infra-map.css와 InfraMap.tsx에 회색 이름색·무채 hex·흰색 투명이 없다', () => {
+    const bad: string[] = [];
+    for (const f of files) {
+      const text = strip(readFileSync(join(__dirname, f), 'utf8'));
+      for (const m of text.matchAll(/(?:^|[^A-Za-z-])((?:dark|light|dim|slate)?gr[ae]y|silver)(?:[^A-Za-z-]|$)/gi)) {
+        bad.push(`${f}: ${m[1]}`);
+      }
+      for (const m of text.matchAll(/#([0-9a-fA-F]{3,8})\b/g)) {
+        const h = m[1]!;
+        const hex = h.length === 3 ? h.split('').map((c) => c + c).join('') : h.slice(0, 6);
+        if (hex.length < 6) continue;
+        const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
+        if (Math.max(r, g, b) - Math.min(r, g, b) <= 28 && Math.max(r, g, b) >= 0x40 && Math.max(r, g, b) <= 0xd0) bad.push(`${f}: #${h}`);
+      }
+      for (const m of text.matchAll(/rgba?\(\s*255\s*,\s*255\s*,\s*255\b/g)) bad.push(`${f}: ${m[0]}`);
+    }
+    expect(bad).toEqual([]);
+  });
+  it('InfraMap.tsx 인라인 style 에는 색이 없고 길이만 둔다', () => {
+    const src = readFileSync(join(__dirname, 'InfraMap.tsx'), 'utf8');
+    const bad = [...src.matchAll(/style=\{\{([^}]+)\}\}/g)]
+      .map((m) => m[1]!.trim())
+      .filter((b) => /#|rgb|hsl|oklch|color|stroke|fill|background/i.test(b));
+    expect(bad).toEqual([]);
+  });
+});

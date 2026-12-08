@@ -604,7 +604,7 @@ function Compute(p: PlateP) {
         <Meters ms={n.meters} lamp={n.lamp} />
         <Why n={n} />
         <span className="im-runs">
-          {bots.map((r) => <span key={r.bot}>{r.bot}{r.paper && <em className="im-paper">PAPER ONLY</em>}</span>)}
+          {bots.map((r) => <span key={r.bot}>{r.bot}{r.paper && <em className="im-paper">PAPER</em>}</span>)}
         </span>
         <SpecLine n={n} />
       </Face>
@@ -613,6 +613,24 @@ function Compute(p: PlateP) {
 }
 
 /** The backup HDDs as a row of drive sleds, filled to how full each one is; the lamp on top is the disk, the word under it its backup. */
+
+/** One status line per drive: the same word is not repeated, and two different jobs share the line with a middle dot. */
+function tubeStatus(jobs: FlowLive[]) {
+  const seen = new Set<string>();
+  const words: { text: string; lamp: Lamp; motion: FlowMotion }[] = [];
+  for (const j of jobs) {
+    if (!j.run) continue;
+    const text = runWord(j.run);
+    if (seen.has(text)) continue;
+    seen.add(text);
+    words.push({ text, lamp: j.lamp, motion: j.motion });
+  }
+  if (!words.length) return null;
+  const lamp = words.some((w) => w.lamp === 'bad') ? 'bad' : words.some((w) => w.lamp === 'warn') ? 'warn' : words[0]!.lamp;
+  const motion = words.find((w) => w.motion === 'live' || w.motion === 'run')?.motion ?? words[0]!.motion;
+  return <span className="im-tj" data-lamp={lamp} data-motion={motion}>{words.map((w) => w.text).join(' · ')}</span>;
+}
+
 function Shelf(p: PlateP) {
   const { n, sel, onPick } = p;
   const shelf = n.shelf ?? [];
@@ -625,10 +643,17 @@ function Shelf(p: PlateP) {
               <span className="im-tg" aria-hidden="true"><i style={{ height: `${k.usedPct === null ? 0 : Math.max(2, Math.min(100, k.usedPct))}%` }} /><Lampd lamp={k.lamp} /></span>
               <span className="im-tl">{k.label}</span>
               <b className="num">{k.usedPct === null ? '—' : `${Math.round(k.usedPct)}%`}</b>
-              {k.jobs.map((j) => j.run && <span key={j.def.id} className="im-tj" data-lamp={j.lamp} data-motion={j.motion}>{runWord(j.run)}</span>)}
             </span>
           ))}
         </span>
+        {shelf.some((k) => k.jobs.some((j) => j.run)) && (
+          <span className="im-tstat">
+            {shelf.map((k) => {
+              const st = tubeStatus(k.jobs);
+              return st ? <span key={k.mount} className="im-tstat-row"><span className="im-tstat-k">{k.label}</span>{st}</span> : null;
+            })}
+          </span>
+        )}
         <Why n={n} />
       </Face>
     </button>
