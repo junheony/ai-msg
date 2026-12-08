@@ -60,14 +60,14 @@ describe('wiki service: index', () => {
     const idx = await svc.index();
     expect(idx.file).toBe('ok');
     expect(idx.docs.map((d) => d.path)).toEqual(['README.md', 'bots/ai-msg.md', 'work/decisions.md']);
-    expect(idx.docs[0]).toMatchObject({ title: '위키 시작', folder: '', updated: '2026-12-01' });
-    expect(idx.docs[1]).toMatchObject({ title: 'Ai-MSG 봇', folder: 'bots', updated: null });
+    expect(idx.docs[0]).toMatchObject({ title: '위키 소개', folder: '', updated: '2026-12-01' });
+    expect(idx.docs[1]).toMatchObject({ title: 'Ai-MSG 봇 노트', folder: 'bots', updated: null });
     expect(idx.pinned).toEqual([{ path: 'work/decisions.md', label: '결정 기록' }]);
     expect(idx.recent).toEqual([]);
   });
 
   it('says missing when there is no wiki folder', async () => {
-    expect(await createWikiService(path.join(root, 'nope'), { run: noGit }).index()).toEqual({ file: 'missing', docs: [], recent: [], pinned: [] });
+    expect(await createWikiService(path.join(root, 'nope'), { run: noGit }).index()).toEqual({ file: 'missing', docs: [], recent: [], pinned: [], openDecisions: [], settled: [] });
   });
 
   it('does not follow a symlink out of the wiki, for a file or a folder', async () => {
@@ -82,11 +82,11 @@ describe('wiki service: index', () => {
     expect((await svc.search('secret')).hits).toEqual([]);
   });
 
-  it('builds the recent list from git log: newest first, each page once, only pages the wiki lists, subjects redacted', async () => {
+  it('builds the recent list from git log: newest first, each page once, only pages the wiki lists, a plain Korean line instead of the commit text', async () => {
     await w('a.md', '# A');
     await w('bots/b.md', '# B');
     const log = [
-      `\x1e2026-12-08T10:00:00+09:00\x1fdigest: 오늘 ${IP}\n\na.md\n.env\nbots/gone.md\n`,
+      '\x1e2026-12-08T10:00:00+09:00\x1fbots/trading-room: Bot notes — SR paper self-improvement loop (2026-12-08)\n\na.md\n.env\nbots/gone.md\n',
       '\x1e2026-12-07T10:00:00+09:00\x1fdocs: 인수인계\n\nbots/b.md\na.md\n../escape.md\n',
       '\x1enot a date\x1fjunk\n\nbots/b.md\n',
     ].join('');
@@ -94,10 +94,21 @@ describe('wiki service: index', () => {
     const svc = createWikiService(root, { run: async (_cwd, args) => { calls.push(args); return log; } });
     const idx = await svc.index();
     expect(idx.recent).toEqual([
-      { path: 'a.md', title: 'A', at: '2026-12-08T10:00:00+09:00', subject: `digest: 오늘 ${HIDDEN}` },
-      { path: 'bots/b.md', title: 'B', at: '2026-12-07T10:00:00+09:00', subject: 'docs: 인수인계' },
+      { path: 'a.md', at: '2026-12-08T10:00:00+09:00', line: '내용이 바뀌었어요.' },
+      { path: 'bots/b.md', at: '2026-12-07T10:00:00+09:00', line: '봇 노트가 갱신됐어요.' },
     ]);
     expect(calls[0]![0]).toBe('log'); // read-only git only
+  });
+
+  it('keeps the script-made pages out of the recent list: the morning digest, the automatic handoff, the X tips and the evaluation cases', async () => {
+    for (const f of ['log/digest/2026-12-08.md', 'handoff/HANDOFF-latest.md', 'xtip-20261208.md', 'evals/hub-ui-preview/cases/x/great.md', 'log/autopilot/2026-12-08.md', 'bots/quant.md']) await w(f, '# t');
+    const log = [
+      '\x1e2026-12-08T09:00:00+09:00\x1fdigest: 2026-12-08 morning digest (auto, tools/morning-digest.sh)\n\nlog/digest/2026-12-08.md\nhandoff/HANDOFF-latest.md\n',
+      '\x1e2026-12-08T08:00:00+09:00\x1fbots: 봇 노트\n\nxtip-20261208.md\nevals/hub-ui-preview/cases/x/great.md\nlog/autopilot/2026-12-08.md\nbots/quant.md\n',
+    ].join('');
+    const idx = await createWikiService(root, { run: async () => log }).index();
+    expect(idx.recent.map((r) => r.path)).toEqual(['bots/quant.md']);
+    expect(idx.docs).toHaveLength(6); // still browsable in their own folders
   });
 
   it('shows no recent list when git fails', async () => {
@@ -116,7 +127,7 @@ describe('wiki service: one page', () => {
     expect(d!.hidden).toBe(2);
     expect(d!.title).toBe('제목');
     expect(d!.truncated).toBe(false);
-    expect(d!.last).toEqual({ at: '2026-12-08T09:00:00+09:00', subject: `fix: 메모 ${HIDDEN}` });
+    expect(d!.lastAt).toBe('2026-12-08T09:00:00+09:00');
     expect(JSON.stringify(d)).not.toContain(IP);
     expect(JSON.stringify(d)).not.toContain(TOKEN);
   });
@@ -129,7 +140,7 @@ describe('wiki service: one page', () => {
     await fs.writeFile(path.join(outside, 'o.md'), '# outside');
     const svc = createWikiService(root, { run: noGit });
     for (const bad of ['../outside/o.md', '.env', 'x.md.bak_1', 'dir.md', '/etc/passwd', `${root}/a.md`, 'a.md/', 'missing.md', null, 7]) expect(await svc.doc(bad), String(bad)).toBeNull();
-    expect((await svc.doc('a.md'))?.title).toBe('a');
+    expect((await svc.doc('a.md'))?.title).toBe('기본 문서');
   });
 
   it('cuts a very long page and says so; a page over the file limit is not served', async () => {

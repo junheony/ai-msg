@@ -42,10 +42,7 @@ export function resolveDocLink(from: string, href: string, known: ReadonlySet<st
 
 export const slug = (s: string): string => s.toLowerCase().replace(/[`*_~]/g, '').trim().replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, '-');
 
-const FOLDERS: Record<string, string> = { '': '기본 문서', bots: '봇별 노트', work: '작업 · 결정', handoff: '인수인계', log: '기록', goals: '목표', projects: '프로젝트', infra: '인프라', design: '디자인', evals: '평가', ops: '운영', products: '프로덕트', research: '리서치', skills: '스킬', tools: '도구' };
-export const folderLabel = (f: string): string => FOLDERS[f] ?? f;
-/** The order the folders are listed in: the ones read most first, then the rest by size. */
-export const FOLDER_ORDER = ['', 'work', 'handoff', 'bots', 'log', 'goals', 'projects', 'infra', 'ops', 'products', 'design', 'research', 'evals', 'skills', 'tools'];
+export { folderLabel, VIEW_ORDER as FOLDER_ORDER } from '../../../shared/wiki-labels';
 
 /** "오늘" / "어제" / "3일 전" / "11/22": a date as the owner reads it (Asia/Seoul). */
 export function agoLabel(iso: string | number, now: number): string {

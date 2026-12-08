@@ -85,3 +85,10 @@
   .wk-h, .wk-doc { padding: 0; }
   .wk-row { padding-inline: 4px; }
 }
+
+/* v2: what the owner reads. Sections on the home, a Korean name per row, no path line. */
+.wk-sec + .wk-sec { margin-top: 36px; }
+.wk-row-f { grid-column: 1 / -1; color: var(--muted); font-size: var(--fs-xs); line-height: 1.4; }
+.wk-row-s { color: var(--fg); }
+.wk-crumb { margin-bottom: 6px; }
+.wk-title { margin-bottom: 6px; }

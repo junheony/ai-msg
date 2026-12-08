@@ -36,6 +36,7 @@
     "test": "node scripts/lint-font-size.mjs && vitest run",
     "lint:font": "node scripts/lint-font-size.mjs",
     "guard": "node scripts/guards/run.mjs",
+    "check:owner-devtext": "node scripts/owner-devtext.mjs",
     "guard:staged": "node scripts/guards/run.mjs --staged",
     "guard:dist": "node scripts/guards/dist-drift.mjs",
     "guard:dist-gray": "tsx scripts/dist-gray.ts --check dist/ui",

@@ -11,13 +11,19 @@ export interface WikiDocMeta {
   /** The page's own `updated: YYYY-MM-DD` line, when it has one. */
   updated: string | null;
 }
-export interface WikiRecent { path: string; title: string; at: string; subject: string }
+export interface WikiRecent { path: string; at: string; line: string }
 export interface WikiPin { path: string; label: string }
+/** One open decision the owner has not answered (from the open-decisions page). */
+export interface WikiOpenDecision { n: number; text: string; area: string }
+/** One decision that was settled (from the decisions page), newest first. */
+export interface WikiSettled { date: string; text: string }
 export interface WikiIndex {
   file: 'ok' | 'missing';
   docs: WikiDocMeta[];
   recent: WikiRecent[];
   pinned: WikiPin[];
+  openDecisions: WikiOpenDecision[];
+  settled: WikiSettled[];
 }
 export interface WikiDoc {
   path: string;
@@ -28,7 +34,8 @@ export interface WikiDoc {
   truncated: boolean;
   /** How many secret-looking pieces were hidden. */
   hidden: number;
-  last: { at: string; subject: string } | null;
+  /** When the page last changed (git), never what the commit said. */
+  lastAt: string | null;
 }
 export interface WikiHit { path: string; title: string; folder: string; snippet: string; score: number }
 export interface WikiSearch { q: string; hits: WikiHit[]; total: number }

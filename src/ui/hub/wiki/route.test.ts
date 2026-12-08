@@ -36,7 +36,7 @@ describe('labels', () => {
   it('names the folders in Korean and leaves an unknown one as it is', () => {
     expect(folderLabel('bots')).toBe('봇별 노트');
     expect(folderLabel('')).toBe('기본 문서');
-    expect(folderLabel('newfolder')).toBe('newfolder');
+    expect(folderLabel('newfolder')).toBe('기타 문서'); // an unknown folder is not shown by its English name
   });
   it('says a date the way the owner reads it (Seoul)', () => {
     const now = Date.parse('2026-12-08T22:00:00+09:00');

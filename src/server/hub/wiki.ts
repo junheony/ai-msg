@@ -14,7 +14,8 @@ import fs from 'node:fs/promises';
 import type { ServerResponse } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import type { WikiDoc, WikiDocMeta, WikiHit, WikiIndex, WikiPin, WikiRecent, WikiSearch } from '../../shared/wiki-types';
+import type { WikiDoc, WikiDocMeta, WikiHit, WikiIndex, WikiOpenDecision, WikiPin, WikiRecent, WikiSearch, WikiSettled } from '../../shared/wiki-types';
+import { OPEN_DECISION_KO, changeLine, cleanSnippet, isAutoCommit, isAutoPage, wikiTitle } from '../../shared/wiki-labels';
 import { redactLine, redactWiki } from './wikiRedact';
 
 export const WIKI_PREFIX = '/api/hub/wiki';
@@ -33,9 +34,9 @@ const GIT_TIMEOUT_MS = 4_000;
 export const WIKI_PINS: readonly WikiPin[] = [
   { path: 'work/decisions.md', label: '결정 기록' },
   { path: 'work/open-decisions.md', label: '열린 결정' },
-  { path: 'handoff/HANDOFF-latest.md', label: '최근 인수인계' },
+  { path: 'handoff/HANDOFF-latest.md', label: '자동 인수인계 최신판' },
   { path: 'work/handoff-template.md', label: '인수인계 양식' },
-  { path: 'work/taste.md', label: '취향' },
+  { path: 'work/taste.md', label: '안목 (디자인 취향)' },
   { path: '00-start-here-rules.md', label: '시작 규칙' },
 ];
 
@@ -59,10 +60,58 @@ interface Snapshot { at: number; root: string; entries: Entry[] }
 
 function titleOf(rel: string, text: string): string {
   const h = /^#{1,2}\s+(.+?)\s*#*\s*$/m.exec(text);
-  const fromHead = h?.[1]?.replace(/[`*_]/g, '').trim();
-  return redactLine(fromHead || path.basename(rel, '.md')).slice(0, 140);
+  return wikiTitle(rel, h?.[1]?.replace(/[`*_]/g, '').trim());
 }
 const updatedOf = (text: string): string | null => /^updated:\s*(\d{4}-\d{2}-\d{2})/m.exec(text.slice(0, 600))?.[1] ?? null;
+
+/* ───────── the decisions the owner has to make, and the ones already settled ───────── */
+
+const CLOSED_WORDS = /닫힘|중단|완료|폐기|담당 봇 기본값/;
+const cells = (line: string): string[] => line.split('|').slice(1, -1).map((c) => c.trim());
+const md = (text: string): string => text.replace(/\*\*|`|~~/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').trim();
+
+/** Open decisions: the table rows of the open-decisions page, minus the ones the answer log says are closed or were left to the bot. */
+export function parseOpenDecisions(text: string): WikiOpenDecision[] {
+  const at = text.search(/^##\s+Answered/m);
+  const table = at >= 0 ? text.slice(0, at) : text;
+  const log = at >= 0 ? text.slice(at) : '';
+  const closed = new Set<number>();
+  const noted = new Map<number, string>();
+  for (const line of log.split('\n')) {
+    const m = /^-\s*(\d{4}-\d{2}-\d{2})\s*-\s*((?:#\d+\s*)+)-\s*(.*)$/.exec(line.trim());
+    if (!m) continue;
+    const nums = [...m[2]!.matchAll(/#(\d+)/g)].map((x) => Number(x[1]));
+    const tail = m[3]!;
+    for (const n of nums) {
+      // a later line for the same number replaces an earlier one; "still open" keeps it open
+      if (CLOSED_WORDS.test(tail) && !/여전히\s*열림/.test(tail)) closed.add(n); else closed.delete(n);
+      noted.set(n, tail);
+    }
+  }
+  const out: WikiOpenDecision[] = [];
+  for (const line of table.split('\n')) {
+    const c = cells(line);
+    if (c.length < 2 || !/^\d+$/.test(c[0]!)) continue;
+    const n = Number(c[0]);
+    if (closed.has(n)) continue;
+    const text_ = md(c[1]!);
+    if (!text_) continue;
+    // the Korean wording for a known number; a new number keeps the page's words, cleaned of developer strings
+    const ko = OPEN_DECISION_KO[n];
+    const area = ko?.area ?? cleanSnippet(md(c[2] ?? ''));
+    out.push({ n, text: redactLine(ko?.text ?? cleanSnippet(text_)).slice(0, 200) || '결정 내용 확인 필요', area: redactLine(area).slice(0, 60) });
+  }
+  return out;
+}
+
+/** Settled decisions: the `### date — #n text` headings of the decisions page, newest first. */
+export function parseSettled(text: string): WikiSettled[] {
+  const out: WikiSettled[] = [];
+  for (const m of text.matchAll(/^###\s+(\d{4}-\d{2}-\d{2})\s*[—-]\s*(.+)$/gm)) {
+    out.push({ date: m[1]!, text: redactLine(md(m[2]!.replace(/^#\d+\s*/, ''))).slice(0, 160) });
+  }
+  return out.sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
+}
 
 export interface WikiService {
   index(): Promise<WikiIndex>;
@@ -138,7 +187,7 @@ export function createWikiService(rootDir: string, deps: WikiDeps = {}): WikiSer
 
   async function recentList(root: string, known: Map<string, WikiDocMeta>): Promise<WikiRecent[]> {
     if (recent && now() - recent.at < CACHE_MS * 2) return recent.items;
-    const out = await run(root, ['log', '-n', '80', '--no-merges', '--name-only', '--date=iso-strict', '--format=%x1e%cI%x1f%s']);
+    const out = await run(root, ['log', '-n', '120', '--no-merges', '--name-only', '--date=iso-strict', '--format=%x1e%cI%x1f%s']);
     const items: WikiRecent[] = [];
     if (out) {
       const seen = new Set<string>();
@@ -146,30 +195,34 @@ export function createWikiService(rootDir: string, deps: WikiDeps = {}): WikiSer
         if (!block.trim()) continue;
         const nl = block.indexOf('\n');
         const head = nl < 0 ? block : block.slice(0, nl);
-        const [at, subject] = head.split('\x1f');
+        const [at, subject = ''] = head.split('\x1f');
         if (!at || !/^\d{4}-\d{2}-\d{2}T/.test(at)) continue;
+        if (isAutoCommit(subject)) continue; // the morning digest and the automatic handoff are not what the owner came to read
         for (const line of (nl < 0 ? '' : block.slice(nl + 1)).split('\n')) {
           const f = cleanWikiPath(line.trim());
           const meta = f ? known.get(f) : undefined;
-          if (!f || !meta || seen.has(f)) continue;
+          if (!f || !meta || seen.has(f) || isAutoPage(f)) continue;
           seen.add(f);
-          items.push({ path: f, title: meta.title, at, subject: redactLine((subject ?? '').trim()).slice(0, 160) });
-          if (items.length >= 30) break;
+          items.push({ path: f, at, line: redactLine(changeLine(subject, f)) });
+          if (items.length >= 20) break;
         }
-        if (items.length >= 30) break;
+        if (items.length >= 20) break;
       }
     }
     recent = { at: now(), items };
     return items;
   }
 
+  /** A page's text (already redacted), from the cache the scan filled. */
+  const textOf = (p: string): string => texts.get(p)?.text ?? '';
+
   return {
     async index() {
       const s = await snapshot();
-      if (!s) return { file: 'missing', docs: [], recent: [], pinned: [] };
+      if (!s) return { file: 'missing', docs: [], recent: [], pinned: [], openDecisions: [], settled: [] };
       const docs = s.entries.map((e) => e.meta);
       const known = new Map(docs.map((d) => [d.path, d]));
-      return { file: 'ok', docs, recent: await recentList(s.root, known), pinned: WIKI_PINS.filter((p) => known.has(p.path)) };
+      return { file: 'ok', docs, recent: await recentList(s.root, known), pinned: WIKI_PINS.filter((p) => known.has(p.path)), openDecisions: parseOpenDecisions(textOf('work/open-decisions.md')), settled: parseSettled(textOf('work/decisions.md')) };
     },
 
     async doc(rel) {
@@ -192,13 +245,9 @@ export function createWikiService(rootDir: string, deps: WikiDeps = {}): WikiSer
       const red = redactWiki(raw);
       const truncated = red.text.length > MAX_SHOWN_CHARS;
       const body = truncated ? red.text.slice(0, MAX_SHOWN_CHARS) : red.text;
-      const log = await run(root, ['log', '-1', '--date=iso-strict', '--format=%cI%x1f%s', '--', clean]);
-      let last: WikiDoc['last'] = null;
-      if (log) {
-        const [at, subject] = log.trim().split('\x1f');
-        if (at && /^\d{4}-\d{2}-\d{2}T/.test(at)) last = { at, subject: redactLine((subject ?? '').trim()).slice(0, 160) };
-      }
-      return { path: clean, title: titleOf(clean, red.text), body, mtime, truncated, hidden: red.hidden, last };
+      const log = await run(root, ['log', '-1', '--date=iso-strict', '--format=%cI', '--', clean]);
+      const at = log?.trim().split('\x1f')[0] ?? '';
+      return { path: clean, title: titleOf(clean, red.text), body, mtime, truncated, hidden: red.hidden, lastAt: /^\d{4}-\d{2}-\d{2}T/.test(at) ? at : null };
     },
 
     async search(qRaw) {
