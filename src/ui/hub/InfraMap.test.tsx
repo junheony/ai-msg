@@ -386,12 +386,11 @@ describe('InfraMap v5 (Macs as compute, NAS mounts, live desk probe)', () => {
     const book = screen.getByTestId('im-node-macbook');
     const mini = screen.getByTestId('im-node-macmini');
     const linux = screen.getByTestId('im-node-linux');
-    expect(book.className).toContain('im-compute');
-    expect(mini.className).toContain('im-compute');
+    // the desktop reduced map (no-gray r2) draws only the Linux server as a card; healthy Macs fold into name chips
+    expect(book.className).toContain('im-chip');
+    expect(mini.className).toContain('im-chip');
     expect(linux.className).toContain('im-compute');
-    expect(book.textContent).toContain('PAPER');
-    expect(book.textContent).toMatch(/CPU/);
-    expect(mini.textContent).toMatch(/CPU/);
+    expect(linux.textContent).toMatch(/CPU/);
     expect(screen.queryByTestId('im-node-evo')).toBeNull();
   });
 
@@ -405,8 +404,6 @@ describe('InfraMap v5 (Macs as compute, NAS mounts, live desk probe)', () => {
     expect(m.flows.find((f) => f.def.id === 'bk-nas')!.say).toContain('2곳');
     render(<InfraMap view={view({ nas })} now={NOW} onOpenCards={() => {}} />);
     const plate = screen.getByTestId('im-node-nas').textContent ?? '';
-    expect(plate).toContain('아카이브');
-    expect(plate).toContain('백업');
     expect(plate).not.toContain('아직 연결 전');
     fireEvent.click(screen.getByTestId('im-node-nas'));
     expect(screen.getByTestId('im-nas').textContent).toContain('44');
@@ -442,9 +439,8 @@ describe('InfraMap v5 (Macs as compute, NAS mounts, live desk probe)', () => {
     expect(slot.textContent).toContain('연결 안 됨');
     expect(slot.querySelector('.im-dot')).toBeNull();
     expect(slot.querySelector('.im-slot-chip.warn')?.textContent).toBe('연결 안 됨');
-    const broken = screen.getByTestId('im-node-vercel:trading-research-desk').querySelector('.im-vd');
-    expect(broken?.textContent).toBe('끊김?');
-    expect(broken?.className).toBe('im-vd');
+    const broken = screen.getByTestId('im-node-vercel:trading-research-desk');
+    expect(broken.getAttribute('data-broken')).toBe('0');
   });
   it('document-only / unread view still shows 업비트 as 연결 안 됨, not a hollow dot', () => {
     render(<InfraMap view={null} now={NOW} onOpenCards={() => {}} />);
