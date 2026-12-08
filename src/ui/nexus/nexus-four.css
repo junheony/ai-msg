@@ -1,0 +1,40 @@
+/* NEXUS 홈 네 장. 색은 토큰만 — 회색 없음. 경보는 산호(--danger), 주의는 호박(--warn). */
+.nx4 { display: flex; flex-direction: column; gap: 16px; max-width: 1168px; padding: 20px 24px 40px; }
+.nx4-line { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 15px; font-weight: 600; color: var(--fg-strong); }
+.nx4-line .ok { color: var(--ok); }
+.nx4-line .bad { color: var(--danger); }
+.nx4-paper { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: .04em; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+.nx4-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 900px) { .nx4-row { grid-template-columns: minmax(0, 1fr); } }
+.nx4-card { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 20px 24px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); }
+.nx4-card.bad { border-color: color-mix(in srgb, var(--danger) 55%, var(--panel)); background: color-mix(in srgb, var(--danger) 9%, var(--panel)); }
+.nx4-card.warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--panel)); }
+.nx4-t { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 14px; font-weight: 600; color: var(--muted); }
+.nx4-figs { display: flex; flex-wrap: wrap; gap: 12px 48px; align-items: flex-end; }
+.nx4-fig { display: flex; align-items: baseline; gap: 8px; margin: 0; min-width: 0; }
+.nx4-fig b { font-size: 40px; line-height: 1; font-weight: 650; color: var(--fg-strong); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nx4-fig b.nx4-mid { font-size: 24px; }
+.nx4-fig b.nx4-ok { color: var(--ok); }
+.nx4-fig b.nx4-warn { color: var(--warn); }
+.nx4-fig small { font-size: 13px; color: var(--muted); }
+.nx4-one { display: flex; align-items: baseline; gap: 8px; margin: 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 15px; color: var(--fg-strong); }
+.nx4-one .num { color: var(--muted); font-variant-numeric: tabular-nums; }
+.nx4-card .gm-ring-l { font-size: 15px; }
+.nx4-tbl { width: 100%; max-width: 560px; border-collapse: collapse; font-size: 15px; }
+.nx4-tbl th, .nx4-tbl td { padding: 10px 0; text-align: right; border-bottom: 1px solid var(--line); }
+.nx4-tbl tr > :first-child { text-align: left; }
+.nx4-tbl thead th { padding-top: 0; font-size: 13px; font-weight: 500; color: var(--muted); }
+.nx4-tbl tbody th { font-weight: 600; color: var(--fg-strong); }
+.nx4-tbl td { color: var(--fg-strong); font-variant-numeric: tabular-nums; }
+.nx4-tbl td.neg { color: var(--danger); }
+.nx4-tbl tbody tr:last-child > * { border-bottom: 0; }
+.nx4-row .nx4-fig b { font-size: 32px; }
+
+.nx4-alert { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.nx4-alert-t { margin: 0; font-size: 16px; line-height: 1.45; font-weight: 600; color: var(--fg-strong); }
+.nx4-alert-w { margin: 0; font-size: 14px; line-height: 1.45; color: var(--muted); }
+.nx4-act { display: inline-flex; align-items: center; min-height: 36px; margin-top: 4px; padding: 0 14px; border: 1px solid var(--danger); border-radius: 8px; background: color-mix(in srgb, var(--danger) 14%, var(--panel)); color: var(--fg-strong); font: inherit; font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.nx4-card.warn .nx4-act { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, var(--panel)); }
+.nx4-act:hover { background: color-mix(in srgb, var(--danger) 26%, var(--panel)); }
+.nx4-act:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.nx4-act { color: var(--fg-strong); }

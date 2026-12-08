@@ -1,11 +1,10 @@
 import type { ReactNode } from 'react';
 import type { HubMode } from '../../../shared/hub-types';
-import { DayStrip } from './DayStrip';
 import { Gauge } from './Gauge';
 import { Ring } from './Ring';
-import { StageCells } from './StageCells';
+import { QuestStages } from './QuestStages';
 import { TripleRing } from './TripleRing';
-import { closestYpp, fractionPct, kpiByLabel, nexusHit, parseFraction, tgNum } from './tabHead';
+import { closestYpp, fractionPct, kpiByLabel, parseFraction, tgNum } from './tabHead';
 
 /** One header chip when a tab-head metric could not be read. Names what failed. Never a dashed empty ring. */
 export function UnreadChip({ label, testId = 'gm-unread', onRetry }: { label: string; testId?: string; onRetry?: () => void }) {
@@ -44,7 +43,8 @@ export function unreadLabels(mode: HubMode, view?: 'x' | 'telegram'): string[] {
 function headOf(mode: HubMode, view: 'x' | 'telegram' | undefined, onRetry?: () => void, collect?: string[]): ReactNode {
   if (mode.id === 'ops') return opsHead(mode, collect);
   if (mode.id === 'quant') return quantHead(mode);
-  if (mode.id === 'nexus') return nexusHead(mode, onRetry, collect);
+  // 12/08: NEXUS 의 고리는 홈 네 장의 감시기 고리 하나뿐 (적중률 고리·7일 띠는 뺐다)
+  if (mode.id === 'nexus') return null;
   if (mode.id === 'yapping') return yappingHead(mode, view, onRetry, collect);
   if (mode.id === 'video') return videoHead(mode);
   if (mode.id === 'game') return gameHead(mode);
@@ -79,43 +79,6 @@ function quantHead(mode: HubMode) {
   const v = k?.value?.trim();
   if (!k || !v || v === '—') return null;
   return <Gauge pct={null} label="최악 낙폭 (mid)" valueText={v} testId="gm-quant-dd" />;
-}
-
-function nexusHead(mode: HubMode, onRetry?: () => void, collect?: string[]) {
-  const rows = mode.nexus?.score?.rows ?? [];
-  const hit = nexusHit(rows);
-  const days = mode.nexus?.week?.days ?? [];
-  if (hit.pct === null && !hit.thin) {
-    return (
-      <>
-        {unread('적중률 못 읽음', 'gm-nexus-unread', collect, onRetry)}
-        {days.length > 0 && <DayStrip days={days} label="최근 7일" testId="gm-nexus-week" />}
-      </>
-    );
-  }
-  if (hit.thin) {
-    return (
-      <>
-        <span className="gm-unread" data-testid="gm-nexus-hit" role="status">표본 부족</span>
-        {days.length > 0 && <DayStrip days={days} label="최근 7일" testId="gm-nexus-week" />}
-      </>
-    );
-  }
-  return (
-    <>
-      <Ring
-        value={hit.pct}
-        goal={50}
-        label="적중률"
-        sub={`${hit.hit} / ${hit.scored}건`}
-        emptyText="적중 기록을 아직 못 읽었어요"
-        size={56}
-        pulseKey="nexus.hit"
-        testId="gm-nexus-hit"
-      />
-      {days.length > 0 && <DayStrip days={days} label="최근 7일" testId="gm-nexus-week" />}
-    </>
-  );
 }
 
 function yappingHead(mode: HubMode, view: 'x' | 'telegram' | undefined, onRetry?: () => void, collect?: string[]) {
@@ -207,9 +170,6 @@ function gameHead(mode: HubMode) {
   const g = games.find((x) => x.stages.some((s) => s.state === 'active' || s.state === 'blocked')) ?? games[0];
   if (!g) return null;
   return (
-    <div className="gm-tabhead-stages">
-      <p className="gm-days-l">{g.titleKo ?? g.title}</p>
-      <StageCells stages={g.stages} testId="gm-game-stages" />
-    </div>
+    <QuestStages title={g.titleKo ?? g.title} stages={g.stages} testId="gm-game-stages" />
   );
 }

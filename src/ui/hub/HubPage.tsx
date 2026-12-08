@@ -123,12 +123,11 @@ export function NexusHeadPills({ head, ts, now }: { head: NexusHomeT['head']; ts
     { cls: head.armed_n == null ? '' : head.armed_n > 0 ? 'warn' : 'ok', text: head.armed_n == null ? '무장 ?' : `무장 ${head.armed_n}`, title: '무장(ARMED) 전략 수' },
   ];
   const odd = pills.filter((p) => p.cls !== 'ok');
-  const fine = pills.filter((p) => p.cls === 'ok');
   return (
     <span className="nx-head" data-testid="nexus-head">
       {stale && <span className="nx-lag" title={`대시보드 홈 계산이 멈춤 — 머리 값은 ${ts} 기준`}>지연 {Math.round(ageMs! / 3_600_000)}시간</span>}
       {odd.map((p) => <span key={p.title} className={`nx-hd ${p.cls}`} title={p.title}><i />{p.text}</span>)}
-      {fine.length > 0 && <span className="nx-hd ok" title={fine.map((p) => p.title).join(' · ')}><i />정상 · {fine.map((p) => p.text).join(' · ')}</span>}
+      {/* 12/08: 정상 알약(「정상 · 수집 33초 전 · KILL 꺼짐 · 무장 0」)은 뺐다 — 이상한 것만 */}
       {fail !== 0 && (
         <a className="nx-hd nx-sys" href="/?hub=nexus&nx=/sys" data-testid="nexus-head-sys" title={fail == null ? 'NEXUS 유닛 고장 수 모름 — 시스템 탭' : `NEXUS 유닛 고장 ${fail}${head.failed_all != null ? ` · 서버 전체 ${head.failed_all}` : ''} — 시스템 탭 접힌 줄`}
           onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); history.pushState(null, '', e.currentTarget.href); }}>시스템</a>

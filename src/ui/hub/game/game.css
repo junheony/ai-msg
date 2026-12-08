@@ -14,7 +14,7 @@
 .gm-ring-arc { stroke: var(--gauge-warn); transition: stroke-dashoffset 900ms cubic-bezier(.2, .8, .2, 1), stroke-width 160ms ease-out; }
 .gm-ring.met .gm-ring-arc { stroke: var(--ok); }
 .gm-ring-tick { stroke: var(--fg-strong); }
-.gm-ring-v { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; color: var(--fg-strong); font-size: 24px; font-weight: 700; }
+.gm-ring-v { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--fg-strong); font-size: 24px; font-weight: 700; }
 .gm-ring-v i { font-style: normal; font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 1px; }
 .gm-ring.s56 .gm-ring-v { font-size: 18px; font-weight: 700; }
 .gm-ring.s32 .gm-ring-v { font-size: 12px; }
@@ -211,3 +211,21 @@
 @media (max-width: 720px) {
   .gm-toast { top: 64px; bottom: auto; left: auto; right: 12px; max-width: calc(100vw - 24px); }
 }
+
+/* 퀘스트 단계 (QuestStages): 가로 한 줄 · 지금 단계만 밝게. 색은 토큰만. */
+.gm-quest { display: flex; flex-direction: column; gap: 12px; min-width: 0; flex: 1 1 480px; max-width: 880px; }
+.gm-quest-h { display: flex; align-items: baseline; gap: 12px; margin: 0; }
+.gm-quest-h b { font-size: 15px; font-weight: 600; color: var(--fg-strong); }
+.gm-quest-n { font-size: 15px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+.gm-quest-steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.gm-quest-steps li { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.gm-quest-steps li i { display: block; height: 6px; border-radius: 3px; background: var(--track); }
+.gm-quest-steps li[data-state="done"] i { background: var(--ok); }
+.gm-quest-steps li[data-state="active"] i { background: var(--warn); }
+.gm-quest-steps li[data-state="blocked"] i { background: var(--danger); }
+.gm-quest-l { font-size: 13px; line-height: 1.3; color: var(--muted); overflow-wrap: anywhere; }
+.gm-quest-steps li[aria-current="step"] .gm-quest-l { color: var(--fg-strong); font-weight: 600; }
+.gm-quest-s { font-size: 12px; font-weight: 600; color: var(--muted); }
+.gm-quest-steps li[data-state="active"] .gm-quest-s { color: var(--warn); }
+.gm-quest-steps li[data-state="blocked"] .gm-quest-s { color: var(--danger); }
+@media (max-width: 720px) { .gm-quest-steps { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); } }

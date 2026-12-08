@@ -53,7 +53,7 @@ export function Ring({ value, goal, label, sub, emptyText, size = 80, pulseKey, 
           )}
           {!empty && !zero && <line className="gm-ring-tick" x1={mid + r0 * Math.cos(a)} y1={mid + r0 * Math.sin(a)} x2={mid + r1 * Math.cos(a)} y2={mid + r1 * Math.sin(a)} strokeWidth={2} />}
         </svg>
-        <span className="gm-ring-v num">{empty ? '—' : <><b>{zero ? 0 : (shown ?? Math.round(pct))}</b>{size >= 56 && !zero && <i>{unit}</i>}</>}</span>
+        <span className="gm-ring-v num">{empty ? '—' : <><b>{zero ? 0 : Math.round(shown ?? pct)}</b>{size >= 56 && !zero && <i>{unit}</i>}</>}</span>
       </div>
       <figcaption>
         <b className="gm-ring-l">{label}</b>
