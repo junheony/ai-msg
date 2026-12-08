@@ -203,7 +203,7 @@ a.sf-tab { text-decoration: none; color: var(--muted); }
 a.sf-tab:hover { color: var(--fg-strong); }
 a.sf-tab[aria-current="page"] { color: var(--fg-strong); border-bottom-color: var(--mode-ink); }
 .tr-tabs-group { display: inline-flex; align-items: center; gap: 5px; margin: 0 2px 0 14px; padding-left: 14px; border-left: 1px solid var(--line-strong); color: var(--muted); font-size: var(--fs-xs); font-weight: 600; letter-spacing: .2px; white-space: nowrap; }
-.tr-tabs-group svg { opacity: .8; }
+.tr-tabs-group svg { color: var(--fg); }
 .tr-lab-view { display: flex; flex-direction: column; flex: 1; min-height: min(78vh, 1100px); }
 .tr-lab-view .lab-embed { flex: 1; }
 .tr-lab-view .lab-embed > .hub-iframe { min-height: min(70vh, 1000px); border-radius: var(--r-lg, 12px); }
@@ -293,14 +293,14 @@ a.sf-tab[aria-current="page"] { color: var(--fg-strong); border-bottom-color: va
 .tr-more > summary { cursor: pointer; padding: 8px 0; font-size: 14px; font-weight: 600; color: var(--muted); }
 .tr-more[open] > summary { margin-bottom: 8px; }
 @media (max-width: 720px) { .tr-more > summary { min-height: 44px; padding: 12px 0; } }
-.tr-fetch-err .tr-fetch-n, .tr-fetch-err .tr-fetch-retry { color: #9DB2DE; }
+.tr-fetch-err .tr-fetch-n, .tr-fetch-err .tr-fetch-retry { color: #8FAEF2; }
 .tr-fetch-err .tr-fetch-retry { display: inline-flex; vertical-align: -2px; margin-left: 6px; cursor: help; }
 
 /* 연구소 ▾ 한 칸 (TradingLabMenu): 목록은 화면 기준으로 띄워 스크롤 줄에 잘리지 않는다. 열려 있는 동안만 오른쪽 끝 페이드를 끈다 */
 .tr-lab-menu > summary { display: inline-flex; align-items: center; gap: 5px; list-style: none; cursor: pointer; white-space: nowrap; color: var(--muted); margin-left: 8px; padding-left: 14px; border-left: 1px solid var(--line-strong); }
 .tr-lab-menu > summary::-webkit-details-marker { display: none; }
 .tr-lab-menu > summary[aria-current="page"], .tr-lab-menu[open] > summary { color: var(--fg-strong); }
-.tr-lab-panel { position: fixed; z-index: 30; display: grid; min-width: 180px; padding: 6px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--bg-raised); box-shadow: var(--elev-3, 0 12px 32px rgba(0, 0, 0, .3)); }
+.tr-lab-panel { position: fixed; z-index: 30; display: grid; min-width: 180px; padding: 6px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--bg-raised); box-shadow: var(--elev-3, 0 12px 32px rgba(3, 6, 14, .3)); }
 .tr-lab-panel .sf-tab { display: flex; align-items: center; height: 40px; padding: 0 12px; border-bottom: 0; border-radius: 8px; }
 .tr-lab-panel .sf-tab:hover { background: var(--hover); }
 .tr-lab-panel .sf-tab[aria-current="page"] { background: var(--hover); }

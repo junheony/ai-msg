@@ -63,7 +63,7 @@
 .nxr .cv-tbl tbody tr { cursor: pointer; }
 .nxr .cv-tbl tbody tr:hover { background: var(--panel2); } .nxr .cv-tbl tbody tr.sel { background: var(--panel2); box-shadow: inset 3px 0 0 var(--tx); }
 .nxr .cv-tbl tbody tr:focus-visible { outline: 2px solid var(--tx); outline-offset: -2px; }
-.nxr .cv-tbl tbody tr.unm td:not(:first-child) { opacity: .55; }
+.nxr .cv-tbl tbody tr.unm td:not(:first-child) { color: var(--muted); }
 .nxr .cv-tbl td.sym { font-family: var(--mono); font-weight: 700; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; } /* 긴 심볼은 말줄임 — 전체는 title */
 .nxr .cv-tbl td.sp svg { display: block; width: 100%; max-width: 96px; height: 26px; }
 .nxr .cv-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding-top: 8px; color: var(--muted); font-size: var(--cv-f); }
@@ -75,7 +75,7 @@
 .nxr .cv-ev4 i { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-style: normal; font-size: var(--cv-f); line-height: 18px; padding: 0 4px; border-radius: 4px; border: 1px solid var(--line2); color: var(--muted); text-align: center; }
 .nxr .cv-ev4 i.s-hit { color: var(--tx); border-color: var(--warm); background: color-mix(in srgb, var(--warm) 22%, transparent); font-weight: 700; }
 .nxr .cv-ev4 i.s-none { color: var(--dim); }
-.nxr .cv-ev4 i.s-na { color: var(--muted); border-style: dashed; text-decoration: line-through; opacity: .8; }
+.nxr .cv-ev4 i.s-na { color: var(--muted); border-style: dashed; text-decoration: line-through; }
 
 /* 24h 표본 스파크 */
 .nxr .cv-sp { display: inline-flex; align-items: center; gap: 4px; color: var(--tx); min-height: 26px; }
@@ -150,7 +150,7 @@
 .nxr .cv-evlist .v small { font-size: var(--cv-f); color: var(--muted); }
 .nxr .cv-evlist .st { display: inline-block; font-size: var(--cv-f); font-weight: 700; padding: 1px 8px; border-radius: var(--rpill); border: 1px solid currentColor; }
 .nxr .cv-evlist .st.s-hit { color: var(--warm); background: color-mix(in srgb, var(--warm) 14%, transparent); } .nxr .cv-evlist .st.s-none { color: var(--dim); } .nxr .cv-evlist .st.s-na { color: var(--muted); border-style: dashed; }
-.nxr .cv-evlist li.s-na .v, .nxr .cv-evlist li.s-na .th { opacity: .7; }
+.nxr .cv-evlist li.s-na .v, .nxr .cv-evlist li.s-na .th { color: var(--muted); }
 .nxr .cv-meter { position: relative; display: block; width: 100px; height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; }
 .nxr .cv-meter i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--muted); border-radius: 5px; }
 .nxr .cv-meter em { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--warm); }
@@ -206,7 +206,7 @@
 .nxr .cv-sc-bar { display: inline-flex; width: 72px; height: 8px; border-radius: 4px; background: var(--panel2); overflow: hidden; flex: 0 0 auto; }
 .nxr .cv-sc-bar i { display: block; height: 100%; background: var(--tx); }
 .nxr .k-price { background: var(--k-price) !important; } .nxr .k-volume { background: var(--k-volume) !important; } .nxr .k-oi { background: var(--k-oi) !important; } .nxr .k-flow { background: var(--k-flow) !important; } .nxr .k-fund { background: var(--k-fund) !important; }
-.nxr .cv-score.c-low .cv-sc-bar i { opacity: .5; }
+.nxr .cv-score.c-low .cv-sc-bar i { background: var(--line-strong); }
 .nxr .cv-conf { font-style: normal; font-size: var(--cv-f); line-height: 18px; padding: 0 6px; border-radius: var(--rpill); border: 1px solid var(--line2); color: var(--muted); white-space: nowrap; }
 .nxr .cv-conf.c-high { color: var(--tx); border-color: var(--tx); } .nxr .cv-conf.c-mid { color: var(--tx); border-style: dashed; } .nxr .cv-conf.c-low { color: var(--distrib, #d9775f); border-color: currentColor; }
 .nxr .cv-sc-line { display: block; font-size: var(--cv-f); color: var(--muted); white-space: normal; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; }
@@ -319,9 +319,9 @@
 .nxr .cv-tbl td.c-why { -webkit-line-clamp: 1; }                                 /* 이유는 한 줄 — 전체는 칸에 올리면 */
 .nxr .cv-moved { margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--line); }
 .nxr .cv-moved .cr-sub { margin-left: 6px; }
-.nxr .cv-tbl-moved { table-layout: auto; margin-top: 6px; opacity: .8; }
+.nxr .cv-tbl-moved { table-layout: auto; margin-top: 6px; color: var(--fg); }
 .nxr .cv-tbl-moved td.c-why { display: table-cell; white-space: nowrap; }
-.nxr .cv-mv { display: grid; grid-template-columns: minmax(80px, .6fr) minmax(140px, 1fr) minmax(160px, 2fr); gap: 4px 12px; align-items: baseline; padding: 6px 8px; border-bottom: 1px solid var(--line); font-size: var(--cv-f); opacity: .8; cursor: pointer; }
+.nxr .cv-mv { display: grid; grid-template-columns: minmax(80px, .6fr) minmax(140px, 1fr) minmax(160px, 2fr); gap: 4px 12px; align-items: baseline; padding: 6px 8px; border-bottom: 1px solid var(--line); font-size: var(--cv-f); color: var(--fg); cursor: pointer; }
 .nxr .cv-mv:hover, .nxr .cv-mv.sel { background: var(--panel2); opacity: 1; }
 .nxr .cv-mv > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nxr .cv-mv .sym { font-family: var(--mono); font-weight: 700; }

@@ -4,7 +4,7 @@
   --gs-bad: var(--danger, #ff7a5c);
   --gs-warn: var(--warn, #FFB020);
   --gs-face-ink: #0D1424;
-  --gs-line: var(--glass-line, #2A3C66);
+  --gs-line: var(--glass-line, #2E4478);
   display: flex; flex-direction: column; gap: 40px; min-width: 0;
   font-size: 16px; line-height: 1.55;
 }
@@ -96,7 +96,7 @@
 .gs-new { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .gs-new p { max-width: 68ch; color: var(--muted); }
 .gs-viewer { max-width: min(1200px, 94vw); max-height: 92vh; padding: 0; border: 0; border-radius: 16px; background: var(--panel, #16213A); color: var(--fg, #C9D6F2); }
-.gs-viewer::backdrop { background: rgb(20 14 12 / 85%); }
+.gs-viewer::backdrop { background: rgba(10, 15, 28, 85%); }
 .gs-viewer-in { display: flex; flex-direction: column; }
 .gs-viewer img, .gs-viewer video { display: block; max-width: 100%; max-height: calc(92vh - 100px); object-fit: contain; margin: auto; }
 .gs-viewer-cap { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 12px 16px; font-size: 14px; }

@@ -125,7 +125,7 @@
 .tl-r-tick { position: absolute; left: 0; right: 0; height: 2px; margin-top: -1px; border-radius: 1px; }
 .tl-r-tick.stop { background: var(--hub-bad); }
 .tl-r-tick.tp { left: 8px; right: 8px; background: var(--hub-ok); }
-.tl-r-tick.tp2 { opacity: .55; }
+.tl-r-tick.tp2 { background: color-mix(in srgb, var(--hub-ok) 55%, var(--bg)); }
 .tl-zone-nums-h { margin: 0 0 2px; font-size: var(--fs-2xs); color: var(--faint); }
 .tl-zone-px { margin: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 4px; }
 .tl-zone-px div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }

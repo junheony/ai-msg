@@ -138,7 +138,7 @@ export function injectShim(html: string, shim: string): string {
 
 /** The page a refused path answers with when a browser asks for HTML: a sentence inside the frame, not a JSON blob. */
 export function deniedPage(): string {
-  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MSG</title><style>html{color-scheme:light dark}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font:15px/1.6 -apple-system,"Pretendard","Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif;color:#9aa3ad;background:transparent;text-align:center;padding:24px}b{display:block;color:#e6e9ee;font-size:17px;font-weight:600;margin-bottom:4px}</style></head><body><div><b>이 화면은 MSG 안에서 열지 않아요</b>열쇠·로그인 쪽 화면이라 막아 뒀어요. 다른 화면은 위 탭으로 이동하세요.</div></body></html>`;
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MSG</title><style>html{color-scheme:light dark}body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font:15px/1.6 -apple-system,"Pretendard","Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif;color:#8FAEF2;background:transparent;text-align:center;padding:24px}b{display:block;color:#F4F7FF;font-size:17px;font-weight:600;margin-bottom:4px}</style></head><body><div><b>이 화면은 MSG 안에서 열지 않아요</b>열쇠·로그인 쪽 화면이라 막아 뒀어요. 다른 화면은 위 탭으로 이동하세요.</div></body></html>`;
 }
 
 /**

@@ -234,7 +234,7 @@ function Thinking({ t, streaming, concise = false }: { t: NonNullable<Extract<Ch
   if (!body && !t.redacted) return <div className="thinking-line" data-testid="thinking">{label}</div>;
   return (
     <details className="thinking" data-testid="thinking">
-      <summary>{label}{gist && <span className="thinking-gist" style={{ opacity: 0.7, marginLeft: 8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-block', maxWidth: '60%', verticalAlign: 'bottom' }}> {gist}</span>}</summary>
+      <summary>{label}{gist && <span className="thinking-gist" style={{ color: 'var(--muted)', marginLeft: 8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-block', maxWidth: '60%', verticalAlign: 'bottom' }}> {gist}</span>}</summary>
       {body ? <Markdown text={body} className="markdown thinking-body" /> : <div className="thinking-body muted">(암호화된 생각)</div>}
     </details>
   );

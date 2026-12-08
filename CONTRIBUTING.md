@@ -15,4 +15,8 @@ npm run build
 - UI strings are Korean for now; keep new strings consistent with the existing ones.
 - Add or update tests next to the code you change (`*.test.ts`).
 
+## Repeat-mistake guards
+
+Before you commit run `npm run guard` (the git hooks in `.githooks/` do it for you after `npm run hooks:install`). If a guard fails, fix the code as the message says and run it again until it passes. When an AI or a person makes the **same mistake twice**, don't write a note: add a guard or test in `scripts/guards/` and `src/guards.test.ts`. See [docs/GUARDS.md](docs/GUARDS.md).
+
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for an overview.

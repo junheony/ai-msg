@@ -6,7 +6,7 @@
 .cb-btn:hover:not(:disabled) { background: color-mix(in srgb, currentColor 8%, transparent); }
 .cb-btn.solid { color: var(--accent-fg, #fff); background: var(--accent, #2f6fdf); box-shadow: none; }
 .om .cb-btn.solid { color: var(--tray); background: var(--pearl); }
-.cb-btn.more { padding: 0 9px; opacity: .8; }
+.cb-btn.more { padding: 0 9px; color: var(--fg); }
 .cb-btn.more.icon { display: inline-grid; place-items: center; width: 28px; padding: 0; }
 .cb-btn.more.icon[aria-expanded="true"] { opacity: 1; background: color-mix(in srgb, currentColor 10%, transparent); }
 .cb-btn:disabled { opacity: .5; cursor: default; }
@@ -16,18 +16,18 @@
 .cb-state.go { color: var(--accent, #2f6fdf); }
 .cb-state.ok { color: var(--hub-ok, #2e8b57); }
 .cb-state.bad { color: var(--hub-bad, #c0392b); }
-.cb-state.info { opacity: .8; }
+.cb-state.info { color: var(--fg); }
 .cb-state .ov-link { min-height: 0; }
 .om .cb-state.go, .om .cb-state.ok { color: var(--pearl); }
 .om .cb-state.bad { color: var(--cinnabar); }
-.cb-said { font-size: var(--fs-2xs, 12px); line-height: 1.45; opacity: .85; word-break: keep-all; overflow-wrap: anywhere; }
+.cb-said { font-size: var(--fs-2xs, 12px); line-height: 1.45; color: var(--fg); word-break: keep-all; overflow-wrap: anywhere; }
 .cb-said.bad { color: var(--hub-bad, #c0392b); opacity: 1; }
 .om .cb-said.bad { color: var(--cinnabar); }
 .cb-more { display: grid; gap: 6px; }
 .cb-say { display: flex; gap: 6px; min-width: 0; }
 .cb-say input { flex: 1 1 auto; min-width: 0; height: 30px; padding: 0 10px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 8px; font: inherit; font-size: var(--fs-xs, 13px); color: inherit; background: transparent; }
 .ov-ask-what { margin: 0; font-size: var(--fs-xs, 13px); color: var(--muted); word-break: keep-all; overflow-wrap: anywhere; }
-.ov-ask.old { opacity: .9; }
+.ov-ask.old { color: var(--fg); }
 .ov-hidden-list { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
 .ov-hidden-list > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; font-size: var(--fs-xs, 13px); }
 .ov-hidden-list > li > .t { min-width: 0; overflow-wrap: anywhere; word-break: keep-all; }

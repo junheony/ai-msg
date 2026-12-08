@@ -14,19 +14,19 @@
   --tick: color-mix(in srgb, var(--fg) 26%, transparent);
   --tick-faint: color-mix(in srgb, var(--fg) 14%, transparent);
   --surface: linear-gradient(180deg, color-mix(in srgb, var(--panel) 72%, var(--bg)), var(--bg-raised));
-  --depth: inset 0 1px 0 color-mix(in srgb, var(--fg-strong) 6%, transparent), 0 1px 0 rgb(0 0 0 / .3), 0 24px 48px -36px rgb(0 0 0 / .9);
+  --depth: inset 0 1px 0 color-mix(in srgb, var(--fg-strong) 6%, transparent), 0 1px 0 rgba(3, 6, 14, .3), 0 24px 48px -36px rgba(3, 6, 14, .9);
   --r-panel: 16px; --r-row: 10px;
 }
 :root[data-theme="light"] {
   --tick: color-mix(in srgb, var(--fg) 30%, transparent);
   --surface: linear-gradient(180deg, var(--panel), color-mix(in srgb, var(--panel) 70%, var(--bg)));
-  --depth: 0 0 0 1px color-mix(in srgb, var(--fg-strong) 3%, transparent), 0 1px 2px rgb(20 24 36 / .06), 0 18px 36px -28px rgb(20 24 36 / .28);
+  --depth: 0 0 0 1px color-mix(in srgb, var(--fg-strong) 3%, transparent), 0 1px 2px rgba(17, 26, 46, .06), 0 18px 36px -28px rgba(17, 26, 46, .28);
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
     --tick: color-mix(in srgb, var(--fg) 30%, transparent);
     --surface: linear-gradient(180deg, var(--panel), color-mix(in srgb, var(--panel) 70%, var(--bg)));
-    --depth: 0 0 0 1px color-mix(in srgb, var(--fg-strong) 3%, transparent), 0 1px 2px rgb(20 24 36 / .06), 0 18px 36px -28px rgb(20 24 36 / .28);
+    --depth: 0 0 0 1px color-mix(in srgb, var(--fg-strong) 3%, transparent), 0 1px 2px rgba(17, 26, 46, .06), 0 18px 36px -28px rgba(17, 26, 46, .28);
   }
 }
 

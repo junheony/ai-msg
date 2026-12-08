@@ -1,7 +1,7 @@
 /* 확인 / 추정 / 미확인 칩 — NEXUS 홈 · 운전 지갑 · 크라임 매트릭스가 같이 쓴다(오너 2026-11-11: 한국어만, 확인=초록 · 추정=주황 · 미확인=회색).
    허브 의미색 --hub-ok 는 테마마다 파랑이라 초록을 따로 둔다. */
-.nxr { --ev-ok: #5fcf8c; --ev-est: #f0a845; --ev-un: #9DB2DE; }
-.nxr[data-theme="light"] { --ev-ok: #1d7a46; --ev-est: #a35a00; --ev-un: #9DB2DE; }
+.nxr { --ev-ok: #5fcf8c; --ev-est: #f0a845; --ev-un: #8FAEF2; }
+.nxr[data-theme="light"] { --ev-ok: #1d7a46; --ev-est: #a35a00; --ev-un: #8FAEF2; }
 .nxr .nxh-ev { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 14px; font-weight: 650; line-height: 1.5; white-space: nowrap; border: 1px solid transparent; vertical-align: middle; }
 .nxr .nxh-ev.ev-ok { background: color-mix(in srgb, var(--ev-ok) 13%, transparent); color: var(--ev-ok); border-color: color-mix(in srgb, var(--ev-ok) 40%, transparent); }
 .nxr .nxh-ev.ev-est { background: color-mix(in srgb, var(--ev-est) 13%, transparent); color: var(--ev-est); border-color: color-mix(in srgb, var(--ev-est) 40%, transparent); }

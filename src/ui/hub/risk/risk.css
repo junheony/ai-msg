@@ -5,12 +5,12 @@
 .rk-bad .rk-l1 { color: var(--hub-bad); }
 .rk-off .rk-l1 { color: var(--muted); }
 .rk-l2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 8px; }
-.rk-m { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--line, rgba(127,127,127,.25)); border-radius: 8px; min-width: 0; }
+.rk-m { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--line, rgba(143, 174, 242, .25)); border-radius: 8px; min-width: 0; }
 .rk-m .k { font-size: var(--fs-2xs); color: var(--muted); overflow-wrap: anywhere; }
 .rk-m .k em { font-style: normal; color: var(--faint); margin-left: 4px; }
 .rk-m b { font-size: var(--fs-md, 1rem); color: var(--fg-strong); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .rk-m small { font-size: var(--fs-2xs); color: var(--faint); line-height: 1.35; overflow-wrap: anywhere; }
-.rk-bar { display: block; height: 4px; border-radius: 2px; background: rgba(127,127,127,.2); overflow: hidden; }
+.rk-bar { display: block; height: 4px; border-radius: 2px; background: rgba(143, 174, 242, .2); overflow: hidden; }
 .rk-bar i { display: block; height: 100%; background: var(--hub-ok); }
 .rk-m.rk-warn { border-color: var(--hub-warn); } .rk-m.rk-warn .rk-bar i { background: var(--hub-warn); } .rk-m.rk-warn b { color: var(--hub-warn); }
 .rk-m.rk-bad { border-color: var(--hub-bad); } .rk-m.rk-bad .rk-bar i { background: var(--hub-bad); } .rk-m.rk-bad b { color: var(--hub-bad); }

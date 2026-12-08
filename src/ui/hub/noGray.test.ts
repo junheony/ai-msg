@@ -8,7 +8,7 @@ import { chartAxisText, isLightSurface } from './replay/chartTheme';
 /**
  * 회색 없애기 (오너 2026-12-07 "이거 UX/UI 맞아? 보기가 좀 별로야"): 글자·선 토큰은 남색 기운이 있는 잉크이고, 활성 CSS·TSX 에는
  * 무채색 회색 hex(#6x–#Bx 근처)나 흰색 투명도 글자·선이 남지 않는다. 대비는 scripts/contrast-ink.mjs 가 따로 본다.
- * lacquer.css · hub-themes.css · styles.css 의 옛 테마 값은 ink.css(:root:root, 마지막)가 덮으므로 이 검사에서 뺀다.
+ * 12/8: 옛 테마 파일도 예외 없이 본다("처음부터 전체 없애라고 했는데"). 검사 본체는 scripts/guards/rules/no-gray.mjs.
  */
 const ui = join(__dirname, '..');
 const ink = readFileSync(join(__dirname, 'ink.css'), 'utf8');
@@ -37,27 +37,22 @@ describe('회색 없애기 · 토큰', () => {
   });
 });
 
-describe('회색 없애기 · 남은 무채색 hex', () => {
-  const LEGACY = new Set(['hub/lacquer.css', 'hub/hub-themes.css', 'styles.css', 'mini/mini.css']);
-  const walk = (dir: string, out: string[] = []): string[] => {
-    for (const f of readdirSync(dir)) {
-      const p = join(dir, f);
-      if (statSync(p).isDirectory()) { if (f !== 'node_modules' && f !== 'dist') walk(p, out); }
-      else if (/\.(css|tsx?)$/.test(f) && !/\.test\.tsx?$/.test(f)) out.push(p);
-    }
-    return out;
-  };
-  it('활성 CSS·TSX 에 회색 hex(채도 차 ≤ 28, 밝기 #40–#D0) 와 rgba(255,255,255,a) 가 없다', () => {
+describe('회색 없애기 · 화면 전체 (예외 없음)', () => {
+  it('화면에 쓰이는 모든 파일(옛 테마 lacquer · hub-themes · styles · mini 포함)에 회색이 한 줄도 없다 — guard no-gray 와 같은 검사', async () => {
+    // @ts-expect-error plain .mjs script, no types
+    const { runRule, loadRules } = await import('../../../scripts/guards/run.mjs');
+    // @ts-expect-error plain .mjs script, no types
+    const { listFiles, readText } = await import('../../../scripts/guards/lib.mjs');
+    const rule = ((await loadRules()) as { id: string }[]).find((r) => r.id === 'no-gray')!;
+    const files = listFiles('all') as string[];
+    const hits = runRule(rule, files, (p: string) => readText(p, 'all'), files) as { file: string; line: number; found: string }[];
+    expect(hits.map((h) => `${h.file}:${h.line} ${h.found}`)).toEqual([]);
+  });
+  it('토큰 정의(ink.css)에도 무채색이 없다: 남색 기운 hex 만', () => {
     const bad: string[] = [];
-    for (const p of walk(ui)) {
-      const rel = relative(ui, p);
-      if (LEGACY.has(rel)) continue;
-      const text = readFileSync(p, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-      for (const m of text.matchAll(/#([0-9a-fA-F]{6})\b/g)) {
-        const [r, g, b] = rgb(`#${m[1]}`) as [number, number, number];
-        if (Math.max(r, g, b) - Math.min(r, g, b) <= 28 && Math.max(r, g, b) >= 0x40 && Math.max(r, g, b) <= 0xd0) bad.push(`${rel}: #${m[1]}`);
-      }
-      for (const m of text.matchAll(/rgba?\(\s*255\s*,\s*255\s*,\s*255\s*,\s*\.?\d[\d.]*\)/g)) if (!/lightbox|img-crop/.test(text.slice(Math.max(0, m.index! - 160), m.index))) bad.push(`${rel}: ${m[0]}`);
+    for (const m of ink.matchAll(/#([0-9a-fA-F]{6})\b/g)) {
+      const [r, g, b] = rgb(`#${m[1]}`) as [number, number, number];
+      if (Math.max(r, g, b) - Math.min(r, g, b) <= 28 && Math.max(r, g, b) >= 0x40 && Math.max(r, g, b) <= 0xd0) bad.push(`#${m[1]}`);
     }
     expect(bad).toEqual([]);
   });
@@ -104,9 +99,9 @@ describe('손익 색은 파랑을 쓰지 않는다', () => {
 });
 
 
-describe('어두운 바탕에서 #2A3C66 · #3A4B73 을 글자로 쓰지 않는다', () => {
-  const INK = /#2A3C66|#3A4B73/i;
-  const INK_OR_LINE = /#2A3C66|#3A4B73|--line-strong|--q-line-2|--q-zero/i;
+describe('어두운 바탕에서 #2E4478 · #3A4B73 을 글자로 쓰지 않는다', () => {
+  const INK = /#2E4478|#3A4B73/i;
+  const INK_OR_LINE = /#2E4478|#3A4B73|--line-strong|--q-line-2|--q-zero/i;
   const walk = (dir: string, out: string[] = []): string[] => {
     for (const f of readdirSync(dir)) {
       const p = join(dir, f);
@@ -116,18 +111,18 @@ describe('어두운 바탕에서 #2A3C66 · #3A4B73 을 글자로 쓰지 않는�
     return out;
   };
 
-  it('차트 축 글자: 어두운 바탕(#0A0F1C/#111A2E/#16213A)은 #9DB2DE, #2A3C66은 밝은 칩(#C9D6F2 이상)만', () => {
+  it('차트 축 글자: 어두운 바탕(#0A0F1C/#111A2E/#16213A)은 #8FAEF2, #2E4478은 밝은 칩(#C9D6F2 이상)만', () => {
     for (const bg of ['#0A0F1C', '#111A2E', '#16213A', '#0a0f1c', 'rgb(22, 33, 58)']) {
       expect(isLightSurface(bg), bg).toBe(false);
-      expect(chartAxisText(bg).toUpperCase()).toBe('#9DB2DE');
+      expect(chartAxisText(bg).toUpperCase()).toBe('#8FAEF2');
     }
     for (const bg of ['#C9D6F2', '#F4F7FF', '#ececf2', '#FFFFFF']) {
       expect(isLightSurface(bg), bg).toBe(true);
-      expect(chartAxisText(bg).toUpperCase()).toBe('#2A3C66');
+      expect(chartAxisText(bg).toUpperCase()).toBe('#2E4478');
     }
   });
 
-  it('CSS color: 에 #2A3C66/#3A4B73 또는 그 선 토큰을 어두운 글자로 쓰지 않는다', () => {
+  it('CSS color: 에 #2E4478/#3A4B73 또는 그 선 토큰을 어두운 글자로 쓰지 않는다', () => {
     const bad: string[] = [];
     for (const file of walk(ui)) {
       const text = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -146,17 +141,17 @@ describe('어두운 바탕에서 #2A3C66 · #3A4B73 을 글자로 쓰지 않는�
     expect(bad).toEqual([]);
   });
 
-  it('미확인 칩(--ev-un)은 어두운 바탕에서 #9DB2DE 이고, #3A4B73을 글자로 쓰지 않는다', () => {
+  it('미확인 칩(--ev-un)은 어두운 바탕에서 #8FAEF2 이고, #3A4B73을 글자로 쓰지 않는다', () => {
     const css = readFileSync(join(__dirname, '../nexus/ev-chip.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     const un = [...css.matchAll(/--ev-un:\s*([^;]+);/g)].map((m) => m[1]!.trim());
     expect(un.length).toBeGreaterThan(0);
-    for (const v of un) expect(v.toUpperCase(), v).toBe('#9DB2DE');
+    for (const v of un) expect(v.toUpperCase(), v).toBe('#8FAEF2');
   });
 
-  it('readChartTheme 의 축 글자(muted)는 어두운 --bg-raised 에서 #2A3C66/#3A4B73 이 아니다', () => {
+  it('readChartTheme 의 축 글자(muted)는 어두운 --bg-raised 에서 #2E4478/#3A4B73 이 아니다', () => {
     const src = readFileSync(join(__dirname, 'replay/chartTheme.ts'), 'utf8');
     expect(src).toMatch(/muted:\s*chartAxisText\(/);
-    expect(src).not.toMatch(/muted:\s*v\([^)]*#2A3C66/);
+    expect(src).not.toMatch(/muted:\s*v\([^)]*#2E4478/);
     expect(src).not.toMatch(/muted:\s*v\([^)]*#3A4B73/);
   });
 });

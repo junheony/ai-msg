@@ -1,15 +1,15 @@
 /* 책상 '정하실 일' 허브판. 긴 질문·이유는 줄바꿈(nowrap 없음) — 390 폭에서도 옆 칸과 안 겹친다. */
-.nxr .nx-desk-dec { margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--line2, rgba(127,127,127,.25)); border-radius: 10px; min-width: 0; }
+.nxr .nx-desk-dec { margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--line2, rgba(143, 174, 242, .25)); border-radius: 10px; min-width: 0; }
 .nxr .nx-desk-h { margin: 0 0 8px; font-size: var(--fs-md, 15px); font-weight: 600; }
 .nxr .nx-desk-h b { color: var(--hub-warn, #c80); }
 .nxr .nx-desk-list { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .nxr .nx-desk-row { display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
-.nxr .nx-desk-row + .nx-desk-row { padding-top: 10px; border-top: 1px dashed var(--line2, rgba(127,127,127,.25)); }
+.nxr .nx-desk-row + .nx-desk-row { padding-top: 10px; border-top: 1px dashed var(--line2, rgba(143, 174, 242, .25)); }
 .nxr .nx-desk-q, .nxr .nx-desk-meta, .nxr .nx-desk-ans { margin: 0; line-height: 1.45; white-space: normal; }
 .nxr .nx-desk-q b { font-weight: 600; }
 .nxr .nx-desk-meta, .nxr .nx-desk-ans { font-size: var(--fs-sm, 13px); color: var(--muted, inherit); }
 .nxr .nx-desk-row .cb-row { flex-wrap: wrap; }
-.nxr .nx-desk-done { margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--line2, rgba(127,127,127,.25)); }
+.nxr .nx-desk-done { margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--line2, rgba(143, 174, 242, .25)); }
 .nxr .nx-desk-done > summary { cursor: pointer; font-size: var(--fs-sm, 13px); color: var(--muted, inherit); }
 .nxr .nx-desk-done > .nx-desk-list { margin-top: 8px; }
 .nxr .nx-desk-row.done .nx-desk-q { font-size: var(--fs-sm, 13px); }

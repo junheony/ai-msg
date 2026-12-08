@@ -1,0 +1,7 @@
+#!/bin/sh
+# 커밋 전 빠른 검사 (몇 초, 스테이지된 파일만). 걸리면 메시지대로 고치고 다시 git add → 커밋.
+# 같은 실수를 두 번 하면 메모 말고 scripts/guards 에 규칙을 추가한다 (docs/GUARDS.md).
+root="$(git rev-parse --show-toplevel)" || exit 0
+[ -f "$root/scripts/guards/run.mjs" ] || exit 0   # 이 브랜치에 guard 가 아직 없음
+command -v node >/dev/null 2>&1 || { echo "pre-commit: node 가 없어 guard 를 건너뜀" >&2; exit 0; }
+cd "$root" && exec node scripts/guards/run.mjs --staged
