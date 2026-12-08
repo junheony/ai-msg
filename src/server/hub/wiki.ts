@@ -34,7 +34,6 @@ const GIT_TIMEOUT_MS = 4_000;
 export const WIKI_PINS: readonly WikiPin[] = [
   { path: 'work/decisions.md', label: '결정 기록' },
   { path: 'work/open-decisions.md', label: '열린 결정' },
-  { path: 'handoff/HANDOFF-latest.md', label: '자동 인수인계 최신판' },
   { path: 'work/handoff-template.md', label: '인수인계 양식' },
   { path: 'work/taste.md', label: '안목 (디자인 취향)' },
   { path: '00-start-here-rules.md', label: '시작 규칙' },

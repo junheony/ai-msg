@@ -127,7 +127,7 @@ export const DOC_KO: Record<string, string> = {
   // projects
   'projects/_repos.md': '서버의 모든 저장소와 작업 사본',
   'projects/agentic-harness.md': '에이전틱 하네스와 MSG 대시보드 분리',
-  'projects/ai-msg.md': 'ai-msg (MSG 허브)',
+  'projects/ai-msg.md': 'Ai-MSG (MSG 허브)',
   'projects/arbitrage-nexus.md': '아비트라지 NEXUS 프로젝트',
   'projects/bbai-updown.md': 'BBai 앱과 UPDOWN',
   'projects/boredbrain.md': 'BoredBrain (예전 저장소)',
@@ -178,7 +178,7 @@ export const OPEN_DECISION_KO: Record<number, { text: string; area: string }> = 
   9: { text: 'Typecast 키', area: '영상 자동화' },
   10: { text: '폰 푸시', area: 'Ai-MSG' },
   11: { text: 'NEXUS 엔진 다시 불러오기', area: '아비트라지 NEXUS · Ai-MSG' },
-  12: { text: '오래된 ai-msg PR 4건 닫기', area: 'Ai-MSG' },
+  12: { text: '오래된 Ai-MSG 병합 요청 4건 닫기', area: 'Ai-MSG' },
   13: { text: '질문 3개 (서버에 내용이 기록되지 않음)', area: '블로그 자동화' },
   14: { text: '질문 3개와 메일 발송 승인', area: '정도수출 봇' },
   15: { text: '로그인 연동, 메일 발송, 데이터베이스, 약관', area: '페이백 레퍼럴' },
@@ -211,7 +211,7 @@ const hasHangul = (s: string) => /[가-힯]/.test(s);
 
 /** Text a person would not write for the owner: a path, a file name, an identifier, a commit prefix, a report word. */
 export function hasDevString(s: string): boolean {
-  return findDevText(s).length > 0 || /[~\/]\w/.test(s) || /(^|\s)[a-z][a-z-]*:\s/i.test(s.replace(/^https?:/, ''));
+  return devStringsIn(s).length > 0 || findDevText(s).length > 0 || /[~\/]\w/.test(s) || /(^|\s)[a-z][a-z-]*:\s/i.test(s.replace(/^https?:/, ''));
 }
 
 const md = (m: number, d: number) => `${m}월 ${d}일`;
