@@ -81,7 +81,7 @@
 @media (prefers-reduced-motion: reduce) { .qr-more > summary::before { transition: none; } }
 @media (max-width: 720px), (pointer: coarse) {
   .qr-more > summary { min-height: 44px; }
-  .qr-card { padding: 16px; }
+  .qr-card { padding: 0; background: transparent; } /* r11: 카드 안의 카드 금지 — 바깥 카드는 걷고 안쪽 지표 카드만 둔다 */
   .qr-bars li { grid-template-columns: 3.6rem minmax(0, 1fr); }
   .qr-prec-table th, .qr-prec-table td { padding: 6px 6px; font-size: 13px; }
 }
