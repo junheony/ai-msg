@@ -194,7 +194,7 @@
 .gm-tm-bar i { display: block; height: 100%; background: var(--accent); }
 @media (max-width: 720px) { .gm-today-mid { grid-template-columns: 1fr; } }
 
-/* r8 P1-3: today strip middle — no bordered boxes; one #0D1424 surface split by 1px #1E2B4A vertical dividers */
+/* r8 P1-3: today strip middle — no bordered boxes; one the card surface surface split by 1px the line token vertical dividers */
 .gm-today-mid { gap: 0; background: var(--frame); border-radius: 10px; }
 .gm-today-mid .gm-tm-cell { border: 0; border-radius: 0; background: transparent; }
 .gm-today-mid .gm-tm-cell + .gm-tm-cell { border-left: 1px solid var(--line); }

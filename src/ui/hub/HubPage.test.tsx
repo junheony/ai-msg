@@ -311,7 +311,7 @@ describe('HubPage template', () => {
     page('yapping');
     expect(screen.getByTestId('hub-lead').textContent).toContain('상태 파일 없음');
     expect(screen.getByTestId('hub-kpis').textContent).toContain('확인 불가');
-    expect(screen.getByTestId('hub-kpis').textContent).toContain('—');
+    expect(screen.getByTestId('hub-kpis').textContent).toContain('못 읽음');
     expect(screen.getByTestId('hub-sec-kv')).toBeTruthy();
     expect(screen.getByTestId('hub-sources').textContent).toContain('systemd권한 없음');
   });
