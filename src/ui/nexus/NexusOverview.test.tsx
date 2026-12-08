@@ -429,3 +429,19 @@ describe('r13 — 히어로 유닛 실패 숫자', () => {
     expect(failHeadline('지금 조용함')).toBe('지금 조용함');
   });
 });
+
+describe('r13b — 히어로 왼쪽 막대가 머리 배지를 따른다', () => {
+  it('배지가 주의(유닛 실패 ≥1, 상태 ok)면 막대 클래스 warn, 실패 0이면 ok', async () => {
+    const { leadBarClass } = await import('./NexusOverview');
+    const { calmNexusMode } = await import('../hub/nexusCalm');
+    const warn = calmNexusMode(mode(undefined, { state: 'ok', nexus: undefined, alerts: [{ level: 'info', text: 'NEXUS 유닛 실패 4 (전체 14)', at: iso(2) }] } as Partial<HubMode>));
+    expect(leadBarClass(warn)).toBe('warn');
+    expect(leadBarClass(mode(undefined, { state: 'ok', nexus: undefined, alerts: [] }))).toBe('ok');
+    expect(leadBarClass(mode(undefined, { state: 'down', nexus: undefined, alerts: [] }))).toBe('bad');
+  });
+  it('홈 자료 없는 히어로(nxo-lead)에 warn 클래스가 실제로 붙고, 막대 색은 --hub-warn', () => {
+    const m = mode(undefined, { state: 'ok', nexus: undefined, alerts: [{ level: 'info', text: 'NEXUS 유닛 실패 4 (전체 14)', at: iso(2) }] } as Partial<HubMode>);
+    const { container } = render(<NexusOverview mode={m} now={Date.parse(iso(0))} />);
+    expect(container.querySelector('[data-testid="nx-ov-lead"]')?.className).toContain('warn');
+  });
+});

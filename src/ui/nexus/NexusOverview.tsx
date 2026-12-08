@@ -14,7 +14,7 @@ import type { HubAlert, HubKpi, HubMode, HubSection, NexusAction, NexusFeedItem,
 import { pctBp, usd1kBp } from '../../shared/bp';
 import { routeKo } from '../../shared/nexus-words';
 import { decisionOf, headlineOf, kpisOf } from '../hub/modeFacts';
-import { isFixAction } from '../hub/nexusCalm';
+import { isFixAction, nexusPill } from '../hub/nexusCalm';
 import { coveredAlert, homeKpis, homeStale, splitActions, type HomeKpi } from './homeVerdict';
 import { stateClass } from '../hub/modes';
 import { isTechnical, plain, plainLine } from '../hub/plain';
@@ -66,12 +66,15 @@ export function failHeadline(h: string): ReactNode {
   return m ? <>{m[1]}<span className="nxo-fail-n" data-testid="nx-fail-n">{m[2]}</span>{m[3]}</> : h;
 }
 
+/** r13b: 히어로 왼쪽 막대는 머리 알약과 같은 판정(nexusPill)을 따른다 — 알약이 '주의'면 막대도 warn. */
+export const leadBarClass = (mode: HubMode): string => stateClass(nexusPill(mode).state);
+
 function OvLead({ mode, now }: { mode: HubMode; now: number }) {
   const headline = plain(headlineOf(mode));
   const decision = decisionOf(mode);
   if (!mode.nexus) {
     return (
-      <div className={`nxo-lead ${stateClass(mode.state)}`} data-testid="nx-ov-lead">
+      <div className={`nxo-lead ${leadBarClass(mode)}`} data-testid="nx-ov-lead">
         <p className={`nxo-h${headline.length > 56 ? ' long' : ''}`}>{failHeadline(headline)}</p>
         <p className="nxo-d"><span className="nxo-dk">다음 결정</span> {isTechnical(decision) ? <>아래 주의 항목 확인 <details className="nx-raw"><summary>자세히</summary><pre>{decision}</pre></details></> : plain(decision)}</p>
       </div>
