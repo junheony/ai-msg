@@ -14,8 +14,8 @@
    (글래스 테마는 --accent · --ok 가 같은 하늘색이라 실행 버튼이 흐리고 손익 색이 안 보였다). */
 .hub-page[data-mode="quant"] {
   --q-up: #34D399; --q-down: #FF6B6B; --q-warn: #FFB020;
-  --q-accent: #5B9DFF; --q-on-accent: #0A0F1C; --q-zero: #2A3C66; --q-ctl: #5A6E9C; /* 막대 0 기준선 · 말풍선 테두리 (디자이너 지정색) */
-  --q-line: #1E2B4A; --q-line-2: #2A3C66;
+  --q-accent: #5B9DFF; --q-on-accent: #0A0F1C; --q-zero: #2E4478; --q-ctl: #5A6E9C; /* 막대 0 기준선 · 말풍선 테두리 (디자이너 지정색) */
+  --q-line: #213158; --q-line-2: #2E4478;
   --q-surface-2: #16213A;
   --q-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -171,7 +171,7 @@
 /* ⓘ 설명: 칩 줄(가로 스크롤)에 잘리지 않게 칩 줄 바깥 상자 기준으로 줄 바로 아래 전체 폭에 뜬다. 불투명 바탕. */
 .qh-why { flex: none; }
 .qh-why > summary { width: 28px; height: 28px; }
-.qh-tip { position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; right: 0; max-width: 560px; display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--q-line-2); border-radius: 10px; background: var(--bubble); color: var(--fg); font-size: 13px; line-height: 1.55; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; box-shadow: 0 8px 24px rgba(0, 0, 0, .45); }
+.qh-tip { position: absolute; z-index: 5; top: calc(100% + 6px); left: 0; right: 0; max-width: 560px; display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--q-line-2); border-radius: 10px; background: var(--bubble); color: var(--fg); font-size: 13px; line-height: 1.55; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; box-shadow: 0 8px 24px rgba(3, 6, 14, .45); }
 .qh-tip .qh-cum { color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* 친구 봇 카드: 1440 다섯 칸, 390 한 줄에 하나(오른쪽 96 그래프) */
@@ -189,7 +189,7 @@
 .qf-bot { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px; border: 1px solid var(--q-line); border-radius: 10px; background: var(--panel); }
 .qf-bot .who { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .qf-bot .avw { position: relative; flex: none; width: 32px; height: 32px; margin-right: 6px; }
-.qf-bot .exb { position: absolute; right: -7px; bottom: -7px; display: grid; place-items: center; box-sizing: border-box; width: 16px; height: 16px; border: 1px solid var(--q-line-2); border-radius: 5px; background: #1E2B4A; font-size: 12px; font-weight: 700; line-height: 1; color: var(--fg); }
+.qf-bot .exb { position: absolute; right: -7px; bottom: -7px; display: grid; place-items: center; box-sizing: border-box; width: 16px; height: 16px; border: 1px solid var(--q-line-2); border-radius: 5px; background: #213158; font-size: 12px; font-weight: 700; line-height: 1; color: var(--fg); }
 .qf-bot .av { display: grid; place-items: center; box-sizing: border-box; width: 32px; height: 32px; border: 2px solid; border-radius: 50%; font-size: 13px; font-weight: 700; letter-spacing: -.02em; }
 .qf-bot .nm { display: grid; min-width: 0; }
 .qf-bot .nm1 { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -314,7 +314,7 @@
   .qf-n { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; }
   .qf-n > .main { display: none; }
   .qf-n > div { display: grid; justify-content: stretch; gap: 0; }
-  .hub-page[data-mode="quant"] > .ph { z-index: 6; background: #0A0F1C; -webkit-backdrop-filter: none; backdrop-filter: none; border-bottom: 1px solid #1E2B4A; }
+  .hub-page[data-mode="quant"] > .ph { z-index: 6; background: #0A0F1C; -webkit-backdrop-filter: none; backdrop-filter: none; border-bottom: 1px solid #213158; }
   .qf-all { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; margin-top: 8px; border: 1px solid var(--q-line); border-radius: 10px; background: none; color: var(--fg); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
   .qf-all:focus-visible { outline: 2px solid var(--q-accent); outline-offset: 2px; }
 }

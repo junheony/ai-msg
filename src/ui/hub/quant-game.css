@@ -77,7 +77,7 @@
 
 /* 카드 상태 연출 */
 .qr-card.qg-live { box-shadow: inset 3px 0 0 var(--q-up); }
-.qr-card.qg-done { opacity: .72; }
+.qr-card.qg-done { color: var(--muted); }
 .qr-card.qg-done .qr-card-head h3::after { content: "끝남"; margin-left: 10px; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 800; color: var(--muted); border: 1px solid var(--q-ctl); vertical-align: 2px; }
 .qg-live-dot { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; letter-spacing: .06em; color: var(--q-on-accent); background: var(--q-up); }
 .qg-live-dot::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--q-on-accent); animation: qg-blink 1s ease-in-out infinite; }
@@ -87,3 +87,6 @@
 @keyframes qg-pop { 0% { transform: scale(.6); opacity: 0; } 70% { transform: scale(1.06); opacity: 1; } 100% { transform: scale(1); } }
 @keyframes qg-flame { 0%, 100% { transform: rotate(-6deg) scale(1); } 50% { transform: rotate(6deg) scale(1.12); } }
 @media (prefers-reduced-motion: reduce) { .qg-board *, .qr-card * { animation: none !important; transition: none !important; } }
+/* pixel pass 2026-12-08: the flame and the count no longer touch (the glyph is taller than its 1.0 line) */
+.qg-streak { gap: 8px; }
+.qg-streak-ic { line-height: 1.25; }

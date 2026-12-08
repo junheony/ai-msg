@@ -57,10 +57,10 @@
 .usage-pop-note.muted { color: var(--faint); }
 
 /* 못 쓰는 곳: a tray let into the panel, the frame's lacquer */
-.usage-pop-out { display: flex; flex-direction: column; margin: 4px -6px 6px; padding: 8px 6px 4px; border-radius: 12px; background: var(--frame, #0D1424); box-shadow: inset 0 1px 2px rgb(0 0 0 / .45), inset 0 0 0 1px rgba(91, 157, 255, .04); }
+.usage-pop-out { display: flex; flex-direction: column; margin: 4px -6px 6px; padding: 8px 6px 4px; border-radius: 12px; background: var(--frame, #0D1424); box-shadow: inset 0 1px 2px rgba(3, 6, 14, .45), inset 0 0 0 1px rgba(91, 157, 255, .04); }
 .usage-pop-out-head { margin: 0 8px 2px; font-size: var(--fs-2xs); font-weight: 600; line-height: 1.6; color: var(--muted); }
 .usage-pop-out .usage-seg-who { color: var(--muted); }
-.usage-pop-out .usage-identity .usage-mark { opacity: .72; }
+.usage-pop-out .usage-identity .usage-mark { color: var(--muted); }
 .usage-strip-pop .usage-pop-seat:is(.lim-spent, .lim-cooldown) .usage-seg-num { color: var(--danger); font-weight: 650; }
 .usage-strip-pop .usage-pop-seat:is(.lim-spent, .lim-cooldown) .usage-seg-bar { background: color-mix(in srgb, var(--danger) 30%, transparent); }
 .usage-strip-pop .usage-pop-seat:is(.lim-spent, .lim-cooldown) .usage-pop-reset { color: var(--fg); }
@@ -96,3 +96,38 @@
   .usage-strip-pop .usage-pop-head, .usage-strip-pop .usage-pop-seat:not(.lim-login) > .usage-seg { grid-template-columns: minmax(0, 1fr) var(--lim-val) var(--lim-reset); }
   .usage-strip-pop .usage-seat-engine { display: none; }
 }
+
+/* ───────── 사용량 색 (오너 12/8 · 회색 전부 없애기): 브랜드 파랑 계열로 한 벌 ─────────
+   막대 채움은 파랑 → 청록(넉넉) · 호박(20% 이하) · 산호(5% 이하), 빈 막대와 카드 테두리는 파랑 잉크, 글자는 --fg/--muted(남색 기운).
+   뜻(20% · 5% 경고)은 그대로, 신호등 초록·노랑·빨강만 브랜드 팔레트로 바꿨다. 값은 ink.css 의 --use-* 토큰. :root:root 로 styles.css 옛 규칙을 이긴다. */
+:root:root .sheet.usage-sheet { background: var(--use-sheet); --sheet-bg: #101A36; box-shadow: inset 1px 0 0 var(--use-card-edge), var(--shadow-lg); }
+:root:root .usage-sheet-legend, :root:root .usage-sheet-note { color: var(--muted); }
+:root:root .usage-seat { background: var(--use-card); box-shadow: inset 0 0 0 1px var(--use-card-edge); }
+:root:root .usage-seat.current { background: var(--use-card); box-shadow: inset 0 0 0 1px var(--use-card-now), 0 0 0 3px var(--accent-soft); }
+:root:root .usage-seat-name { color: var(--fg-strong); }
+:root:root .usage-seat-engine, :root:root .usage-account-badge { color: var(--muted); }
+:root:root .usage-account-badge { background: var(--accent-soft); }
+:root:root .usage-tag { color: var(--muted); box-shadow: inset 0 0 0 1px var(--use-card-edge); }
+:root:root .usage-tag.current, :root:root .usage-tag.next { color: var(--accent); box-shadow: inset 0 0 0 1px var(--use-card-now); background: var(--accent-soft); }
+:root:root .usage-pop-row, :root:root .usage-shared-note { color: var(--muted); }
+:root:root .usage-pop-row b { color: var(--fg); }
+:root:root :is(.usage-strip-pop, .usage-sheet) .usage-seg-reset, :root:root .usage-reset, :root:root .usage-pill-at { color: var(--muted); }
+:root:root .usage-history-toggle { color: var(--link); box-shadow: inset 0 0 0 1px var(--use-card-now); }
+:root:root .usage-history-toggle:hover { background: var(--accent-soft); }
+/* the bars: an indigo track, a brand-blue fill */
+:root:root :is(.usage-seg-bar, .usage-bar) { background: var(--track); }
+:root:root :is(.usage-seg-bar, .usage-bar) > i { background: var(--use-fill-ok); --lvl: #4F8CFF; }
+:root:root .usage-strip-pop .usage-seg-bar > i, :root:root .usage-strip .usage-seg-bar > i { background: var(--use-fill-ok); }
+:root:root :is(.usage-seg.stale:not(.ok, .warn, .danger, .spent, .estimated, .cooldown), .usage-seg.unknown) .usage-seg-bar > i,
+:root:root .usage-row.old:not(.warn, .danger) .usage-bar > i { background: var(--accent-soft); --lvl: #4F8CFF; }
+:root:root :is(.usage-seg.warn, .usage-strip.warn) .usage-seg-bar > i, :root:root .usage-row.warn .usage-bar > i { background: var(--use-fill-warn); --lvl: #FFB347; }
+:root:root :is(.usage-seg:is(.danger, .spent, .cooldown), .usage-strip:is(.danger, .spent, .cooldown)) .usage-seg-bar > i, :root:root .usage-row.danger .usage-bar > i { background: var(--use-fill-bad); --lvl: #FF6B8B; }
+:root:root :is(.usage-seg.spent, .usage-strip.spent) .usage-seg-bar { background: var(--danger-soft); }
+:root:root .usage-row.estimated .usage-bar > i { background: repeating-linear-gradient(135deg, var(--lvl) 0 3px, transparent 3px 6px); }
+/* the numbers */
+:root:root :is(.usage-strip-pop, .usage-sheet, .usage-strip) .usage-seg-num, :root:root .usage-value { color: var(--fg-strong); }
+:root:root :is(.usage-seg.warn, .usage-strip.warn) .usage-seg-num, :root:root .usage-row.warn .usage-value, :root:root .usage-strip-pop .usage-seg.warn .usage-seg-num { color: var(--use-ink-warn); }
+:root:root :is(.usage-seg:is(.danger, .spent, .cooldown), .usage-strip:is(.danger, .spent, .cooldown)) .usage-seg-num, :root:root .usage-row.danger .usage-value, :root:root .usage-strip-pop .usage-seg.danger .usage-seg-num { color: var(--use-ink-bad); }
+:root:root :is(.usage-strip-pop, .usage-sheet) .usage-seg.unknown .usage-seg-num, :root:root .usage-row.none .usage-value, :root:root .usage-value small { color: var(--muted); }
+:root:root .usage-low-dot { background: var(--use-ink-warn); }
+:root:root .usage-low-chip { color: var(--use-ink-warn); }

@@ -164,22 +164,22 @@
 /* ── theme tokens (the whole app, terminal included): the only place colour values are written. Base tokens are re-declared with the hub's derived
    ones (--hub-ok …, --pill-bg) because a var() resolves where it is declared, not where it is read. ── */
 :root[data-hub-theme="glass"] body {
-  --bg: #1d1614; --bg-raised: #241b18; --sidebar: #140e0c; --panel: #28201d;
+  --bg: #0d1424; --bg-raised: #111a2e; --sidebar: #0a0f1c; --panel: #111a2e;
   --hover: rgba(243, 236, 228, .055); --selected: rgba(243, 236, 228, .095); --line: rgba(243, 236, 228, .085); --line-strong: rgba(243, 236, 228, .155); --track: rgba(243, 236, 228, .11);
-  --fg: #e7ded5; --fg-strong: #f3ece4; --muted: #bcaea3; --faint: #a39286;
+  --fg: #c9d6f2; --fg-strong: #f3ece4; --muted: #8faef2; --faint: #a39286;
   --accent: #a8d2ee; --accent-soft: rgba(168, 210, 238, .14); --link: #a8d2ee; --ok: #a8d2ee; --warn: #f0b04a; --danger: #ff7a5c;
   --pill-bg: color-mix(in srgb, var(--fg) 6%, transparent);
   --hub-ok: var(--ok); --hub-warn: var(--warn); --hub-bad: var(--danger); --hub-info: var(--link); --hub-ok-soft: color-mix(in srgb, var(--ok) 15%, transparent); --hub-warn-soft: color-mix(in srgb, var(--warn) 14%, transparent); --hub-bad-soft: color-mix(in srgb, var(--danger) 15%, transparent); --hub-info-soft: color-mix(in srgb, var(--link) 12%, transparent);
-  --glass: rgba(243, 236, 228, .035); --glass-line: rgba(243, 236, 228, .1); --glass-hi: rgba(243, 236, 228, .07); --glass-blur: 0px; --glass-shadow: 0 24px 48px -32px rgba(0, 0, 0, .9);
-  --hub-glow: 0%; --hub-glow-2: 0%; --hub-grain: 0; --hub-head-bg: #1d1614;
-  --gx-surface: #28201d; --gx-edge: rgba(243, 236, 228, .08); --gx-radius: 16px; --gx-blur: 0px;
+  --glass: rgba(243, 236, 228, .035); --glass-line: rgba(243, 236, 228, .1); --glass-hi: rgba(243, 236, 228, .07); --glass-blur: 0px; --glass-shadow: 0 24px 48px -32px rgba(3, 6, 14, .9);
+  --hub-glow: 0%; --hub-glow-2: 0%; --hub-grain: 0; --hub-head-bg: #0d1424;
+  --gx-surface: #111a2e; --gx-edge: rgba(243, 236, 228, .08); --gx-radius: 16px; --gx-blur: 0px;
   --gx-shadow: inset 0 1px 0 rgba(243, 236, 228, .06);
   --gx-ring-glow: rgba(168, 210, 238, .4); --gx-slot: rgba(243, 236, 228, .07);
   --gx-xp-a: #7fb6dc; --gx-xp-b: #cfe5f5; --gx-medal-a: #f2c46d; --gx-medal-b: #c98f2c;
-  --gx-on-fill: #1d1614; --gx-celebrate: #a8d2ee; --gx-flame: #f0b04a; --gx-tick: #f3ece4;
-  --gx-lens: transparent; --gx-lens-hi: transparent; --gx-lens-shade: rgba(0, 0, 0, .45);
+  --gx-on-fill: #0d1424; --gx-celebrate: #a8d2ee; --gx-flame: #f0b04a; --gx-tick: #f3ece4;
+  --gx-lens: transparent; --gx-lens-hi: transparent; --gx-lens-shade: rgba(3, 6, 14, .45);
   /* the terminal's own surfaces in the theme: the owner's bubble, code, the filled send button */
-  --bubble: #33272a; --code-bg: #150f0d; --code-fg: #e6dccf; --btn-primary-bg: #a8d2ee; --btn-primary-fg: #1a1210; --danger-soft: rgba(255, 122, 92, .14);
+  --bubble: #16213a; --code-bg: #0a0f1c; --code-fg: #e6dccf; --btn-primary-bg: #a8d2ee; --btn-primary-fg: #0d1424; --danger-soft: rgba(255, 122, 92, .14);
   --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
 }
 :root[data-hub-theme="arcade"] body {
@@ -189,32 +189,32 @@
   --accent: #a897ff; --accent-soft: rgba(168, 151, 255, .22); --link: #9fd8ff; --ok: #6cc8ff; --warn: #ffc25c; --danger: #ff8a7a;
   --pill-bg: color-mix(in srgb, var(--fg) 8%, transparent);
   --hub-ok: var(--ok); --hub-warn: var(--warn); --hub-bad: var(--danger); --hub-info: var(--link); --hub-ok-soft: color-mix(in srgb, var(--ok) 16%, transparent); --hub-warn-soft: color-mix(in srgb, var(--warn) 16%, transparent); --hub-bad-soft: color-mix(in srgb, var(--danger) 18%, transparent); --hub-info-soft: color-mix(in srgb, var(--link) 14%, transparent);
-  --glass: rgba(189, 179, 230, .07); --glass-line: rgba(168, 151, 255, .24); --glass-hi: rgba(255, 255, 255, .12); --glass-blur: 10px; --glass-shadow: 0 6px 0 #0f0a22;
+  --glass: rgba(189, 179, 230, .07); --glass-line: rgba(168, 151, 255, .24); --glass-hi: rgba(91, 157, 255, .12); --glass-blur: 10px; --glass-shadow: 0 6px 0 #0f0a22;
   --hub-glow: 18%; --hub-glow-2: 10%; --hub-grain: .02; --hub-head-bg: rgba(23, 17, 47, .9);
   --gx-surface: linear-gradient(180deg, #2d2360, #221a47); --gx-edge: rgba(168, 151, 255, .26); --gx-radius: 18px; --gx-blur: 0px;
-  --gx-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), 0 6px 0 #0f0a22, 0 18px 30px -12px rgba(0, 0, 0, .6);
+  --gx-shadow: inset 0 1px 0 rgba(91, 157, 255, .1), 0 6px 0 #0f0a22, 0 18px 30px -12px rgba(3, 6, 14, .6);
   --gx-ring-glow: rgba(108, 200, 255, .5); --gx-slot: #120d28;
   --gx-xp-a: #a897ff; --gx-xp-b: #d38cff; --gx-medal-a: #ffc25c; --gx-medal-b: #ff7f6e;
   --gx-on-fill: #17112f; --gx-celebrate: #6cc8ff; --gx-flame: #ffa94d; --gx-tick: #ffffff;
-  --gx-lens: transparent; --gx-lens-hi: transparent; --gx-lens-shade: rgba(0, 0, 0, .3);
+  --gx-lens: transparent; --gx-lens-hi: transparent; --gx-lens-shade: rgba(3, 6, 14, .3);
   --bubble: #2d2360; --code-bg: #1c1540; --code-fg: #e6dfff; --btn-primary-bg: #6a52dc; --btn-primary-fg: #ffffff; --danger-soft: rgba(255, 138, 122, .15);
   --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
 }
 :root[data-hub-theme="pastel"] body {
-  --bg: #2a221f; --bg-raised: #3a2f2a; --sidebar: #231c1a; --panel: #3a2f2a;
+  --bg: #16213a; --bg-raised: #1b2846; --sidebar: #111a2e; --panel: #1b2846;
   --hover: rgba(255, 236, 220, .06); --selected: rgba(255, 236, 220, .1); --line: rgba(255, 236, 220, .08); --line-strong: rgba(255, 236, 220, .15); --track: rgba(255, 236, 220, .1);
-  --fg: #f7ede4; --fg-strong: #fffaf5; --muted: #ddcec2; --faint: #c4b2a5;
+  --fg: #f7ede4; --fg-strong: #fffaf5; --muted: #c9d6f2; --faint: #c4b2a5;
   --accent: #cbb9ff; --accent-soft: rgba(203, 185, 255, .2); --link: #cbb9ff; --ok: #a9cdf7; --warn: #ffe08f; --danger: #ffa3ae;
   --pill-bg: color-mix(in srgb, var(--fg) 7%, transparent);
   --hub-ok: var(--ok); --hub-warn: var(--warn); --hub-bad: var(--danger); --hub-info: var(--link); --hub-ok-soft: color-mix(in srgb, var(--ok) 16%, transparent); --hub-warn-soft: color-mix(in srgb, var(--warn) 15%, transparent); --hub-bad-soft: color-mix(in srgb, var(--danger) 16%, transparent); --hub-info-soft: color-mix(in srgb, var(--link) 14%, transparent);
   --glass: rgba(255, 236, 220, .05); --glass-line: rgba(255, 236, 220, .1); --glass-hi: rgba(255, 240, 228, .1); --glass-blur: 8px; --glass-shadow: 0 22px 40px -18px rgba(10, 5, 3, .75);
-  --hub-glow: 10%; --hub-glow-2: 6%; --hub-grain: .03; --hub-head-bg: rgba(42, 34, 31, .9);
-  --gx-surface: linear-gradient(180deg, #453832, #3a2f2a); --gx-edge: rgba(255, 236, 220, .06); --gx-radius: 28px; --gx-blur: 0px;
+  --hub-glow: 10%; --hub-glow-2: 6%; --hub-grain: .03; --hub-head-bg: rgba(22, 33, 58, .9);
+  --gx-surface: linear-gradient(180deg, #213158, #1b2846); --gx-edge: rgba(255, 236, 220, .06); --gx-radius: 28px; --gx-blur: 0px;
   --gx-shadow: inset 0 1.5px 0 rgba(255, 240, 228, .1), inset 0 -10px 20px rgba(20, 12, 9, .28), 0 22px 40px -18px rgba(10, 5, 3, .75), 0 3px 8px -2px rgba(10, 5, 3, .35);
-  --gx-ring-glow: rgba(169, 205, 247, .3); --gx-slot: #2f2622;
+  --gx-ring-glow: rgba(169, 205, 247, .3); --gx-slot: #16213a;
   --gx-xp-a: #ffc0a3; --gx-xp-b: #ffe08f; --gx-medal-a: #ffe08f; --gx-medal-b: #ffc0a3;
-  --gx-on-fill: #2a1f1b; --gx-celebrate: #a9cdf7; --gx-flame: #ffc0a3; --gx-tick: #fffaf5;
-  --gx-lens: #3a2f2a; --gx-lens-hi: transparent; --gx-lens-shade: rgba(20, 12, 9, .3);
-  --bubble: #47392f; --code-bg: #312723; --code-fg: #f3e3d6; --btn-primary-bg: #cbb9ff; --btn-primary-fg: #2a1f1b; --danger-soft: rgba(255, 163, 174, .15);
+  --gx-on-fill: #111a2e; --gx-celebrate: #a9cdf7; --gx-flame: #ffc0a3; --gx-tick: #fffaf5;
+  --gx-lens: #1b2846; --gx-lens-hi: transparent; --gx-lens-shade: rgba(20, 12, 9, .3);
+  --bubble: #213158; --code-bg: #16213a; --code-fg: #f3e3d6; --btn-primary-bg: #cbb9ff; --btn-primary-fg: #111a2e; --danger-soft: rgba(255, 163, 174, .15);
   --focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
 }

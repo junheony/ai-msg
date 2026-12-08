@@ -110,7 +110,7 @@ describe('서버 상태 (헬스 워치)', () => {
     expect(fold.querySelector('.ov-health-list li')!.className).toBe('bad');
     expect(fold.querySelector('.ov-health-list')!.textContent).not.toMatch(/GET \/|ERR_/);
     expect(screen.getByTestId('ov-health-raw').textContent).toContain('ERR_TIMEOUT');
-    expect(screen.getByTestId('hub-server').querySelector('summary')!.textContent).toContain('위험 · 점검 3개 · 위험 1 · 주의 1');
+    expect(screen.getByTestId('hub-server').querySelector('summary')!.textContent).toContain('위험 · 위험 1 · 주의 1');
     // the line's sentence is not listed again as the fold's own headline sentence
     expect(screen.getAllByText((_, el) => el?.classList.contains('gl-health-say') ?? false)).toHaveLength(1);
   });
@@ -120,7 +120,8 @@ describe('서버 상태 (헬스 워치)', () => {
     const withDeploy = { ...h!, checks: [...h!.checks, check('deploy', 'ok', '배포 큐', '배포 대기 2건 · 15:12 적용', 'pending 2')] };
     await home(ctlApi(OWNER, { glance: { loop: null, health: withDeploy } }));
     expect(document.body.textContent).toContain('서버 상태');
-    expect(document.body.textContent).toMatch(/점검 \d+개 · 배포 대기 2건 · 15:12 적용/);
+    // owner 2026-12-08: the fold line is the word and the counts only; the 배포 큐 check is listed inside the fold
+    expect(screen.getByTestId('hub-server').querySelector('summary')!.textContent).not.toMatch(/점검 \d+개|갱신/);
   });
 
   it('a watch that stopped writing is 주의, never an old 정상', async () => {

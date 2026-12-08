@@ -110,10 +110,11 @@ describe('hub controls on the 개요', () => {
     view(api, 'home');
     const row = await waitFor(() => { const r = screen.getByTestId('gl-decide').querySelector('[data-decide="lg"]'); if (!r) throw new Error('row'); return r as HTMLElement; });
     expect(within(row).getByTestId('q-then').textContent).toContain('승인하면 영상의 기다리던 작업이 이어져요');
-    expect(within(row).getByTestId('q-undo').textContent).toBe('되돌릴 것 없음');
+    expect(within(row).queryByTestId('q-undo')).toBeNull();
     expect(within(row).queryByTestId('gl-asked')).toBeNull();
     fireEvent.click(within(row).getByRole('button', { name: '왜 정하셔야 하는지 보기' }));
-    expect(within(row).getByTestId('gl-asked').textContent).toMatch(/^요청 · /);
+    // owner 2026-12-08: the opened card has no paragraph either
+    expect(within(row).getByTestId('q-sheet').querySelector('.gl-why, [data-testid="gl-asked"]')).toBeNull();
     localStorage.clear();
   });
 

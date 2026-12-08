@@ -113,9 +113,9 @@
 .sr-fold[open] > :not(summary) { margin: 0 12px 12px; }
 .sr-archive .sr-twrap, .sr-preview .sr-twrap { border: 0; box-shadow: none; }
 .sr-preview { border-style: dashed; margin-top: 8px; }
-.sr-preview .sr-t tr { opacity: .85; }
+.sr-preview .sr-t tr { color: var(--fg); }
 .sr-preview-note { margin-top: 6px; }
-.sr-archive .sr-t tr { opacity: .72; }
+.sr-archive .sr-t tr { color: var(--muted); }
 .sr-tech .sr-two { padding-top: 4px; }
 .sr-cap-snap { flex-basis: 100%; font-size: var(--fs-2xs); color: var(--muted); }
 .sr-cap-snap b { font-family: var(--hub-font); color: var(--fg-strong); font-weight: 500; font-variant-numeric: tabular-nums; }

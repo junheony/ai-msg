@@ -199,7 +199,7 @@
   .fw-fit .fw-price b { font-size: 26px; }
   .fw-fit .fw-price small { margin: 0; }
   .fw-fit .fw-tools button { height: 28px; font-size: var(--fs-sm); }
-  .fw-fit .fw-set { z-index: 4; position: absolute; left: 10px; right: 10px; top: 52px; background: var(--bg); box-shadow: 0 8px 24px rgb(0 0 0 / .25); }
+  .fw-fit .fw-set { z-index: 4; position: absolute; left: 10px; right: 10px; top: 52px; background: var(--bg); box-shadow: 0 8px 24px rgba(3, 6, 14, .25); }
 
   /* 패널: 머리 한 줄 · 히어로 얇게 · 차트(남는 높이 전부) · 상세 막대. 상세를 열면 차트가 줄고 상세 안에서만 스크롤. */
   .fw-fit .fw-panel > * { flex: none; }
@@ -320,7 +320,7 @@
 .fw-stale { flex: 1 1 100%; min-width: 0; font-size: var(--fs-2xs); color: var(--muted); }
 .fw-stale summary { cursor: pointer; width: max-content; }
 .fw-stale .fw-props { margin-top: 4px; }
-.fw-prop.old { opacity: .7; border-left-color: var(--faint); }
+.fw-prop.old { color: var(--muted); border-left-color: var(--faint); }
 
 /* 판단 줄 (legibility 20261117 · 디자인 검수 반영): 상태 칩(28px) + 결론 한 줄(20px/700) → 할 일 한 줄 → 핵심 가격 칩 3개(박스 · 저항 · 지지,
    숫자 16px/700) → 저항 · 지지까지 비용은 접기. 「추정」 글자는 여기 없다(탭 줄의 「추정치 포함」 한 번). */

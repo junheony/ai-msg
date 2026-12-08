@@ -236,7 +236,7 @@
 .lv-up { font-weight: 500; color: var(--muted); }
 .lv-warn { font-size: 14px; font-weight: 700; color: #fff; background: var(--hub-warn); padding: 3px 10px; border-radius: 8px; word-break: keep-all; overflow-wrap: anywhere; }
 .lv-concl { margin: 0; font-size: 19px; font-weight: 700; line-height: 1.4; color: var(--fg-strong); word-break: keep-all; overflow-wrap: anywhere; }
-.lv-card.stale .lv-nums { opacity: .55; }
+.lv-card.stale .lv-nums { color: var(--muted); }
 /* five figures on one row; two columns on a phone with the first (실제 손익) across both, so no tile sits alone */
 .lv-nums { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .lv-nums > .lv-num:first-child { grid-column: 1 / -1; }

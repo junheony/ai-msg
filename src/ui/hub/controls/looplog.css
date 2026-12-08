@@ -3,7 +3,7 @@
    row's right 16px inset sits inside the 112 score track (same look as padding 12 16) so the text column keeps 560px at
    1024: 942 sheet − 48 − 16 − 304 = 574 (with the inset outside the grid it would be 558). */
 .ll {
-  /* 디자이너 색 = ink.css 토큰 (#C9D6F2 · #1E2B4A · #34D399 · #FF6B6B · #FFB020 · 원문 #686f7d 그대로, hover #111821 → frame-raised #111A2E) */
+  /* 디자이너 색 = ink.css 토큰 (#C9D6F2 · #213158 · #34D399 · #FF6B6B · #FFB020 · 원문 #2e4478 그대로, hover #111821 → frame-raised #111A2E) */
   --ll-time: var(--frame-muted); --ll-line: var(--gauge-track); --ll-hover: var(--frame-raised); --ll-raw: var(--log-raw); --ll-up: var(--gauge-ok); --ll-down: var(--gauge-bad); --ll-warn: var(--gauge-warn);
   --ll-pad: 24px;
   box-sizing: border-box; width: auto; max-width: 1200px; min-width: 0;
@@ -65,7 +65,7 @@
 .ll-d.up { color: var(--ll-up); }
 .ll-d.down { color: var(--ll-down); }
 
-/* 자세히: 요약 오른쪽 작은 버튼, 펼치면 원문 로그 12px 고정폭 #686F7D (기본 접힘) — 요약 말줄임은 더보기 몫 */
+/* 자세히: 요약 오른쪽 작은 버튼, 펼치면 원문 로그 12px 고정폭 #2e4478 (기본 접힘) — 요약 말줄임은 더보기 몫 */
 .ll-toggle { height: 22px; padding: 0 2px; border: 0; font: inherit; font-size: 12px; font-weight: 600; line-height: 22px; color: var(--muted); background: none; cursor: pointer; white-space: nowrap; }
 .ll-toggle:hover, .ll-toggle[aria-expanded="true"] { color: var(--fg); }
 .ll-toggle:focus-visible { outline: none; box-shadow: var(--focus); border-radius: 4px; }

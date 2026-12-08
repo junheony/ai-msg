@@ -3,16 +3,13 @@ import { LIMIT_TICK } from '../../shared/hub-game';
 import type { HubGame, HubGameLimit, HubMode, HubResolved, HubStatus } from '../../shared/hub-types';
 import { ChevronRightIcon, ReloadIcon } from './HubIcons';
 import { isTechnical, plain } from './plain';
-import { shownModes, STATE_LABEL, type HubModeKey } from './modes';
+import { shownModes, type HubModeKey } from './modes';
 import { OpsMap, type OpsActions } from './OpsMap';
 import { useOrgFeed } from './orgApi';
 import { opsMapOf, retitleRuns, type OpsAct } from './opsmap';
 import { relTime, spanText, untilTime } from './time';
 import { DAY_MS, modeLabel, isLive, LEAK_SHOWN, leaksOf, markSeen, readDecideHeld, readSeen, sinceOf, standText, writeDecideHeld, writeSeen, type DecideHeld, type Leak } from './briefing';
 import { Glance } from './Glance';
-import { TodayRings } from './game/TodayRings';
-import { StreakStrip } from './game/StreakStrip';
-import { TodayMid } from './game/TodayMid';
 import { DoneHeatmap } from './game/DoneHeatmap';
 import { RecordCard } from './game/RecordCard';
 import { OpsHealth } from './game/OpsHealth';
@@ -23,7 +20,6 @@ import { seatsOf } from './board';
 import { activityVerdict, tabActivityOf } from './tabActivity';
 import { ownerDecisionsOf } from './glance';
 import { overviewBoardOn } from '../features';
-import { InfraStrip } from './InfraStrip';
 import { InfraMap } from './InfraMap';
 import { useInfraState } from './infraApi';
 import { ApprovalInbox, inboxFoldNote } from './controls/Approvals';
@@ -294,7 +290,6 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   const st = ctl?.feed.state ?? null;
   const health = st?.glance?.health ?? null;
   // 배포 큐가 모으는 중이면 접힌 줄에서도 보이게: '배포 대기 n건 · hh:mm 적용' (health/judge.ts 의 문구 그대로)
-  const deployWait = health?.checks.find((c) => c.id === 'deploy' && c.say.startsWith('배포 대기'))?.say ?? null;
   const healthCounts = health ? [['위험', health.checks.filter((c) => c.level === 'bad').length], ['주의', health.checks.filter((c) => c.level === 'warn').length]].filter(([, n]) => n).map(([w, n]) => ` · ${w} ${n}`).join('') : '';
   const { view: infra, retry: retryInfra, attemptAt: infraAt } = useInfraState();
   const { org: orgRead, refresh: refreshOrg } = useOrgFeed();
@@ -367,17 +362,6 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
     if (el instanceof HTMLDetailsElement) el.open = true;
     el?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   };
-  // 구조도 → 상세 카드: open the fold, then bring the machine's own card (or block) into view
-  const openInfraCard = (target: string | null) => {
-    const fold = document.getElementById('ov-fold-infra');
-    if (fold instanceof HTMLDetailsElement) fold.open = true;
-    const go = () => {
-      const el = target ? document.querySelector(`#ov-fold-infra [data-testid="${CSS.escape(target)}"]`) : null;
-      if (el instanceof HTMLDetailsElement) el.open = true;
-      (el ?? fold)?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
-    };
-    requestAnimationFrame(go);
-  };
   // 확인 필요 → one request card: #decide=<id> brings it into view (the pinned card, else its row in 승인함 전체), once
   const loaded = status !== null;
   useEffect(() => {
@@ -413,7 +397,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   const seats = useMemo(() => seatsOf(st, game?.limits, now), [st, game, now]);
 
   return (
-    <div className="hub-page ov" data-testid="hub-overview">
+    <div className="hub-page ov" data-testid="hub-overview" data-refresh={pushOn ? 'push' : 'poll'}>
       {/* 2026-11-16 designer: once the status is in, the time and the refresh sit beside the conclusion (Glance `stamp`) */}
       {!status && (
         <div className="ov-bar">
@@ -424,17 +408,12 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
       {!status && !error && <div className="hub-notice muted hub-loading" role="status">상태를 불러오는 중…</div>}
       {status && (
         <>
-          <InfraMap view={infra} now={now} onOpenCards={openInfraCard} onRetry={retryInfra} attemptAt={infraAt} />
+          <InfraMap view={infra} now={now} onRetry={retryInfra} attemptAt={infraAt} />
           <Glance st={st} feed={ctl?.feed ?? null} runs={runs} now={now} held={held} onHold={hold} onUnhold={unhold}
             onReport={(id) => { const r = runs?.find((x) => x.id === id); if (r) setReport(r); }} onNext={onNext} onOpenInbox={() => openFold('ov-fold-inbox')}
             modes={modes} game={game} onOpenMode={(m) => onOpenMode(m as HubModeKey)}
             {...(act ? { sayOf: (n: number | null) => activityVerdict(act.rows, n), lean: true } : {})}
             stamp={<span className="gl-stamp" title={`${KST.format(now)} 기준${ctl ? '' : ' · 읽기 전용'}`}><time className="num">{HM.format(now)}</time><button type="button" className="gl-reload" onClick={onRefresh} disabled={loading} aria-busy={loading} aria-label="지금 새로고침" title="새로고침"><ReloadIcon /></button></span>} />
-          <div className="gm-today-row" data-testid="gm-today-row">
-            <TodayRings game={game ?? undefined} decided={st?.approvals.decided ?? null} now={now} />
-            {game && <TodayMid game={game} />}
-            {game && <StreakStrip game={game} />}
-          </div>
           {act && <OverviewBoard rows={act.rows} counts={act.counts} seats={seats} now={now} onOpenMode={onOpenMode} />}
           <div className="ov-three ov-rest">
             <LeakBlock leaks={leaks} paused={modes.filter((m) => m.paused)} waits={st?.waits ?? []} now={now} act={leakAct} reportOf={reportOf} onNext={onNext} st={st} old={weeklyOld} />
@@ -460,14 +439,14 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
               </details>
             </div>
           )}
-          <details className="sec ov-fold" id="ov-fold-ops" data-testid="ov-fold-ops">
-            <summary><span className="sec-title">운영 고리</span><span className="n">조직 기록과 허브 기록, 현장별 상태</span></summary>
-            <div className="b"><OpsMap map={map} modes={modes} now={now} fetched={fetched} onOpenMode={onOpenMode} orgLoading={orgRead === undefined} actions={opsActions} onDecide={toDecide} /></div>
-          </details>
           <div className="ov-folds">
+            <details className="sec ov-fold" id="ov-fold-ops" data-testid="ov-fold-ops">
+              <summary><span className="sec-title">운영 고리</span></summary>
+              <div className="b"><OpsMap map={map} modes={modes} now={now} fetched={fetched} onOpenMode={onOpenMode} orgLoading={orgRead === undefined} actions={opsActions} onDecide={toDecide} /></div>
+            </details>
             {st && (
               <details className="sec ov-fold" id="ov-fold-rec" open={recOpen} onToggle={(e) => setRecOpen((e.currentTarget as HTMLDetailsElement).open)}>
-                <summary><span className="sec-title">추천 다음 작업</span><span className="n">원인 조사, 이어서 하기, 결과 확인, 직접 입력</span></summary>
+                <summary><span className="sec-title">추천 다음 작업</span></summary>
                 <div className="b"><Recommendations modes={modes} now={now} focus={focus} /></div>
               </details>
             )}
@@ -491,7 +470,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
             )}
             {game && game.limits.length > 0 && (
               <details className="sec ov-fold" id="ov-fold-limits">
-                <summary><span className="sec-title">계정 한도</span><span className="n">이번 주 사용량, 눈금은 {LIMIT_TICK}%</span></summary>
+                <summary><span className="sec-title">계정 한도</span></summary>
                 <div className="b gx-limits" id="hub-limits"><Limits limits={game.limits} now={now} /></div>
               </details>
             )}
@@ -506,28 +485,18 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
                   </div>
                   <Resolved items={game.resolved} now={now} />
                   <BadgeGrid items={game.achievements} earnedAt={game.badgeEarnedAt} />
-                  <p className="gx-foot">무장애와 해결 기록은 한국 날짜 기준, 최근 90일. 10분 안에 사라진 알림은 해결로 세지 않아요.</p>
                 </div>
               </details>
             )}
             <details className="sec ov-fold" data-testid="hub-server">
-              <summary><span className="sec-title">서버 상태</span><span className="n">{health ? `${health.word} · 점검 ${health.checks.length}개${healthCounts}${deployWait ? ` · ${deployWait}` : ''}` : '점검 기록 없음'} · 갱신 {fetched}</span></summary>
+              <summary><span className="sec-title">서버 상태</span><span className="n">{health ? `${health.word}${healthCounts}` : '—'}</span></summary>
               <div className="b">
                 {health && <HealthChecks h={health} now={now} />}
                 <div className="kv one">
                   <div><span>컴퓨터</span><b>{status.host}</b></div>
                   <div><span>상태 생성</span><b>{relTime(status.generated_at, now)}</b></div>
                   <div><span>마지막 수신</span><b>{fetchedAt ? relTime(new Date(fetchedAt).toISOString(), now) : '—'}</b></div>
-                  <div><span>갱신</span><b>{pushOn ? '변화가 있을 때마다 바로 (15초마다 점검)' : '15초마다 확인'}</b></div>
-                  <div><span>상태 뜻</span><b>{Object.values(STATE_LABEL).join(' / ')}</b></div>
                 </div>
-              </div>
-            </details>
-            <details className="sec ov-fold" id="ov-fold-infra" data-testid="ov-fold-infra">
-              <summary><span className="sec-title">인프라 자세히</span><span className="n">장비별 상세, 내 인프라, AWS 서버</span></summary>
-              <div className="b">
-                <div id="ov-infra-extras" />
-                <InfraStrip view={infra} now={now} />
               </div>
             </details>
           </div>

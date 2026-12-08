@@ -119,9 +119,10 @@ describe('InfraMap (screen)', () => {
   it('first screen: the sentence, the measuring time, every place', () => {
     render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
     const map = screen.getByTestId('infra-map');
-    expect(map.textContent).toContain('리눅스 서버가 꽉 찼어요');
-    expect(screen.getByTestId('im-when').textContent).toMatch(/실측 .*1분 전/);
-    for (const z of [/^집/, /^서울 AWS/, /^Vercel/]) expect(within(map).getByRole('heading', { name: z })).toBeTruthy();
+    // owner 2026-12-08: no sentence — the troubled machine by name and one word, and the read time
+    expect(within(map.querySelector('.im-hot') as HTMLElement).getByRole('button', { name: /리눅스 서버/ })).toBeTruthy();
+    expect(screen.getByTestId('im-when').textContent).toMatch(/^실측 \d/);
+    for (const z of [/^집$/, /^서울 AWS$/, /^Vercel/]) expect(within(map).getByRole('heading', { name: z })).toBeTruthy();
     expect(screen.getByTestId('im-node-quanthub').getAttribute('data-lamp')).toBe('none');
     expect(screen.getByTestId('im-node-quanthub').textContent).toContain('측정');
     expect(map.textContent).toContain('PAPER');
@@ -136,16 +137,17 @@ describe('InfraMap (screen)', () => {
     const t = screen.getByTestId('infra-map').textContent ?? '';
     expect(t).not.toMatch(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b|i-[0-9a-f]{8,}|\.ts\.net|100\.\d+\.\d+/);
   });
-  it('a click opens the machine: what it runs (with its document), live values (with the time), and a way to its card', () => {
+  it('a click opens the machine: key numbers only — no sentences, no sources, no jump to a second copy', () => {
     const open = vi.fn();
     render(<InfraMap view={view()} now={NOW} onOpenCards={open} />);
     fireEvent.click(screen.getByTestId('im-node-linux'));
     const d = screen.getByTestId('im-detail');
-    expect(d.textContent).toContain('구성: 인프라 정리안 12/7 08:45');
-    expect(d.textContent).toMatch(/실측 .*\(1분 전\)/);
-    expect(d.textContent).toContain('오더북 수집 → 리눅스 서버');
-    fireEvent.click(screen.getByTestId('im-open-cards'));
-    expect(open).toHaveBeenCalledWith('ib-card-linux');
+    expect(d.textContent).toMatch(/코어 16/);
+    expect(d.textContent).not.toContain('구성:');
+    expect(d.textContent).not.toContain('→');
+    expect(d.querySelector('p.im-quiet')).toBeNull();
+    expect(screen.queryByTestId('im-open-cards')).toBeNull();
+    expect(open).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('im-node-linux'));
     expect(screen.queryByTestId('im-detail')).toBeNull();
   });
@@ -153,17 +155,16 @@ describe('InfraMap (screen)', () => {
     const open = vi.fn();
     render(<InfraMap view={view()} now={NOW} onOpenCards={open} />);
     fireEvent.click(screen.getByTestId('im-node-hdd'));
-    fireEvent.click(screen.getByTestId('im-open-cards'));
-    expect(open).toHaveBeenCalledWith('ib-backup');
+    expect(screen.getByTestId('im-disks')).toBeTruthy();
     fireEvent.click(screen.getByTestId('im-node-s3'));
     expect(screen.queryByTestId('im-open-cards')).toBeNull();
-    expect(screen.getByTestId('im-detail').textContent).toContain('측정 안 함');
+    expect(screen.getByTestId('im-detail').textContent).not.toMatch(/측정 안 함|않아요|에요/);
   });
   it('error: a banner, and the map still shows the documented layout', () => {
     render(<InfraMap view={null} now={NOW} onOpenCards={() => {}} />);
     const chip = screen.getByTestId('im-unread');
     expect(chip.getAttribute('role')).toBe('status');
-    expect(chip.textContent).toMatch(/실측 못 읽음 · \d\d:\d\d 시도/);
+    expect(chip.textContent).toMatch(/^실측 못 읽음 · \d\d:\d\d/);
     expect(screen.getByTestId('im-node-linux')).toBeTruthy();
     expect(screen.getByTestId('infra-map').getAttribute('data-read')).toBe('error');
     const linux = screen.getByTestId('im-node-linux').textContent ?? '';
@@ -175,11 +176,13 @@ describe('InfraMap (screen)', () => {
   it('stale: a banner that says not to trust the numbers', () => {
     const old = buildInfraView({ doc: doc({ generated_at: iso(60) }), mtimeIso: iso(60), error: null }, none, NOW);
     render(<InfraMap view={old} now={NOW} onOpenCards={() => {}} />);
-    expect(document.querySelector('.im-chipline')?.textContent).toContain('수집기가 멈췄을 수 있어요');
+    const when = screen.getByTestId('im-when');
+    expect(when.getAttribute('data-stale')).toBe('1');
+    expect(when.textContent).toMatch(/멈춤 1시간 전/);
   });
   it('loading: the layout with 읽는 중, no numbers', () => {
     render(<InfraMap view={undefined} now={NOW} onOpenCards={() => {}} />);
-    expect(screen.getByTestId('im-when').textContent).toBe('실측 읽는 중');
+    expect(screen.getByTestId('im-when').textContent).toBe('읽는 중');
     expect(screen.getByTestId('im-node-linux').textContent).toContain('읽는 중');
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -221,21 +224,21 @@ describe('InfraMap v2 (EVO models, NAS shares, backup tables)', () => {
     render(<InfraMap view={view({ nas })} now={NOW} onOpenCards={() => {}} />);
     expect(screen.getByTestId('im-node-nas').textContent).toContain('남은 6.0TB');
     fireEvent.click(screen.getByTestId('im-node-nas'));
-    expect(screen.getByTestId('im-nas').textContent).toContain('연결 끊김');
+    expect([...screen.getByTestId('im-nas').querySelectorAll('tr[data-lamp="warn"]')].map((r) => r.textContent).join('|')).toContain('media');
   });
   it('HDD: tubes say each backup in one word; the panel is two tables with short results and the why folded', () => {
     render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
     const shelf = screen.getByTestId('im-node-hdd').textContent ?? '';
-    expect(shelf).toContain('코드 3');
-    expect(shelf).not.toContain('종료 코드');
+    // owner 2026-12-08: no job words dangling under the sleds — names and fill only; the result is in the opened table
+    expect(shelf).not.toContain('코드 3');
+    expect(shelf).toContain('qbk1');
     fireEvent.click(screen.getByTestId('im-node-hdd'));
     const jobs = screen.getByTestId('im-jobs');
     const cold = within(jobs).getByText('따리 콜드백업').closest('tr')!;
     expect(cold.textContent).toContain('코드 3');
     expect(jobs.textContent).toContain('첫 실행 전');
     expect(screen.getByTestId('im-disks').querySelectorAll('tbody tr').length).toBe(6); // every shelf slot, measured or not
-    expect(screen.getByTestId('im-why-more').hasAttribute('open')).toBe(false);
-    expect(screen.getByTestId('im-why-more').textContent).toContain('종료 코드 3');
+    expect(screen.queryByTestId('im-why-more')).toBeNull();
   });
   it('no addresses reach the screen with NAS shares on it', () => {
     render(<InfraMap view={view({ nas: { as_of: iso(1), ok: true, mounts: [share('archive')] } })} now={NOW} onOpenCards={() => {}} />);
@@ -269,22 +272,12 @@ describe('InfraMap v3 (사양, moving lines, reduced motion)', () => {
     expect(specShort(node(buildInfraMap(view(), NOW), 'nas').def.spec!).known).toContain(NAS_SPEC.model);
     for (const id of ['han', 'bswife', 'watch', 's3']) expect(node(m, id).def.spec).toBeUndefined();
   });
-  it('사양 on the screen: labelled, apart from the measured values, and in full with its source when opened', () => {
+  it('사양 stays off the map and out of the panel (owner 2026-12-08: key numbers only)', () => {
     render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
-    const mac = screen.getByTestId('im-spec-macbook');
-    expect(mac.textContent).toMatch(/^사양M4 Max/);
-    expect(within(screen.getByTestId('im-node-macbook')).getByTestId('im-spec-macbook')).toBe(mac);
-    expect(screen.getByTestId('im-spec-nas').textContent).toContain('DXP4800 Pro');
-    expect(screen.getByTestId('im-spec-nas').textContent).not.toContain('확인 중');
-    expect(screen.queryByTestId('im-spec-han')).toBeNull();
+    expect(screen.queryByTestId('im-spec-macbook')).toBeNull();
+    expect(screen.queryByTestId('im-spec-nas')).toBeNull();
     fireEvent.click(screen.getByTestId('im-node-nas'));
-    const d = screen.getByTestId('im-dspec');
-    expect(d.textContent).toContain('NAS 사양 확인');
-    expect(d.textContent).toContain('12/7 15:04');
-    expect(d.textContent).not.toContain('14:56');
-    expect(d.textContent).toContain('실측 아님');
-    expect(d.querySelectorAll('[data-pending="1"]').length).toBe(0);
-    expect(d.textContent).toContain('43.6TB');
+    expect(screen.queryByTestId('im-dspec')).toBeNull();
   });
   it('flows by state: a warning stays amber, a recent run moves, an old one is quiet, a never-run and a plan are off', () => {
     const m = buildInfraMap(view(), NOW);
@@ -299,19 +292,11 @@ describe('InfraMap v3 (사양, moving lines, reduced motion)', () => {
     // nothing read: nothing moves
     expect(buildInfraMap(null, NOW).flows.some((f) => f.motion === 'live' || f.motion === 'run')).toBe(false);
   });
-  it('the phone list and the key carry the same states; only moving lines get the flow dash', () => {
+  it('no flow list, no legend, no ledger under the map (owner 2026-12-08)', () => {
     render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
-    const rows = [...screen.getByTestId('im-flist').querySelectorAll('li')];
-    // trouble first (cold backup exit 3), then what moves (the measured feeds, the recent MacBook pull)
-    expect(rows[0]!.getAttribute('data-motion')).toBe('warn');
-    expect(rows[0]!.textContent).toMatch(/콜드백업|백업 HDD/);
-    expect(rows.some((r) => r.getAttribute('data-motion') === 'live' && r.textContent!.includes('맥북'))).toBe(true);
-    expect(rows.some((r) => r.getAttribute('data-moving') === '1')).toBe(false);
-    expect(rows.map((r) => r.textContent).join('|')).toContain('리눅스 서버 → 백업 HDD');
-    for (const r of rows) expect(!!r.querySelector('.im-wf')).toBe(r.getAttribute('data-motion') === 'live');
-    const keys = screen.getByTestId('im-fkeys').textContent ?? '';
-    expect(keys).toContain('흐르는 중');
-    expect(keys).toContain('확인');
+    expect(screen.queryByTestId('im-flist')).toBeNull();
+    expect(screen.queryByTestId('im-fkeys')).toBeNull();
+    expect(screen.queryByTestId('im-ledger')).toBeNull();
   });
   it('motion is on by default and off when the reader asks for reduced motion', () => {
     reduce(false);
@@ -340,7 +325,7 @@ describe('InfraMap v4 (lines lead: shapes, labels, the S3 copy moving to the NAS
     expect(flow('bk-s3').say).toContain('NAS 백업 공유');
     render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
     fireEvent.click(screen.getByTestId('im-node-hdd'));
-    expect(screen.getByTestId('im-disks').textContent).toContain('옛 S3 오더북 사본');
+    expect(screen.getByTestId('im-disks').textContent).toContain('qbk5');
     expect(MOVING_SAY).toBe('옮겨 갈 예정');
   });
   it('EVO slots read as words: 슬롯 busy/total', () => {
@@ -353,7 +338,7 @@ describe('InfraMap v4 (lines lead: shapes, labels, the S3 copy moving to the NAS
     expect(node(m, 'nas').def.spec!.src).toMatchObject({ doc: 'NAS 사양 확인', at: '12/7 15:04' });
     render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
     fireEvent.click(screen.getByTestId('im-node-nas'));
-    expect(screen.getByTestId('im-dspec').textContent).toContain('15:04');
+    expect(screen.queryByTestId('im-dspec')).toBeNull();
   });
   it('each kind of machine is drawn with its own silhouette', () => {
     const want: Record<string, string> = { linux: 'core', macbook: 'laptop', macmini: 'mini', nas: 'nas', hdd: 'shelf', obcollector: 'vm', s3: 'bucket', watch: 'rack' };
@@ -406,7 +391,7 @@ describe('InfraMap v5 (Macs as compute, NAS mounts, live desk probe)', () => {
     const plate = screen.getByTestId('im-node-nas').textContent ?? '';
     expect(plate).not.toContain('아직 연결 전');
     fireEvent.click(screen.getByTestId('im-node-nas'));
-    expect(screen.getByTestId('im-nas').textContent).toContain('44');
+    expect(screen.getByTestId('im-nas').textContent).toMatch(/5%.*41\.9TB/);
     expect(screen.queryByTestId('im-nas-plans')).toBeNull();
   });
 
@@ -429,24 +414,34 @@ describe('InfraMap v5 (Macs as compute, NAS mounts, live desk probe)', () => {
     render(<InfraMap view={view({ desk: { as_of: iso(1), ok: true, up: false, reason: '응답 없음' } })} now={NOW} onOpenCards={() => {}} />);
     expect(screen.getByTestId('im-node-vercel:trading-research-desk').getAttribute('data-broken')).toBe('1');
     fireEvent.click(screen.getByTestId('im-node-vercel:trading-research-desk'));
-    expect(screen.getByTestId('im-detail').textContent).toContain('응답 없음');
+    expect(screen.getByTestId('im-detail').textContent).toContain('끊김?');
   });
 
-  it('unmeasured Upbit on the watch rack is a disconnected chip, and line labels sit on a pill', () => {
+  it('업비트 on the watch rack is its DATA (업비트1 데이터 수신 중 / 끊김), never a server health guess', () => {
     render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
     const slot = screen.getByTestId('im-slot-upbit');
-    expect(slot.textContent).toContain('업비트');
-    expect(slot.textContent).toContain('연결 안 됨');
-    expect(slot.querySelector('.im-dot')).toBeNull();
-    expect(slot.querySelector('.im-slot-chip.warn')?.textContent).toBe('연결 안 됨');
+    expect(slot.textContent).toContain('업비트1 데이터');
+    expect(slot.textContent).not.toMatch(/확인 불가|연결 안 됨/);
+    expect(slot.querySelector('.im-dot')).toBeTruthy();
+    const live = buildInfraView({ doc: doc(), mtimeIso: iso(1), error: null }, none, NOW, { upbit1: iso(1) });
+    const off = buildInfraView({ doc: doc(), mtimeIso: iso(1), error: null }, none, NOW, { upbit1: iso(30) });
+    cleanup();
+    render(<InfraMap view={live} now={NOW} onOpenCards={() => {}} />);
+    expect(screen.getByTestId('im-slot-upbit').textContent).toBe('업비트1 데이터 수신 중');
+    expect(screen.getByTestId('im-slot-upbit').getAttribute('data-lamp')).toBe('ok');
+    cleanup();
+    render(<InfraMap view={off} now={NOW} onOpenCards={() => {}} />);
+    expect(screen.getByTestId('im-slot-upbit').textContent).toBe('업비트1 데이터 끊김');
+    expect(screen.getByTestId('im-slot-upbit').getAttribute('data-lamp')).toBe('bad');
     const broken = screen.getByTestId('im-node-vercel:trading-research-desk');
     expect(broken.getAttribute('data-broken')).toBe('0');
   });
-  it('document-only / unread view still shows 업비트 as 연결 안 됨, not a hollow dot', () => {
+  it('document-only / unread view still shows 업비트1 데이터 with a dot and no words', () => {
     render(<InfraMap view={null} now={NOW} onOpenCards={() => {}} />);
     const slot = screen.getByTestId('im-slot-upbit');
     expect(slot.textContent).toContain('업비트');
-    expect(slot.querySelector('.im-slot-chip.warn')?.textContent).toBe('연결 안 됨');
+    expect(slot.querySelector('.im-dot')).toBeTruthy();
+    expect(slot.textContent).not.toContain('연결 안 됨');
   });
 });
 

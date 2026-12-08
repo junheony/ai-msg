@@ -5,12 +5,12 @@
    sheet 24, panel 16, row 8, chip full. Nacre is the one interactive colour; amber and cinnabar are trouble. Loaded last. */
 
 :root {
-  --frame: #140e0c;
-  --frame-raised: #211816;
-  --frame-ink: #f3ece4; --frame-muted: #bcaea3; --frame-faint: #a39286;
+  --frame: #0a0f1c;
+  --frame-raised: #111a2e;
+  --frame-ink: #f3ece4; --frame-muted: #8faef2; --frame-faint: #a39286;
   --sheet-edge: rgba(243, 236, 228, .07);
-  --sheet-cast: 0 0 0 1px var(--sheet-edge), 0 1px 0 rgba(243, 236, 228, .05) inset, 0 40px 90px -50px rgb(0 0 0 / .95);
-  --raise: inset 0 1px 0 rgba(243, 236, 228, .06), 0 1px 0 rgb(0 0 0 / .25);
+  --sheet-cast: 0 0 0 1px var(--sheet-edge), 0 1px 0 rgba(243, 236, 228, .05) inset, 0 40px 90px -50px rgba(3, 6, 14, .95);
+  --raise: inset 0 1px 0 rgba(243, 236, 228, .06), 0 1px 0 rgba(3, 6, 14, .25);
   --nacre-sheen: linear-gradient(118deg, #cfe5f5 0%, #f6efe9 38%, #f0d4cc 55%, #bfdcf1 80%, #cfe5f5 100%);
   --voice: "Hahmlet Variable", "Noto Serif KR", "Nanum Myeongjo", serif;
   --display: var(--voice);
@@ -20,26 +20,26 @@
   --depth: var(--raise);
 }
 :root[data-theme="light"] {
-  --frame: #1e1613; --frame-raised: #2b211d;
-  --sheet-edge: rgba(0, 0, 0, .35);
-  --sheet-cast: 0 0 0 1px rgb(0 0 0 / .4), 0 40px 90px -50px rgb(0 0 0 / .9);
-  --raise: 0 0 0 1px rgba(26, 19, 17, .06), 0 1px 2px rgba(26, 19, 17, .05);
+  --frame: #0d1424; --frame-raised: #16213a;
+  --sheet-edge: rgba(3, 6, 14, .35);
+  --sheet-cast: 0 0 0 1px rgba(3, 6, 14, .4), 0 40px 90px -50px rgba(3, 6, 14, .9);
+  --raise: 0 0 0 1px rgba(13, 20, 36, .06), 0 1px 2px rgba(13, 20, 36, .05);
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
-    --frame: #1e1613; --frame-raised: #2b211d;
-    --sheet-edge: rgba(0, 0, 0, .35);
-    --sheet-cast: 0 0 0 1px rgb(0 0 0 / .4), 0 40px 90px -50px rgb(0 0 0 / .9);
-    --raise: 0 0 0 1px rgba(26, 19, 17, .06), 0 1px 2px rgba(26, 19, 17, .05);
+    --frame: #0d1424; --frame-raised: #16213a;
+    --sheet-edge: rgba(3, 6, 14, .35);
+    --sheet-cast: 0 0 0 1px rgba(3, 6, 14, .4), 0 40px 90px -50px rgba(3, 6, 14, .9);
+    --raise: 0 0 0 1px rgba(13, 20, 36, .06), 0 1px 2px rgba(13, 20, 36, .05);
   }
 }
 
 /* ── the frame: in daylight it stays lacquer, so its children read the night tokens (re-declared: a var() resolves where
    it is declared) ── */
 :root[data-theme="light"] :is(.topbar, .rail) {
-  --bg: #1d1614; --bg-raised: #241b18; --sidebar: #140e0c; --panel: #28201d;
+  --bg: #0d1424; --bg-raised: #111a2e; --sidebar: #0a0f1c; --panel: #111a2e;
   --hover: rgba(243, 236, 228, .07); --selected: rgba(243, 236, 228, .11); --line: rgba(243, 236, 228, .09); --line-strong: rgba(243, 236, 228, .16); --track: rgba(243, 236, 228, .12);
-  --fg: #e7ded5; --fg-strong: #f3ece4; --muted: #bcaea3; --faint: #a39286;
+  --fg: #c9d6f2; --fg-strong: #f3ece4; --muted: #8faef2; --faint: #a39286;
   --accent: #a8d2ee; --accent-soft: rgba(168, 210, 238, .14); --link: #a8d2ee; --ok: #a8d2ee; --warn: #f0b04a; --danger: #ff7a5c;
   --hub-ok: #a8d2ee; --hub-warn: #f0b04a; --hub-bad: #ff7a5c; --hub-info: #a8d2ee;
   --glass: rgba(243, 236, 228, .04); --glass-line: rgba(243, 236, 228, .1); --glass-hi: rgba(243, 236, 228, .06);
@@ -48,9 +48,9 @@
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) :is(.topbar, .rail) {
-    --bg: #1d1614; --bg-raised: #241b18; --sidebar: #140e0c; --panel: #28201d;
+    --bg: #0d1424; --bg-raised: #111a2e; --sidebar: #0a0f1c; --panel: #111a2e;
     --hover: rgba(243, 236, 228, .07); --selected: rgba(243, 236, 228, .11); --line: rgba(243, 236, 228, .09); --line-strong: rgba(243, 236, 228, .16); --track: rgba(243, 236, 228, .12);
-    --fg: #e7ded5; --fg-strong: #f3ece4; --muted: #bcaea3; --faint: #a39286;
+    --fg: #c9d6f2; --fg-strong: #f3ece4; --muted: #8faef2; --faint: #a39286;
     --accent: #a8d2ee; --accent-soft: rgba(168, 210, 238, .14); --link: #a8d2ee; --ok: #a8d2ee; --warn: #f0b04a; --danger: #ff7a5c;
     --hub-ok: #a8d2ee; --hub-warn: #f0b04a; --hub-bad: #ff7a5c; --hub-info: #a8d2ee;
     --glass: rgba(243, 236, 228, .04); --glass-line: rgba(243, 236, 228, .1); --glass-hi: rgba(243, 236, 228, .06);

@@ -66,3 +66,5 @@
 /* 엔진 · 원장 안쪽 머리(원장 · 연구 증빙)는 카드 제목(16)보다 작게 — 14/700 */
 .tr-summary.tc .tr-part-h { font-size: var(--td-fs-body); font-weight: 700; margin-bottom: var(--td-s2); }
 .tr-summary.tc .tr-part-h .tr-note { font-size: var(--td-fs-label); font-weight: 600; }
+/* pixel pass 2026-12-08: the 메모 toggle stays inside its card's edge (no negative pull past the border) */
+.tc-notes > summary { margin-left: 0; padding-inline: 0; }

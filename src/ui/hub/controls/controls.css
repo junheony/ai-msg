@@ -8,14 +8,14 @@
 .hub-main {
   --ctl-r: 6px;
   --ctl-card-r: 12px;
-  --ctl-edge: #1E2B4A;
+  --ctl-edge: #213158;
   --ctl-fill: rgba(91, 157, 255, .05);
   /* BRIEF18: the filled action is the product's one primary button, the same cobalt as the terminal's send */
   --ctl-solid: var(--btn-primary-bg);
   --ctl-solid-fg: var(--btn-primary-fg);
 }
-:root[data-theme="light"] .hub-main { --ctl-edge: rgba(20, 24, 36, .1); --ctl-fill: rgba(20, 24, 36, .03); }
-@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .hub-main { --ctl-edge: rgba(20, 24, 36, .1); --ctl-fill: rgba(20, 24, 36, .03); } }
+:root[data-theme="light"] .hub-main { --ctl-edge: rgba(17, 26, 46, .1); --ctl-fill: rgba(17, 26, 46, .03); }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .hub-main { --ctl-edge: rgba(17, 26, 46, .1); --ctl-fill: rgba(17, 26, 46, .03); } }
 
 /* Buttons */
 .ctl-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 36px; padding: 0 16px; border: 0; border-radius: var(--ctl-r); font-family: var(--font); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; cursor: pointer; transition: background var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease), filter var(--t-fast) var(--ease); }
@@ -211,7 +211,7 @@ details.ctl-inbox-strip > summary.ctl-strip .n { order: 0; flex: 0 1 auto; min-w
 .ctl-done { display: flex; flex-direction: column; gap: 8px; }
 .ctl-done-h { margin: 0; font-size: var(--fs-lg); font-weight: 650; color: var(--fg-strong); overflow-wrap: anywhere; }
 .ctl-viewer { max-width: 920px; }
-.ctl-log { margin: 0; max-height: 64vh; overflow: auto; padding: 14px 16px; border-radius: var(--ctl-r); background: rgba(0, 0, 0, .28); box-shadow: inset 0 0 0 1px var(--ctl-edge); font-family: var(--mono); font-size: var(--fs-xs); line-height: 1.55; white-space: pre-wrap; word-break: break-all; color: var(--fg); }
+.ctl-log { margin: 0; max-height: 64vh; overflow: auto; padding: 14px 16px; border-radius: var(--ctl-r); background: rgba(3, 6, 14, .28); box-shadow: inset 0 0 0 1px var(--ctl-edge); font-family: var(--mono); font-size: var(--fs-xs); line-height: 1.55; white-space: pre-wrap; word-break: break-all; color: var(--fg); }
 .ctl-md { font-size: var(--fs-base); line-height: 1.65; color: var(--fg); overflow-wrap: anywhere; }
 .ctl-md :is(h1, h2, h3) { font-family: var(--font); color: var(--fg-strong); line-height: 1.3; margin: 1.1em 0 .4em; }
 .ctl-md h1 { font-size: var(--fs-hub-row, 20px); }
@@ -219,7 +219,7 @@ details.ctl-inbox-strip > summary.ctl-strip .n { order: 0; flex: 0 1 auto; min-w
 .ctl-md h3 { font-size: var(--fs-base); }
 .ctl-md > :first-child { margin-top: 0; }
 .ctl-md code { font-family: var(--mono); font-size: .88em; padding: 1px 5px; border-radius: 4px; background: var(--ctl-fill); }
-.ctl-md pre { padding: 12px; border-radius: var(--ctl-r); background: rgba(0, 0, 0, .25); overflow: auto; }
+.ctl-md pre { padding: 12px; border-radius: var(--ctl-r); background: rgba(3, 6, 14, .25); overflow: auto; }
 .ctl-md pre code { padding: 0; background: transparent; }
 .ctl-md table { border-collapse: collapse; font-size: var(--fs-sm); display: block; overflow-x: auto; }
 .ctl-md :is(th, td) { padding: 6px 10px; border-bottom: 1px solid var(--line); text-align: left; }

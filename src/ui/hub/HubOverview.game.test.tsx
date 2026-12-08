@@ -104,39 +104,30 @@ describe('HubOverview (BRIEF21: three answers)', () => {
     expect(screen.getByTestId('hub-overview').textContent).not.toMatch(/기타|이름 없는 작업|해당 항목|작업 하나|알림 하나/);
   });
 
-  it('records and limits are folded under the three answers, closed', () => {
+  it('records and limits are folded, closed; the streak strip is off the 개요 (owner 2026-12-08: less is better)', () => {
     show({ ...STATUS, game });
-    const row = screen.getByTestId('gm-today-row');
-    const streak = within(row).getByRole('region', { name: '무장애 연속' });
-    expect(streak.textContent).toContain('12');
-    expect(within(streak).getByRole('list', { name: '최근 7일' }).querySelectorAll('li')).toHaveLength(7);
+    expect(screen.queryByTestId('gm-today-row')).toBeNull();
     const fold = screen.getByText('기록과 업적').closest('details')!;
     expect(fold.open).toBe(false);
     expect(fold.textContent).toMatch(/무장애 \d+일 · 해결 \d+건/);
-    expect(within(fold).queryByRole('region', { name: '무장애 연속' })).toBeNull();
     expect(within(fold).getByRole('list', { name: '해결 기록' }).textContent).toContain('시세 피드 끊김');
     expect(within(fold).getByRole('list', { name: '업적' }).querySelectorAll('li.earned')).toHaveLength(2);
     const limits = screen.getByText('계정 한도').closest('details')!;
     expect(limits.open).toBe(false);
     expect(within(limits).getByRole('meter', { name: 'Claude A 주간 한도' }).getAttribute('aria-valuenow')).toBe('30');
   });
-  it('개요 순서: 인프라 지도, 한눈에, 오늘의 고리+무장애 띠, 팀 표, 기록과 업적, 맨 아래 인프라 자세히', () => {
+  it('개요 순서: 인프라 지도 (한 번만), 한눈에, 팀 표, 기록과 업적 — 인프라 자세히·서버·기기 상태는 없어요', () => {
     show({ ...STATUS, game });
     const root = screen.getByTestId('hub-overview');
     const pos = (el: Element | null) => (el ? [...root.querySelectorAll('*')].indexOf(el) : -1);
-    const map = root.querySelector('[data-testid="infra-map"], .im-map, [data-testid="ov-infra"]');
+    const map = screen.getByTestId('infra-map');
     const glance = screen.getByTestId('ov-glance');
-    const today = screen.getByTestId('gm-today-row');
-    const board = root.querySelector('[data-testid="overview-board"], [data-testid="ov-board"], table.ov-board, [data-testid="tab-activity"]');
     const rec = root.querySelector('#ov-fold-record');
-    const infra = screen.getByTestId('ov-fold-infra');
-    expect(pos(glance)).toBeGreaterThan(pos(map) >= 0 ? pos(map) : -1);
-    expect(pos(today)).toBeGreaterThan(pos(glance));
-    if (board) expect(pos(board)).toBeGreaterThan(pos(today));
-    expect(pos(rec)).toBeGreaterThan(pos(today));
-    expect(pos(infra)).toBeGreaterThan(pos(rec) >= 0 ? pos(rec) : pos(today));
-    expect(infra.querySelector('.sec-title')?.textContent).toBe('인프라 자세히');
-    expect(infra.hasAttribute('open')).toBe(false);
+    expect(pos(glance)).toBeGreaterThan(pos(map));
+    if (rec) expect(pos(rec)).toBeGreaterThan(pos(glance));
+    expect(screen.getAllByTestId('infra-map')).toHaveLength(1);
+    expect(screen.queryByTestId('ov-fold-infra')).toBeNull();
+    expect(root.textContent).not.toMatch(/서버·기기 상태|내 인프라|인프라 자세히/);
   });
   it('같은 제목의 해결 기록은 한 줄로 묶고, 펼치면 건별이 보여요', () => {
     const g = {

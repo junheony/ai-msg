@@ -2,7 +2,7 @@
 .vc { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .vc-l1 { margin: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; line-height: 1.4; }
 .vc-l2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 8px; }
-.vc-m { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--line, rgba(127,127,127,.25)); border-radius: 8px; min-width: 0; }
+.vc-m { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--line, rgba(143, 174, 242, .25)); border-radius: 8px; min-width: 0; }
 .vc-m .k { font-size: var(--fs-2xs); color: var(--muted); overflow-wrap: anywhere; }
 /* 핵심 숫자 18/700 tabular, 보조 줄 13px · 두 줄까지 (나머지는 vc-more 에 접힘). trading-tokens.css 는 이 카드가 직접 불러온다. */
 .vc-m b { font-size: var(--td-fs-key, 18px); font-weight: 700; line-height: 1.35; color: var(--fg-strong); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }

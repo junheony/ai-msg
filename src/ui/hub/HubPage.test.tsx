@@ -361,13 +361,13 @@ describe('HubOverview', () => {
     expect(onOpenMode).toHaveBeenCalledWith('quant');
     // the rest is folded, closed
     expect(screen.getByTestId<HTMLDetailsElement>('hub-server').open).toBe(false);
-    expect(screen.getByText(/변화가 있을 때마다 바로/)).toBeTruthy();
+    expect(screen.queryByText(/변화가 있을 때마다 바로/)).toBeNull(); // owner 2026-12-08: no explanation lines on the 개요
     expect(document.querySelector('form, input, select, textarea')).toBeNull();
   });
 
-  it('says 15초마다 확인 and the stale time when there is no push and the last fetch failed', () => {
+  it('says the stale time when there is no push and the last fetch failed (no 15초마다 sentence)', () => {
     render(<HubOverview status={STATUS} error="HTTP 503" loading={false} fetchedAt={T - 120_000} now={T} pushOn={false} onOpenMode={() => {}} onRefresh={() => {}} />);
-    expect(screen.getByText('15초마다 확인')).toBeTruthy();
+    expect(screen.queryByText('15초마다 확인')).toBeNull();
     expect(screen.getByRole('alert').textContent).toContain('마지막 성공 2분 전');
   });
 });

@@ -121,6 +121,19 @@ describe('buildInfraView', () => {
     expect(by('macbook').online).toBe(false);
     expect(by('macbook').warnings.map((w) => w.kind)).toEqual(['offline']);
   });
+  it('업비트 is read by its data (업비트1 데이터 수신): 수신 중 while the RE collector wrote within 5 minutes, else 끊김 — never 확인 불가', () => {
+    const by = (last: string | null) => buildInfraView(own(1), quant(2), NOW, { upbit1: last }).devices.find((d) => d.id === 'upbit')!;
+    const live = by(new Date(NOW - 60_000).toISOString());
+    expect(live.name).toBe('업비트1 데이터 수신');
+    expect(live.data).toEqual({ lastAt: new Date(NOW - 60_000).toISOString(), live: true });
+    expect(live.memo).toBeNull();
+    expect(live.warnings).toEqual([]);
+    const off = by(new Date(NOW - 30 * 60_000).toISOString());
+    expect(off.data!.live).toBe(false);
+    expect(off.warnings).toEqual([{ kind: 'offline', say: '업비트1 데이터 끊김' }]);
+    expect(by(null).data).toEqual({ lastAt: null, live: false });
+    expect(JSON.stringify(by(null))).not.toContain('확인 불가');
+  });
   it('Quant wins a device once MSG\'s own measurement is stale and Quant\'s is newer', () => {
     const v = buildInfraView(own(30), quant(1), NOW);
     expect(v.devices.find((d) => d.id === 'linux')!.source).toBe('quant');

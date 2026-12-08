@@ -25,7 +25,7 @@
 /* 핵심 숫자는 굵게 (카드가 요약 줄을 대신한다) */
 .bn-mi b { font-weight: 700; }
 
-.bn-stale { opacity: .78; }
+.bn-stale { color: var(--fg); }
 .bn [data-testid="bn-data"] { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 
 /* sub-blocks */

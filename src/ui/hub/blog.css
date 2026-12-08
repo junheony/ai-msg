@@ -60,7 +60,7 @@ a.bl-card:hover { color: var(--accent); }
 .bl-bar-slot { position: relative; flex: 1 1 0; display: flex; align-items: flex-end; min-width: 0; border-radius: 4px 4px 0 0; }
 .bl-bar { display: block; width: 100%; max-width: 40px; margin-inline: auto; border-radius: 4px 4px 0 0; background: var(--accent); }
 .bl-bar-slot:hover .bl-bar, .bl-bar-slot:focus-visible .bl-bar { background: var(--fg-strong); }
-.bl-tip { display: none; position: absolute; bottom: calc(100% - 28px); left: 50%; z-index: 2; transform: translateX(-50%); flex-direction: column; padding: 6px 10px; border-radius: var(--r-row, 8px); background: var(--frame, #0D1424); color: var(--frame-muted, #9DB2DE); font-size: var(--fs-sm, 14px); white-space: nowrap; pointer-events: none; }
+.bl-tip { display: none; position: absolute; bottom: calc(100% - 28px); left: 50%; z-index: 2; transform: translateX(-50%); flex-direction: column; padding: 6px 10px; border-radius: var(--r-row, 8px); background: var(--frame, #0D1424); color: var(--frame-muted, #8FAEF2); font-size: var(--fs-sm, 14px); white-space: nowrap; pointer-events: none; }
 .bl-tip b { font-weight: 600; color: var(--frame-ink, #F4F7FF); font-variant-numeric: tabular-nums; }
 .bl-bar-slot:hover .bl-tip, .bl-bar-slot:focus-visible .bl-tip { display: flex; }
 .bl-axis { display: flex; justify-content: space-between; margin-top: 6px; font-size: var(--fs-sm, 14px); color: var(--muted); font-variant-numeric: tabular-nums; }

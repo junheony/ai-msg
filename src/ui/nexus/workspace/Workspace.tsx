@@ -83,7 +83,7 @@ function useNow(everyMs = 30_000) {
 }
 
 const GRADES = ['A', 'B', 'C', 'D', 'E', 'F'];
-const GRADE_COL: Record<string, string> = { A: '#f85149', B: '#f0883e', C: '#d29922', D: '#9DB2DE', E: '#5A6E9C', F: '#3A4B73' };
+const GRADE_COL: Record<string, string> = { A: '#f85149', B: '#f0883e', C: '#d29922', D: '#8FAEF2', E: '#5A6E9C', F: '#3A4B73' };
 const SEV_KO: Record<string, string> = { critical: '치명', high: '높음', warn: '주의', info: '알림' };
 const sevTone = (s: string | null) => (s === 'critical' || s === 'high' ? 'bad' : s === 'warn' ? 'warn' : 'mut');
 const gradeTone = (g: string | null) => (g === 'A' || g === 'B' ? 'bad' : g === 'C' || g === 'D' ? 'warn' : 'mut');
@@ -593,7 +593,7 @@ function EventsPanel({ d, tc, watchRow, row, now, explorer, chain, sym }: { d: a
   );
 }
 const CAT_KO: Record<string, string> = { cex: '거래소', team: '팀', lock: '락·베스팅', mm: 'MM', insider: '내부자·관련', infra: 'LP·브리지·라우터', contract: '컨트랙트(미상)', unknown: '미분류', unmeasured: '미측정', burn: '소각' };
-const CAT_COL: Record<string, string> = { cex: '#f85149', team: '#58a6ff', lock: '#2f81f7', mm: '#a371f7', insider: '#d29922', infra: '#9DB2DE', contract: '#5A6E9C', unknown: '#3A4B73', unmeasured: 'transparent', burn: '#2A3C66' };
+const CAT_COL: Record<string, string> = { cex: '#f85149', team: '#58a6ff', lock: '#2f81f7', mm: '#a371f7', insider: '#d29922', infra: '#8FAEF2', contract: '#5A6E9C', unknown: '#3A4B73', unmeasured: 'transparent', burn: '#2E4478' };
 function BasketDetail({ b, now }: { b: any; now: number }) {
   const c = b?.coin; if (!c) return <div className="ws-na">바스켓 상세 없음</div>;
   const fv = c.fverdict || {};

@@ -239,7 +239,7 @@
 .ov-ask.one .ov-ask-t .hub-who { margin-right: 6px; }
 .ov-ask.one .ov-ask-t .at { color: var(--faint); font-weight: 400; font-size: var(--fs-2xs); }
 .ov-more.quiet > summary { color: var(--faint); font-size: var(--fs-2xs); }
-.ov-weekly > span.old { opacity: .55; }
+.ov-weekly > span.old { color: var(--muted); }
 .ov-weekly .ov-old { font-style: normal; font-weight: 600; }
 /* 시간이 새는 곳 묶음 (owner, 2026-11-15): one row per cause with its count, the stopped work by name under it */
 .ov-count { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; font-size: var(--fs-2xs, 12px); font-weight: 600; line-height: 18px; color: var(--fg-strong); background: color-mix(in srgb, var(--fg) 10%, transparent); font-variant-numeric: tabular-nums; }
@@ -260,7 +260,7 @@
 .ov-more-btn { justify-self: start; margin-top: 10px; }
 .ov-weekly-old { display: block; }
 .ov-weekly-old > summary { min-height: 28px; }
-.ov-weekly-old > span { display: block; opacity: .6; }
+.ov-weekly-old > span { display: block; color: var(--muted); }
 @media (max-width: 560px) {
   .ov-group-list > li { grid-template-columns: minmax(0, 1fr) auto; }
   .ov-group-list .nm { grid-column: 1 / -1; }

@@ -31,7 +31,7 @@
 .ph .meta { color: var(--faint); }
 .hub-sources > summary { padding: 2px 8px; border-radius: 6px; color: var(--faint); }
 .hub-sources > summary:hover, .hub-sources[open] > summary { background: var(--hover); color: var(--fg); }
-.hub-sources-panel { border-color: var(--line-strong); border-radius: 12px; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: var(--elev-3, 0 12px 32px rgba(0, 0, 0, .3)); }
+.hub-sources-panel { border-color: var(--line-strong); border-radius: 12px; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: var(--elev-3, 0 12px 32px rgba(3, 6, 14, .3)); }
 .pill { height: 30px; padding: 0 12px; border-radius: 8px; border-color: var(--line); }
 .pill.btn { background: transparent; }
 /* "읽기 전용" says what the page is, not something to press: text, not a button shape */
@@ -92,7 +92,7 @@
 .hub-switch { border-color: var(--line); background: transparent; box-shadow: none; border-radius: 8px; }
 .hub-switch.hub-on { border-color: var(--line-strong); }
 .hub-switch-icon { background: transparent; color: var(--accent); }
-.hub-menu { border-color: var(--line-strong); border-radius: 12px; background: var(--panel); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: var(--elev-3, 0 16px 40px rgba(0, 0, 0, .35)); }
+.hub-menu { border-color: var(--line-strong); border-radius: 12px; background: var(--panel); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: var(--elev-3, 0 16px 40px rgba(3, 6, 14, .35)); }
 .hub-mi { border-radius: 8px; }
 .hub-mi-icon { background: transparent; }
 .hub-mi.on .hub-mi-icon, .hub-mi:hover .hub-mi-icon { background: transparent; color: var(--accent); }

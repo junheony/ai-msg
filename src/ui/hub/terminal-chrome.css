@@ -3,7 +3,7 @@
    colour everywhere: a desktop browser that always shows scrollbars drew a thick grey bar beside the session list.
    Loaded last. */
 
-* { scrollbar-width: thin; scrollbar-color: var(--line-strong, rgba(127, 127, 127, .35)) transparent; }
+* { scrollbar-width: thin; scrollbar-color: var(--line-strong, rgba(143, 174, 242, .35)) transparent; }
 
 /* BRIEF 2026-11-09 §1 (+ owner 06:05): the terminal is one more hub page, the same shell to the pixel. The rail is the
    hub's at every width (labelled 작업 공간 / 운영과 제작 / 읽을거리 from 1280px, the icon rail below), the bar is the hub's
