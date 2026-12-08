@@ -99,3 +99,15 @@ export function loadErrorText(e: unknown): string {
   if (/[가-힯]/.test(msg)) return msg;
   return '서버에 연결하지 못했어요. 잠시 뒤 다시 불러와 보세요.';
 }
+
+/**
+ * OPS 가 자기 자료를 못 받았을 때의 주의: 경로(/api/ops)·API·오류 같은 말 없이 쉬운 말로. 원문은 raw 로 돌려줘 툴팁·aria 에만 둔다.
+ * 해당 없으면 null (그대로 plainLine 을 쓴다).
+ */
+export function easyAlert(text: string): { text: string; raw: string } | null {
+  const costs = /^\/api\/ops 응답 없음/.test(text);
+  const printers = /^프린터 상태 응답 없음.*미러 파일 값 표시/.test(text);
+  if (!costs && !printers) return null;
+  if (costs) return { text: 'OPS 자료를 못 받았어요 · 7일 비용을 계산 못 해요', raw: text };
+  return { text: '프린터 상태를 못 받았어요 · 저장해 둔 값을 보여줘요', raw: text };
+}

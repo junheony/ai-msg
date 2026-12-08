@@ -24,7 +24,7 @@ import { factoryFacts, readVideoProject, sfHeader, ShortsFactoryHome, VIDEO_PROJ
 import { ChannelStrip, VideoWall } from './VideoWall';
 import { modeDef, STATE_LABEL, stateClass } from './modes';
 import { decisionOf, headlineOf, kpisOf, metricText } from './modeFacts';
-import { isTechnical, plain, plainLine, saidError } from './plain';
+import { easyAlert, isTechnical, plain, plainLine, saidError } from './plain';
 import { fmtKstFull, relTime } from './time';
 import { liveSrApi, type SrApi } from './sr/api';
 import { SrPaperCard } from './SrPaperCard';
@@ -37,7 +37,8 @@ import { liveBinanceApi, useBinanceFeed, type BinanceApi } from './binance/api';
 import { BinancePanel } from './binance/BinancePanel';
 import { liveRiskApi, useRiskFeed, type RiskApi } from './risk/api';
 import { RiskBar } from './risk/RiskBar';
-import { TabGameHead } from './game/TabGameHead';
+import { OpsPrinterRing, TabGameHead } from './game/TabGameHead';
+import { parseFraction } from './game/tabHead';
 import { HeadChip } from './HeadChip';
 import { rereadHubTabs } from './controls/TabButtons';
 import { UnreadFold, splitKpis } from './unreadKpis';
@@ -171,7 +172,10 @@ export function Lead({ state, headline, decision, compact, strategy, loop }: { s
 
 /** OPS: 읽은 지표만 상자 없이 한 줄(1px 구분선) — 못 읽은 것은 아래 44px 접힘 한 줄로. */
 function OpsKpis({ kpis }: { kpis: HubKpi[] }) {
-  const { read, unread } = splitKpis(kpis);
+  // r12: 가동 프린터는 결론 줄 오른쪽 고리가 말한다 — 같은 숫자를 상자로 또 그리지 않는다 (고리가 못 읽을 때만 상자에 남는다)
+  const { read: all, unread } = splitKpis(kpis);
+  const ringed = all.some((k) => k.label === '가동 프린터' && parseFraction(k.value));
+  const read = ringed ? all.filter((k) => k.label !== '가동 프린터') : all;
   return <>
     {read.length > 0 && <div className="kpis kpis-strip" data-testid="hub-kpis">{read.map((k, i) => <Kpi key={i} k={k} />)}</div>}
     <UnreadFold unread={unread} />
@@ -185,8 +189,11 @@ function OpsVerdict({ mode }: { mode: HubMode }) {
   const decision = decisionOf(mode);
   const next = decision && !isTechnical(decision) && !/^정하실 일 없음/.test(decision) ? ownerText(plain(decision)) : null;
   return <div className={`ops-verdict ${stateClass(mode.state)}`} role="status" data-testid="ops-verdict">
-    <p className="ops-verdict-h">{text}</p>
-    {next && <p className="ops-verdict-d"><span>다음 결정</span> {next}</p>}
+    <div className="ops-verdict-t">
+      <p className="ops-verdict-h">{text}</p>
+      {next && <p className="ops-verdict-d"><span>다음 결정</span> {next}</p>}
+    </div>
+    <OpsPrinterRing mode={mode} />
   </div>;
 }
 
@@ -218,9 +225,10 @@ export function Attention({ alerts, now, who }: { alerts: (HubAlert & { who?: st
   return (
     <ul className="att" aria-label="주의">
       {alerts.map((a, i) => {
-        const p = plainLine(a.text, a.hint);
+        const e = easyAlert(a.text);
+        const p = e ? { text: e.text, hint: a.hint && !isTechnical(a.hint) ? plain(a.hint) : null, detail: null } : plainLine(a.text, a.hint);
         return (
-          <li key={i} className={a.level}>
+          <li key={i} className={a.level} title={e?.raw} aria-label={e ? `${e.text} (${e.raw})` : undefined}>
             <i className={`hub-dot ${a.level}`} />
             <span className="t">
               {who && a.who && (a.onWho ? <button type="button" className="hub-who" onClick={a.onWho}>{a.who}</button> : <b className="hub-who">{a.who}</b>)}

@@ -177,6 +177,17 @@ describe('HubPage template', () => {
     expect(att.textContent).toContain('12분 전');
   });
 
+  it('r12: OPS 가동 프린터는 결론 줄 오른쪽 56px 고리 하나뿐이고 KPI 상자에 또 없다', () => {
+    const base = mode('ops');
+    page('ops', { mode: { ...base, page: { ...base.page!, kpis: [{ label: '오늘 거래량', value: '$1' }, { label: '가동 프린터', value: '2/4' }] } } });
+    const verdict = screen.getByTestId('ops-verdict');
+    expect(verdict.querySelector('.gm-ring.s56')).not.toBeNull();
+    expect(document.querySelectorAll('.gm-ring')).toHaveLength(1);
+    const kpis = screen.getByTestId('hub-kpis').querySelectorAll('.kpi');
+    expect(kpis).toHaveLength(1);
+    expect(screen.getByTestId('hub-kpis').textContent).not.toContain('가동 프린터');
+  });
+
   it('a table section right-aligns numeric columns and colours status words; an empty table says so', () => {
     page('ops');
     const table = screen.getByTestId('hub-sec-table');

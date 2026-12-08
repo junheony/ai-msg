@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isTechnical, loadErrorText, plain, plainLine } from './plain';
+import { easyAlert, isTechnical, loadErrorText, plain, plainLine } from './plain';
 
 describe('plain', () => {
   it('puts units, files, config keys, ports and English enums into words', () => {
@@ -61,5 +61,19 @@ describe('loadErrorText', () => {
   it('says an HTTP call failure in words, the route and urlopen text left for 자세히 (2026-11-18 디자인 린트)', () => {
     expect(plain('ver2 페이퍼 엔진 오류 1건 · BTC 15m: OKX GET failed /api/v5/market/candles error: <urlopen error [Errno 101] Network is unreachable>')).toBe('ver2 페이퍼 엔진 오류 1건 · BTC 15m: OKX 요청 실패');
     expect(plain('OKX GET failed /api/v5/market/candles error')).toBe('OKX 요청 실패');
+  });
+});
+
+describe('easyAlert (OPS 주의: 경로 없이 쉬운 말)', () => {
+  it('/api/ops 응답 없음 → 쉬운 문장, 경로는 raw 에만', () => {
+    const e = easyAlert('/api/ops 응답 없음 · 오류 — 7일 비용 버킷 없음')!;
+    expect(e.text).toBe('OPS 자료를 못 받았어요 · 7일 비용을 계산 못 해요');
+    expect(e.text).not.toMatch(/\/api|오류|버킷/);
+    expect(e.raw).toContain('/api/ops');
+  });
+  it('프린터 상태 응답 없음 (미러 값 표시) 만 바꾸고, 미러도 없을 때는 그대로 둔다', () => {
+    expect(easyAlert('프린터 상태 응답 없음 · 오류 — 미러 파일 값 표시')!.text).toBe('프린터 상태를 못 받았어요 · 저장해 둔 값을 보여줘요');
+    expect(easyAlert('프린터 상태 응답 없음 · 오류')).toBeNull();
+    expect(easyAlert('sub1 하트비트 정지')).toBeNull();
   });
 });

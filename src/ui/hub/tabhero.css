@@ -63,7 +63,11 @@
 .unread-fold li span { font-size: 13px; color: var(--muted); }
 
 /* OPS (r11): 결론 20px 이 맨 위, KPI 는 상자 없이 #0D1424 면 + 1px 구분선, 링 글자 ≥13px */
-.ops-verdict { margin: 0 0 12px; overflow-wrap: anywhere; }
+.ops-verdict { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 12px; overflow-wrap: anywhere; }
+.ops-verdict-t { flex: 1 1 auto; min-width: 0; }
+/* r12: 가동 프린터 고리는 결론 줄 오른쪽 56px 하나. 이름·대수는 결론 글이 이미 말하므로 캡션은 숨기고 aria-label 만 둔다 */
+.ops-verdict .gm-ring { flex: none; margin: 0; }
+.ops-verdict .gm-ring figcaption { display: none; }
 .ops-verdict p { margin: 0; }
 .ops-verdict-h { font-size: 20px; line-height: 28px; font-weight: 600; color: var(--fg-strong); }
 .ops-verdict-d { margin-top: 4px; font-size: 14px; color: var(--fg); }

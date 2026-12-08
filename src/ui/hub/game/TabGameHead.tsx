@@ -28,6 +28,7 @@ function unread(label: string, testId: string, collect?: string[], onRetry?: () 
  * A missing or unreadable metric is a single named 못 읽음 chip (no ring). A real 0 is a dashed ring labelled 0건.
  */
 export function TabGameHead({ mode, view, onRetry, chipInHead }: { mode: HubMode; view?: 'x' | 'telegram'; onRetry?: () => void; /** The 못 읽음 chip + 다시 읽기 live in the header row's one chip (HeadChip), not in this body. */ chipInHead?: boolean }) {
+  if (mode.id === 'ops' && chipInHead) return null; // r12: OPS 의 가동 프린터 고리는 결론 줄 오른쪽(OpsPrinterRing) 한 개뿐
   const body = headOf(mode, view, onRetry, chipInHead ? [] : undefined);
   if (!body) return null;
   return <div className="gm-tabhead" data-testid={`gm-tabhead-${view ?? mode.id}`}>{body}</div>;
@@ -48,6 +49,11 @@ function headOf(mode: HubMode, view: 'x' | 'telegram' | undefined, onRetry?: () 
   if (mode.id === 'video') return videoHead(mode);
   if (mode.id === 'game') return gameHead(mode);
   return null;
+}
+
+/** OPS 결론 줄 오른쪽에 붙는 56px 고리 하나: 가동 프린터. 읽지 못했으면 null (못 읽음 이름은 머리 칩이 말한다). */
+export function OpsPrinterRing({ mode }: { mode: HubMode }) {
+  return <>{opsHead(mode, [])}</>;
 }
 
 function opsHead(mode: HubMode, collect?: string[]) {
