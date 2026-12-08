@@ -30,7 +30,7 @@ describe('parseJsonl / createdFromHead', () => {
 describe('createSrPaperService', () => {
   it('builds both books, both snapshots and the research status from read-only files', async () => {
     const v = await createSrPaperService(deps()).get();
-    expect(v.books.map((b) => b.book)).toEqual(['v1', 'v3a']);
+    expect(v.books.map((b) => b.book)).toEqual(['v1', 'v3a', 'v4', 'crime']);
     expect(v.books[0]).toMatchObject({ journal: true, proposals: 2, filled: 1, pending: 1, sumR: -1.01 });
     expect(v.books[1]).toMatchObject({ journal: false, proposals: 0, filled: 0 });
     expect(v.snapshots.ops).toMatchObject({ name: 'sr_ranges_vpvr_mtf_20261202h.json', createdAt: '2026-12-02T13:07:02.000Z', fromFile: true });
@@ -66,7 +66,7 @@ describe('serveSrPaper', () => {
     await serveSrPaper(createSrPaperService(deps()), 'GET', res as unknown as ServerResponse);
     expect(res.status).toBe(200);
     const j = JSON.parse(res.body) as { books: { book: string }[] };
-    expect(j.books.map((b) => b.book)).toEqual(['v1', 'v3a']);
+    expect(j.books.map((b) => b.book)).toEqual(['v1', 'v3a', 'v4', 'crime']);
     expect(res.body).not.toContain('secret_looking');
     expect(res.headers['cache-control']).toBe('no-store');
   });
@@ -74,5 +74,54 @@ describe('serveSrPaper', () => {
     const res = fakeRes();
     await serveSrPaper(createSrPaperService(deps()), 'POST', res as unknown as ServerResponse);
     expect(res.status).toBe(405);
+  });
+});
+
+describe('createSrPaperService: v4, crime, loop books, runs and loop status', () => {
+  const legRow = (n: number, entry: number) => JSON.stringify({ id: `g-${n}`, book: 'crime', symbol: 'FIGHTUSDT', side: 'short', entry, sl: 0.0289, tp: 0.0209, rr: 0.7 * n, ts_kst: '2026-12-04 09:27 KST', ts_ms: 9 - n, zone_score: 61.2, group: 'g', leg: n, n_legs: 2, fill_expiry_kst: '12/05 09:27 KST', features: { tracker_file: '/home/max/.local/state/x.json' }, radar: { tracker_file: '/home/max/y' }, time_est: { entry: { med_h: 2 }, tp: { med_h: 25 }, sl: { med_h: 35 } } });
+  const more: Record<string, string> = {
+    ...files,
+    '/loop/journal/proposals_v4.jsonl': P('v4a', 'FETUSDT', '2026-12-04 08:00 KST'),
+    '/loop/journal/proposals_crime.jsonl': [legRow(1, 0.0241), legRow(2, 0.0252)].join('\n'),
+    '/loop/journal/runs_v4.jsonl': [JSON.stringify({ note: 'old', ts_kst: 'x' }), JSON.stringify({ note: 'SR sr_ranges_vpvr_mtf_20261204h.json (1h 전 생성) · 후보 0개 · BTC 일봉 47,394 < 200일 이평 70,580 → 롱 금지 (숏만)', ts_kst: '2026-12-04 09:27 KST' })].join('\n'),
+    '/loop/journal/runs_v3a.jsonl': JSON.stringify({ note: 'BTC 일봉 종가 47,394 < 200일 이평 70,580 → 관망', ts_kst: '2026-12-04 09:25 KST' }),
+    '/loop/journal/proposals_v5.jsonl': P('v5a', 'CCCUSDT', '2026-12-04 08:00 KST'),
+    '/loop/loop/books.json': JSON.stringify({ books: { v5: { kind: 'sr', stage: 'forward_trial', base: 'v1', change: { path: 'trend.btc_sma200', from: null, value: 'block_longs_below' }, rules: 'rules_v5.yaml' }, v6: { kind: 'sr', stage: 'retired' } } }),
+    '/loop/loop_status.json': JSON.stringify({ schema: 'sr_loop_status_v1', generated_ms: NOW - 3_600_000, books: [{ book: 'v1', stage: 'control' }], top_cause: { book: 'v1', cause: 'counter_trend', cause_ko: '추세·국면 역행', n: 3, sum_R: -3 }, candidate: { week: '2026-W50', base_book: 'v1', cause: 'counter_trend', change: { path: 'trend.btc_sma200', from: null, value: 'x' }, verdict: 'fail', reason: '학습 게이트 탈락', prereg: 'loop/prereg/zz.json' }, next_step: '다음 주' }),
+  };
+  const d2 = (f: Record<string, string>) => ({ ...deps(), readdir: deps().readdir,
+    stat: async (p: string) => { if (!(p in f)) throw Object.assign(new Error('x'), { code: 'ENOENT' }); return { size: f[p]!.length, mtimeMs: NOW - 3_600_000 }; },
+    readFile: async (p: string) => { if (!(p in f)) throw Object.assign(new Error('x'), { code: 'ENOENT' }); return f[p]!; } });
+  it('shows v1, v3a, v4, crime and the loop-created book, with stages and the run reasons', async () => {
+    const v = await createSrPaperService(d2(more)).get();
+    expect(v.books.map((b) => b.book)).toEqual(['v1', 'v3a', 'v4', 'crime', 'v5']);
+    expect(v.books.map((b) => b.stage)).toEqual(['control', 'parallel', 'parallel', 'parallel', 'forward_trial']);
+    expect(v.books[2]).toMatchObject({ proposals: 1, runNote: '후보 0개 · BTC 일봉 47,394 < 200일 이평 70,580 → 롱 금지 (숏만)', runKst: '2026-12-04 09:27 KST' });
+    expect(v.books[1]!.runNote).toBe('BTC 일봉 종가 47,394 < 200일 이평 70,580 → 관망');
+    expect(v.books[3]).toMatchObject({ proposals: 2, groups: 1 });
+    expect(v.books[3]!.shown[0]).toMatchObject({ score: 61.2, group: 'g', eta: { entryMedH: 2, tpMedH: 25, slMedH: 35 } });
+    expect(v.books[4]).toMatchObject({ proposals: 1 });
+    expect(v.books[4]!.label).toContain('전진 시험'); expect(v.books[4]!.rule).toContain('trend.btc_sma200');
+    expect(v.loop).toMatchObject({ topCause: { cause: '추세·국면 역행' }, candidate: { verdict: 'fail' }, nextStep: '다음 주' });
+    expect(v.notes).toEqual([]);
+  });
+  it('does not leak file names, tracker paths or prereg files to the screen', async () => {
+    const v = await createSrPaperService(d2(more)).get();
+    expect(JSON.stringify({ books: v.books, loop: v.loop, notes: v.notes })).not.toMatch(/tracker_file|\/home|sr_ranges|prereg|\.jsonl|rules_v5/);
+  });
+  it('missing, empty or broken loop files are not errors: no loop, no extra books, no crash', async () => {
+    const bad = { ...files, '/loop/loop_status.json': '{ not json', '/loop/loop/books.json': '[]' };
+    const v = await createSrPaperService(d2(bad)).get();
+    expect(v.loop).toBeNull(); expect(v.books.map((b) => b.book)).toEqual(['v1', 'v3a', 'v4', 'crime']);
+    expect(v.books[2]).toMatchObject({ journal: false, proposals: 0, runNote: null, stage: 'parallel' });
+    expect(v.notes).toEqual([]);
+    const none = await createSrPaperService(d2({})).get();
+    expect(none.books).toHaveLength(4); expect(none.loop).toBeNull(); expect(none.research).toBeNull();
+  });
+  it('the response over HTTP still carries the loop block (no key is stripped as a secret) and keeps GET only', async () => {
+    const res = { status: 0, body: '', headers: {} as Record<string, string | number>, setHeader() { /* */ }, writeHead(s: number, h: Record<string, string | number>) { res.status = s; Object.assign(res.headers, h); }, end(b: string) { res.body = b; } };
+    await serveSrPaper(createSrPaperService(d2(more)), 'GET', res as unknown as ServerResponse);
+    const j = JSON.parse(res.body) as { loop: { topCause: unknown; candidate: { change: string } }; books: { shown: { score: number }[] }[] };
+    expect(j.loop.candidate.change).toBe('trend.btc_sma200: 없음 → x'); expect(j.books[3]!.shown[0]!.score).toBe(61.2);
   });
 });
