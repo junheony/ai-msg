@@ -128,3 +128,5 @@
 .xtg-auto .xtg-auto-more { min-height: 32px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 14px; cursor: pointer; }
 .xtg-auto .xtg-auto-more:hover { text-decoration: underline; }
 .xtg-page > .xtg-inbox { margin-top: 0; }
+/* r13b: 히어로 → 승인함 간격 24px (넓은 화면은 페이지 gap 28px 에서 4px 덜어냄, 720px 이하는 gap 24px 그대로) */
+@media (min-width: 721px) { .xtg-page > .xtg-chans ~ .xtg-inbox { margin-top: -4px; } }
