@@ -5,6 +5,7 @@ import '../hud.css';
 import { haeyo } from '../../../shared/haeyo';
 import type { PipeView, TabRec, TabTimelineItem } from '../../../server/hub/controls/tabnext.types';
 import { CtlConfirm } from './Confirm';
+import { HEAD_CHIP_MODES } from '../HeadChip';
 import { useCtl } from './context';
 import { RunViewer } from './Runs';
 import { TabRunButton, TabRunState, useTab } from './TabButtons';
@@ -170,6 +171,8 @@ export function TabNext({ mode }: { mode: string; now: number }) {
   const { view, error, refresh } = useTab(mode);
   if (!ctl?.feed.api.tab) return null;
   // 실패는 결론보다 작은 한 줄로, 서버가 준 영어 원문(예: not in preview)은 빼고 (ALL-TABS X P0-2)
+  // 못 읽음은 머리 오른쪽 칩 하나가 맡는다 (r11) — 본문에 오류 패널을 또 세우지 않는다
+  if (!view && error && HEAD_CHIP_MODES.has(mode)) return null;
   if (!view) return <section className="tn" data-testid="tab-next" aria-busy="true" data-err={error ? '' : undefined}><p className="tn-now">{error ? (/[가-힣]/.test(error) ? `다음 할 일을 불러오지 못했어요 · ${error}` : '다음 할 일을 불러오지 못했어요') : '다음 할 일을 고르는 중…'}</p></section>;
   return (
     <section className="tn" data-testid="tab-next" data-mode={mode} aria-label="다음 할 일">

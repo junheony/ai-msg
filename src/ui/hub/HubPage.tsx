@@ -40,6 +40,7 @@ import { RiskBar } from './risk/RiskBar';
 import { TabGameHead } from './game/TabGameHead';
 import { HeadChip } from './HeadChip';
 import { rereadHubTabs } from './controls/TabButtons';
+import { UnreadFold, splitKpis } from './unreadKpis';
 import { TradingGlance } from './TradingGlance';
 import { TradingLabMenu } from './TradingLabMenu';
 import { liveEdgeVcApi, useEdgeVcFeed, type EdgeVcApi } from './vc/api';
@@ -166,6 +167,27 @@ export function Lead({ state, headline, decision, compact, strategy, loop }: { s
       {strategy && <LoopLine loop={loop} />}
     </div>
   );
+}
+
+/** OPS: 읽은 지표만 상자 없이 한 줄(1px 구분선) — 못 읽은 것은 아래 44px 접힘 한 줄로. */
+function OpsKpis({ kpis }: { kpis: HubKpi[] }) {
+  const { read, unread } = splitKpis(kpis);
+  return <>
+    {read.length > 0 && <div className="kpis kpis-strip" data-testid="hub-kpis">{read.map((k, i) => <Kpi key={i} k={k} />)}</div>}
+    <UnreadFold unread={unread} />
+  </>;
+}
+
+/** OPS 맨 위 결론 한 줄 (20px): 프린터 2/4 가동 — 멈춘 곳 이름. 머리 칸이 비어 보이던 자리를 이 줄이 대신한다. */
+function OpsVerdict({ mode }: { mode: HubMode }) {
+  const text = ownerText(plain(headlineOf(mode)));
+  if (!text) return null;
+  const decision = decisionOf(mode);
+  const next = decision && !isTechnical(decision) && !/^정하실 일 없음/.test(decision) ? ownerText(plain(decision)) : null;
+  return <div className={`ops-verdict ${stateClass(mode.state)}`} role="status" data-testid="ops-verdict">
+    <p className="ops-verdict-h">{text}</p>
+    {next && <p className="ops-verdict-d"><span>다음 결정</span> {next}</p>}
+  </div>;
 }
 
 export function Kpi({ k }: { k: HubKpi }) {
@@ -619,9 +641,11 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
   ) : (
     <>
       {/* UPDOWN: 손익 요약 · 그래프 · 전략 목록이 본문. 결론 줄 · KPI 카드 · 큰 표는 쓰지 않고, 주의는 있을 때만, 게임 레인 묶음만 아래 접힌 칸으로 */}
-      {mode && !focusTab && !mode.updown && <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} />}
+      {mode && !focusTab && !mode.updown && mode.id !== 'ops' && <Lead state={mode.state} headline={headlineOf(mode)} decision={decisionOf(mode)} />}
       {mode?.updown && <UpdownPaper v={mode.updown} now={now} />}
-      {kpis.length > 0 && !focusTab && !mode?.updown && <div className="kpis" data-testid="hub-kpis">{kpis.map((k, i) => <Kpi key={i} k={k} />)}</div>}
+      {kpis.length > 0 && !focusTab && !mode?.updown && (mode?.id === 'ops'
+        ? <OpsKpis kpis={kpis} />
+        : <div className="kpis" data-testid="hub-kpis">{kpis.map((k, i) => <Kpi key={i} k={k} />)}</div>)}
       {mode && (!mode.updown || mode.alerts.length > 0) && attention(mode)}
       {mode && sections.map((s, i) => (mode.updown && s.kind !== 'group' ? null : <SectionView key={sectionKeys[i]} s={focusTab ? { ...s, open: false } : s} name={mode.name} static={false} />))}
       {mode && !mode.page && Object.keys(mode.metrics).length > 0 && <SectionView s={{ kind: 'kv', title: '지표', open: true, rows: Object.entries(mode.metrics).map(([k, v]) => [k, metricText(v)]) }} name={mode.name} static={false} />}
@@ -654,6 +678,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
             : <button type="button" className="pill btn" onClick={onRefresh} disabled={loading} aria-label="지금 새로고침"><ReloadIcon /> <span className="pill-label">{loading ? '불러오는 중…' : '새로고침'}</span></button>}
         </span>
       </header>
+      {mode?.id === 'ops' && <OpsVerdict mode={mode} />}
       {mode && <TabGameHead mode={mode} view={view} chipInHead onRetry={() => { onRefresh(); rereadHubTabs(); }} />}
       {trading && (
         <nav ref={trTabs} className="sf-tabs tr-tabs" aria-label="트레이딩 보기" data-testid="hub-trading-tabs">

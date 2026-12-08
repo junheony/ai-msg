@@ -61,3 +61,19 @@
 .unread-fold li { display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 8px 0; font-size: 14px; color: var(--fg); }
 .unread-fold li b { color: var(--fg-strong); font-weight: 600; }
 .unread-fold li span { font-size: 13px; color: var(--muted); }
+
+/* OPS (r11): 결론 20px 이 맨 위, KPI 는 상자 없이 #0D1424 면 + 1px 구분선, 링 글자 ≥13px */
+.ops-verdict { margin: 0 0 12px; overflow-wrap: anywhere; }
+.ops-verdict p { margin: 0; }
+.ops-verdict-h { font-size: 20px; line-height: 28px; font-weight: 600; color: var(--fg-strong); }
+.ops-verdict-d { margin-top: 4px; font-size: 14px; color: var(--fg); }
+.ops-verdict-d span { color: var(--muted); font-size: 13px; margin-right: 6px; }
+.hub-page .kpis.kpis-strip { border: 0; border-radius: 0; background: var(--sidebar); display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.hub-page .kpis.kpis-strip .kpi { background: transparent; border: 0; border-left: 1px solid var(--line); border-radius: 0; min-height: 0; }
+.hub-page .kpis.kpis-strip .kpi:first-child { border-left: 0; }
+.gm-ring-v i, .gm-ring.s32 .gm-ring-v { font-size: 13px; }
+@media (max-width: 720px) {
+  .ops-verdict-h { font-size: 18px; line-height: 26px; }
+  .hub-page .kpis.kpis-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hub-page .kpis.kpis-strip .kpi:nth-child(odd) { border-left: 0; }
+}

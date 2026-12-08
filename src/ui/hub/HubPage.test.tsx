@@ -159,8 +159,11 @@ describe('HubPage template', () => {
     page('ops');
     expect(screen.getAllByRole('button', { name: '지금 새로고침' })).toHaveLength(1); // QUANT 밖은 헤더 새로고침 그대로
     expect(document.querySelector('.ph')!.textContent).toContain('마지막 활동');
-    const lead = screen.getByTestId('hub-lead');
+    // r11: OPS 의 결론 줄은 맨 위(머리 칸보다 앞)
+    const lead = screen.getByTestId('ops-verdict');
     expect(lead.className).toContain('warn');
+    expect(document.querySelector('.ph')!.compareDocumentPosition(lead) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId('hub-kpis').classList.contains('kpis-strip')).toBe(true);
     expect(lead.textContent).toContain('프린터 4대 중 3대 가동 · sub1 정지');
     expect(lead.textContent).toContain('다음 결정');
     expect(lead.textContent).toContain('sub1 전원·네트워크 확인');
