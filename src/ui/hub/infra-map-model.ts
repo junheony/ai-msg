@@ -289,10 +289,10 @@ function deviceFigures(d: InfraDevice): Figure[] {
   const out: Figure[] = [];
   const busy = d.load1 !== null && d.cores ? d.load1 / d.cores >= 1.5 : (d.cpuPct ?? 0) >= 95;
   if (d.cpuPct !== null) out.push({ k: 'CPU', v: pct(d.cpuPct), hot: busy });
-  if (d.memAvailGb !== null) out.push({ k: '메모리 남음', v: d.memTotalGb !== null ? `${gb(d.memAvailGb)} / ${gb(d.memTotalGb)}` : gb(d.memAvailGb), hot: d.warnings.some((w) => w.kind === 'memory') });
+  if (d.memAvailGb !== null) out.push({ k: '메모리', v: d.memTotalGb !== null ? `${gb(d.memAvailGb)} / ${gb(d.memTotalGb)}` : gb(d.memAvailGb), hot: d.warnings.some((w) => w.kind === 'memory') });
   if (d.swapPct !== null) out.push({ k: '스왑', v: pct(d.swapPct), hot: d.swapPct >= 80 });
   const live = d.disks.filter((k) => !isBackupMount(k.mount) && k.mount !== '/mnt/t7' && k.usedPct !== null);
-  for (const k of live.slice(0, 3)) out.push({ k: k.mount === '/' || k.mount.startsWith('/ ') ? '시스템 디스크' : k.mount.replace('/mnt/', ''), v: pct(k.usedPct), hot: (k.usedPct ?? 0) > INFRA_DISK_WARN_PCT });
+  for (const k of live.slice(0, 3)) out.push({ k: k.mount === '/' || k.mount.startsWith('/ ') ? '시스템' : k.mount.replace('/mnt/', ''), v: pct(k.usedPct), hot: (k.usedPct ?? 0) > INFRA_DISK_WARN_PCT });
   return out;
 }
 
@@ -303,12 +303,12 @@ function deviceMeters(d: InfraDevice, all: boolean): Meter[] {
   const busy = d.load1 !== null && d.cores ? d.load1 / d.cores >= 1.5 : (d.cpuPct ?? 0) >= 95;
   if (d.cpuPct !== null) out.push({ k: 'CPU', pct: clamp(d.cpuPct), v: pct(d.cpuPct), hot: busy });
   if (d.memAvailGb !== null && d.memTotalGb) {
-    out.push({ k: '메모리 남음', pct: clamp(100 - (d.memAvailGb / d.memTotalGb) * 100), v: gb(d.memAvailGb), hot: d.warnings.some((w) => w.kind === 'memory') });
+    out.push({ k: '메모리', pct: clamp(100 - (d.memAvailGb / d.memTotalGb) * 100), v: gb(d.memAvailGb), hot: d.warnings.some((w) => w.kind === 'memory') });
   }
   if (d.swapPct !== null && (all || d.swapPct >= 80)) out.push({ k: '스왑', pct: clamp(d.swapPct), v: pct(d.swapPct), hot: d.swapPct >= 80 });
   const disks = d.disks.filter((k) => !isBackupMount(k.mount) && k.mount !== '/mnt/t7' && k.usedPct !== null);
   for (const k of disks.slice(0, all ? 3 : 1)) {
-    out.push({ k: k.mount === '/' || k.mount.startsWith('/ ') ? '시스템 디스크' : k.mount.replace('/mnt/', ''), pct: clamp(k.usedPct!), v: pct(k.usedPct), hot: (k.usedPct ?? 0) > INFRA_DISK_WARN_PCT });
+    out.push({ k: k.mount === '/' || k.mount.startsWith('/ ') ? '시스템' : k.mount.replace('/mnt/', ''), pct: clamp(k.usedPct!), v: pct(k.usedPct), hot: (k.usedPct ?? 0) > INFRA_DISK_WARN_PCT });
   }
   return out;
 }

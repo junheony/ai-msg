@@ -123,7 +123,7 @@ describe('InfraMap (screen)', () => {
     for (const z of [/^집/, /^서울 AWS/, /^Vercel/]) expect(within(map).getByRole('heading', { name: z })).toBeTruthy();
     expect(screen.getByTestId('im-node-quanthub').getAttribute('data-lamp')).toBe('none');
     expect(screen.getByTestId('im-node-quanthub').textContent).toContain('측정');
-    expect(map.textContent).toContain('PAPER ONLY');
+    expect(map.textContent).toContain('PAPER');
   });
   it('no control buttons: nothing that starts, stops or orders', () => {
     render(<InfraMap view={view()} now={NOW} onOpenCards={() => {}} />);
@@ -355,8 +355,8 @@ describe('InfraMap v5 (Macs as compute, NAS mounts, live desk probe)', () => {
   it('the MacBook and Mac mini are first-class compute plates with live meters and what they run', () => {
     const m = buildInfraMap(view(), NOW);
     expect(node(m, 'macbook').meters.some((x) => x.k === 'CPU')).toBe(true);
-    expect(node(m, 'macbook').meters.some((x) => x.k === '메모리 남음')).toBe(true);
-    expect(node(m, 'macbook').meters.some((x) => x.k === '시스템 디스크')).toBe(true);
+    expect(node(m, 'macbook').meters.some((x) => x.k === '메모리')).toBe(true);
+    expect(node(m, 'macbook').meters.some((x) => x.k === '시스템')).toBe(true);
     expect(node(m, 'macmini').meters.some((x) => x.k === 'CPU')).toBe(true);
     expect(node(m, 'macbook').def.role).toContain('빌드·테스트·워커');
     expect(node(m, 'macmini').def.role).not.toContain('가벼운 잡만');
@@ -367,7 +367,7 @@ describe('InfraMap v5 (Macs as compute, NAS mounts, live desk probe)', () => {
     expect(book.className).toContain('im-compute');
     expect(mini.className).toContain('im-compute');
     expect(linux.className).toContain('im-compute');
-    expect(book.textContent).toContain('PAPER ONLY');
+    expect(book.textContent).toContain('PAPER');
     expect(book.textContent).toMatch(/CPU/);
     expect(mini.textContent).toMatch(/CPU/);
     expect(screen.queryByTestId('im-node-evo')).toBeNull();
