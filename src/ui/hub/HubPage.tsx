@@ -717,10 +717,10 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
       {labSeg === null && !sub && error && <div className="hub-notice" role="alert">상태를 불러오지 못했어요 · {error}</div>}
       {labSeg === null && !sub && !mode && !error && <div className="hub-notice muted hub-loading" role="status">상태를 불러오는 중…</div>}
       {/* NEXUS 는 승인함을 홈 판정 바로 아래 '승인 N건' 한 줄(정하실 일 · 할 일과 합친 것)로 그린다 — 여기서 또 그리지 않음 */}
-      {acts && !nexus && !quantAlertsLate && view !== 'telegram' && <ApprovalInbox mode={modeKey} now={now} />}
+      {acts && !nexus && !quantAlertsLate && view !== 'telegram' && view !== 'x' && <ApprovalInbox mode={modeKey} now={now} />}
       {factory && mode && (mode.shorts ? <ShortsFactoryHome sf={mode.shorts} now={now} onRefresh={onRefresh} /> : <div className="hub-notice muted" data-testid="sf-absent">Shorts 공장 기록이 아직 이 서버에 없어요. 서버가 업데이트되면 여기에 보여요.</div>)}
       {studio && <GameStudioHome studio={studio} now={now} />}
-      {yapping && mode ? (view === 'x' ? <XTab mode={mode} now={now} /> : view === 'telegram' ? <TelegramTab mode={mode} now={now} inbox={acts && !quantAlertsLate ? <ApprovalInbox mode={modeKey} now={now} /> : undefined} /> : <YappingHome mode={mode} now={now} />) : studio ? (
+      {yapping && mode ? (view === 'x' ? <XTab mode={mode} now={now} inbox={acts && !quantAlertsLate ? <ApprovalInbox mode={modeKey} now={now} /> : undefined} /> : view === 'telegram' ? <TelegramTab mode={mode} now={now} inbox={acts && !quantAlertsLate ? <ApprovalInbox mode={modeKey} now={now} /> : undefined} /> : <YappingHome mode={mode} now={now} />) : studio ? (
         <details className="gs-detail" data-testid="gs-detail">
           <summary>상세 기록</summary>
           <div className="gs-detail-in">{ops}</div>

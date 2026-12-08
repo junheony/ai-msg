@@ -122,3 +122,9 @@
 .xtg-auto-sub { font-size: 14px; line-height: 1.5; color: var(--fg); }
 .xtg-auto a { align-self: flex-start; min-height: 32px; display: inline-flex; align-items: center; color: var(--accent); font-size: 14px; text-decoration: none; }
 @media (min-width: 1100px) { .xtg-herorow { grid-template-columns: minmax(0, 1fr) 320px; } }
+
+/* r13 X: 「상세 ›」 는 자동화 상태 카드 안(1100px 미만에서도 같은 링크). 승인함은 Telegram 과 같이 히어로 아래 44px 한 줄 */
+.xtg-auto .xtg-auto-links { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
+.xtg-auto .xtg-auto-more { min-height: 32px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 14px; cursor: pointer; }
+.xtg-auto .xtg-auto-more:hover { text-decoration: underline; }
+.xtg-page > .xtg-inbox { margin-top: 0; }

@@ -47,10 +47,23 @@ describe('X tab', () => {
     const side = screen.getByTestId('x-auto-status');
     expect(side.parentElement).toBe(screen.getByTestId('x-herorow'));
     expect(side.textContent).toContain('다음 게시 시각 미확인');
+    // r13: 아래쪽 「자동화 상세 · 한도·기록」 줄은 없다 — 카드 안 「상세 ›」 를 눌러야 같은 내용이 열린다
+    expect(screen.queryByTestId('yapping-automation')).toBeNull();
+    fireEvent.click(within(side).getByRole('button', { name: '상세 ›' }));
     const fold = screen.getByTestId('yapping-automation');
+    expect(fold.hasAttribute('open')).toBe(true);
     expect(fold.querySelector('summary')!.textContent).not.toContain('다음 게시');
     expect(fold.querySelector('.yp-status')).toBeNull();
     expect(container.querySelectorAll('[data-testid="x-auto-status"]')).toHaveLength(1);
+  });
+  it('r13: 승인함 슬롯은 히어로 줄 바로 아래(숫자 띠 위) 한 칸, 없으면 그리지 않는다', () => {
+    const { container, rerender } = render(<XTab mode={mode} now={NOW} inbox={<div data-testid="inbox-probe" />} />);
+    const box = screen.getByTestId('inbox-probe').parentElement!;
+    expect(box.className).toBe('xtg-inbox');
+    expect(screen.getByTestId('x-herorow').nextElementSibling).toBe(box);
+    expect(box.nextElementSibling).toBe(screen.getByTestId('x-numbers'));
+    rerender(<XTab mode={mode} now={NOW} />);
+    expect(container.querySelector('.xtg-inbox')).toBeNull();
   });
   it('r12: X 값이 하나도 없을 때의 빈 상태도 히어로 안에서 한 번만', () => {
     render(<XTab mode={{ ...mode, sns: undefined }} now={NOW} />);

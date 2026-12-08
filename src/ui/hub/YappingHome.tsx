@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type SyntheticEvent } from 'react';
 import type { HubAlert, HubKpi, HubMode, HubSection, YappingRising, YappingSummary } from '../../shared/hub-types';
 import { YAPPING_TAB_LABEL, risingPostUrl, yappingRisingTopic, yappingSourceError, yappingSourceLabel } from '../../shared/yapping';
 import { RawNote, YappingSummaryAreas, yappingTime } from './YappingSummary';
@@ -72,26 +72,30 @@ function autoFacts(mode: HubMode, now: number) {
 }
 
 /** X 탭 1440 에서 히어로 오른쪽 320px 열 (그 아래 폭에서는 히어로 아래 한 칸): 자동화 상태 줄. 값은 접힌 블록과 같은 계산. */
-export function XAutoStatus({ mode, now }: { mode: HubMode; now: number }) {
+export function XAutoStatus({ mode, now, detailOpen, onDetail }: { mode: HubMode; now: number; /** r13: 「상세 ›」 — 아래 줄 대신 이 카드 안에서 접힌 자동화 상세를 연다 */ detailOpen?: boolean; onDetail?: () => void }) {
   if (!mode.page) return null;
   const { qt, remaining, next } = autoFacts(mode, now);
   return <aside className="xtg-auto" aria-label="자동화 상태" data-testid="x-auto-status">
     <h3>자동화 상태</h3>
     <p className="xtg-auto-next">{next}</p>
     <p className="xtg-auto-sub">답글 잔여 {remaining === null ? '미보고' : `${count(remaining)}회`}{mode.alerts.length > 0 && ` · 주의 ${mode.alerts.length}건`}</p>
-    {qt && qt.slots.length > 0 && <a href="#yapping-schedule">예약 보기</a>}
+    {(onDetail || (qt && qt.slots.length > 0)) && <p className="xtg-auto-links">
+      {qt && qt.slots.length > 0 && <a href="#yapping-schedule">예약 보기</a>}
+      {onDetail && <button type="button" className="xtg-auto-more" data-testid="x-auto-more" aria-expanded={!!detailOpen} aria-controls="x-auto-detail" onClick={onDetail}>상세 ›</button>}
+    </p>}
   </aside>;
 }
 
 /** 「자동화 상태」: the folded block at the bottom of a tab. `scope` keeps each tab to its own channel's records. */
-export function YappingAutomation({ mode, now, scope = 'all' }: { mode: HubMode; now: number; scope?: 'all' | 'x' | 'telegram' }) {
+export function YappingAutomation({ mode, now, scope = 'all', open, onOpenChange }: { mode: HubMode; now: number; scope?: 'all' | 'x' | 'telegram'; /** r13 X: 열림을 밖(히어로 옆 「상세 ›」)이 쥔다. 닫혀 있으면 아무 줄도 그리지 않는다. */ open?: boolean; onOpenChange?: (open: boolean) => void }) {
   const page = mode.page;
   if (!page) return null;
+  if (open === false) return null;
   const latest = page.sections.filter((s): s is Extract<HubSection, { kind: 'table' }> => s.kind === 'table' && (scope === 'x' ? ['X 최근 게시'] : scope === 'telegram' ? ['Telegram 미러'] : ['X 최근 게시', 'Telegram 미러']).includes(s.title));
   const { qt, remaining, next } = autoFacts(mode, now);
   const failedSources = mode.sources.filter(s => !s.ok).length;
   const tg = scope === 'telegram';
-  return <details className="yp-auto" data-testid="yapping-automation">
+  return <details className="yp-auto" id={open === undefined ? undefined : 'x-auto-detail'} data-testid="yapping-automation" {...(open === undefined ? {} : { open: true, onToggle: (e: SyntheticEvent<HTMLDetailsElement>) => { if (!e.currentTarget.open) onOpenChange?.(false); } })}>
       <summary><span>{scope === 'x' ? '자동화 상세' : '자동화 상태'}</span><span>{tg ? '채널 게시 규칙·검수' : scope === 'x' ? '한도·기록' : next}{mode.alerts.length > 0 && ` · 주의 ${mode.alerts.length}건`}</span></summary>
       <div className="yp-auto-body">
         {!tg && scope !== 'x' && <div className="yp-status"><p>{next}<span>답글 잔여 {remaining === null ? '미보고' : `${count(remaining)}회`}</span></p>{qt && qt.slots.length > 0 && <a href="#yapping-schedule">예약 보기</a>}</div>}

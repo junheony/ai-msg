@@ -126,7 +126,8 @@ export function XHero({ mode, now }: { mode: HubMode; now: number }) {
     empty={{ icon: <XMark />, text: 'X 팔로워 수를 아직 읽지 못했어요.', onRetry: rereadHubTabs }} />;
 }
 
-export function XTab({ mode, now }: { mode: HubMode; now: number }) {
+export function XTab({ mode, now, inbox }: { mode: HubMode; now: number; /** 승인함 한 줄: 히어로 바로 아래 (r13, Telegram 과 같은 순서) */ inbox?: ReactNode }) {
+  const [detail, setDetail] = useState(false);
   const xtg = mode.xtg;
   const unread = !xtg?.ok;
   const lead = xHeadline(mode.sns, xtg?.ok ? xtg.news.length : null);
@@ -135,8 +136,9 @@ export function XTab({ mode, now }: { mode: HubMode; now: number }) {
     {!hideLead && <p className="xtg-lead" role="status" data-testid="x-headline">{lead}</p>}
     <div className="xtg-herorow" data-testid="x-herorow">
       <XHero mode={mode} now={now} />
-      <XAutoStatus mode={mode} now={now} />
+      <XAutoStatus mode={mode} now={now} detailOpen={detail} onDetail={() => setDetail((v) => !v)} />
     </div>
+    {inbox && <div className="xtg-inbox">{inbox}</div>}
     <XNumbers sns={mode.sns} />
     <RecentPosts posts={recentPosts(mode.sns, ['x'])} now={now} title="최근 게시" />
     {/* 결론은 위 머리줄 — 공통 블록은 고정 카드 1장 + 접힘만. 못 읽음은 탭 머리 칩 + 다시 읽기만. */}
@@ -145,7 +147,7 @@ export function XTab({ mode, now }: { mode: HubMode; now: number }) {
     <Work xtg={xtg} now={now} mode={mode} />
     <Watch xtg={xtg} now={now} />
     <details className="xtg-fold" data-testid="x-perf-more"><summary>내 계정 성과 자세히</summary><SnsOverview sns={mode.sns} only="x" titled label="내 계정 성과" /></details>
-    <YappingAutomation mode={mode} now={now} scope="x" />
+    <YappingAutomation mode={mode} now={now} scope="x" open={detail} onOpenChange={setDetail} />
   </div>;
 }
 
