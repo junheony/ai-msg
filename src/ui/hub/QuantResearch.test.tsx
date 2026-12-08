@@ -54,7 +54,7 @@ describe('QuantResearchCards', () => {
     expect(card.querySelector('.qr-bars')?.textContent).toContain('BTC');
     expect(card.querySelector('.qr-bars')?.textContent).toMatch(/21\.0%/);
     expect(card.querySelector('.qr-bars')?.textContent).toContain('대조');
-    const more = card.querySelector('.qr-more') as HTMLDetailsElement;
+    const more = [...card.querySelectorAll('.qr-more')].find((d) => d.querySelector('summary')?.textContent === '자세히') as HTMLDetailsElement;
     expect(more).toBeTruthy();
     expect(more.open).toBe(false);
     expect(more.querySelector('summary')?.textContent).toContain('자세히');

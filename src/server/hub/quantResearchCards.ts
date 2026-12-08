@@ -5,7 +5,7 @@
  * 숫자는 파일에 적힌 값만 옮긴다. 여기서 계산하거나 만들어 내지 않는다.
  */
 import path from 'node:path';
-import type { QrBar, QrCard, QrEvent, QrGame, QrGameKind, QrLight, QrMetric, QrPrec, QrTone, QuantResearchView } from '../../shared/quant-research';
+import type { QrBar, QrCard, QrChip, QrTable, QrEvent, QrGame, QrGameKind, QrLight, QrMetric, QrPrec, QrTone, QuantResearchView } from '../../shared/quant-research';
 import { isObj, scrub, toIso, type HubDeps } from './shared';
 
 export const QR_CARDS_FILE = 'quant-status/research-cards.json';
@@ -91,9 +91,23 @@ function qrEventsOf(o: Record<string, unknown>): QrEvent[] {
   return out;
 }
 
-const QG_KINDS: QrGameKind[] = ['live', 'done', 'roadmap', 'lights', 'missions', 'research', 'none'];
+const QG_KINDS: QrGameKind[] = ['live', 'done', 'roadmap', 'lights', 'missions', 'research', 'strip', 'accounts', 'none'];
 const QG_LIGHTS: QrLight[] = ['green', 'yellow', 'red', 'off'];
 const arr = (v: unknown, n: number): unknown[] => (Array.isArray(v) ? v.slice(0, n) : []);
+
+function qrTableOf(v: unknown): QrTable | null {
+  if (!isObj(v)) return null;
+  const head = arr(v.head, 8).map((x) => text(x, 16)).filter(Boolean);
+  const rows = arr(v.rows, 10).filter(isObj).map((r) => ({
+    label: text(r.label, 24),
+    cells: arr(r.cells, 8).map((x) => text(x, 24)),
+    bar: num(r.bar) === null ? null : Math.max(0, Math.min(100, num(r.bar)!)),
+    spark: arr(r.spark, 14).map((x) => num(x) ?? 0),
+    note: text(r.note, 60),
+  })).filter((r) => r.label);
+  if (!head.length || !rows.length) return null;
+  return { head, rows, foot: text(v.foot, 160) };
+}
 
 /** 게임판 자료: 모양이 맞는 칸만 옮긴다. 숫자를 새로 만들지 않는다. */
 export function qrGameOf(v: unknown): QrGame | null {
@@ -115,6 +129,12 @@ export function qrGameOf(v: unknown): QrGame | null {
     level: num(v.level),
     stages: arr(v.stages, 8).filter(isObj).map((s, i) => ({ n: num(s.n) ?? i + 1, label: text(s.label, 30), state: (s.state === 'done' || s.state === 'now' ? s.state : 'next') as 'done' | 'now' | 'next', note: text(s.note, 60) })).filter((s) => s.label),
     missions: arr(v.missions, 12).filter(isObj).map((m) => ({ label: text(m.label, 80), done: m.done === true })).filter((m) => m.label),
+    chips: arr(v.chips, 6).filter(isObj).map((c): QrChip => ({
+      label: text(c.label, 24), badge: text(c.badge, 10),
+      tone: c.tone === 'ok' || c.tone === 'warn' || c.tone === 'bad' ? c.tone : 'off',
+      today: num(c.today), total: num(c.total), unit: text(c.unit, 4) || '원', sub: text(c.sub, 30),
+    })).filter((c) => c.label),
+    table: qrTableOf(v.table),
     lights: arr(v.lights, 40).filter(isObj).map((l) => ({ label: text(l.label, 30), state: (QG_LIGHTS.includes(l.state as QrLight) ? l.state : 'off') as QrLight, note: text(l.note, 80), main: l.main === true })).filter((l) => l.label),
   };
 }

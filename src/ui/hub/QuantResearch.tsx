@@ -199,30 +199,55 @@ function Events({ events, now, fallback }: { events: QrEvent[]; now: number; fal
   );
 }
 
+/** 일정은 접어 두고, 접힌 줄에 가장 가까운 다음 일정 하나만 보인다. */
+function EventsFold({ events, now, fallback }: { events: QrEvent[]; now: number; fallback: string }) {
+  if (!events?.length) return fallback ? <p className="qr-next"><span className="qr-next-k">다음</span>{fallback}</p> : null;
+  const ordered = sortEvents(events, now);
+  const nxt = ordered.find((e) => eventPhase(e, now, events) !== 'past') ?? ordered[ordered.length - 1]!;
+  return (
+    <details className="qr-more qr-fold">
+      <summary>
+        <span>일정 {events.length}개</span>
+        <span className="qr-fold-hint num">다음 {nxt.at ? kst(nxt.at) : ''} {nxt.label}</span>
+      </summary>
+      <Events events={events} now={now} fallback="" />
+    </details>
+  );
+}
+
 /** 게임판이 이미 크게 보여 주는 숫자는 칸으로 다시 그리지 않는다. */
 const GAME_DUP = /^(실현 손익|최종 손익|오늘 손익|승률|연승|매수 시간)$/;
 
 function ResearchCard({ c, now }: { c: QrCard; now: number }) {
   return (
-    <article className={`qr-card${c.game?.kind === 'live' ? ' qg-live' : c.game?.kind === 'done' ? ' qg-done' : ''}`} data-testid="quant-research-card" data-card={c.id}>
+    <article className={`qr-card${c.game?.kind === 'live' ? ' qg-live' : c.game?.kind === 'done' ? ' qg-done' : ''}${c.game?.kind === 'strip' ? ' qr-strip' : ''}`} data-testid="quant-research-card" data-card={c.id}>
       <div className="qr-card-head">
         <h3>{c.title}</h3>
         {c.game?.kind === 'live' && <span className="qg-live-dot">LIVE</span>}
       </div>
-      {c.period && <p className="qr-period">{c.period}</p>}
-      {meta(c) && <p className="qr-meta">{meta(c)}</p>}
-      {c.conclusion && (
+      {(c.period || meta(c)) && (
+        <p className="qr-sub">
+          {c.period && <span className="qr-period">{c.period}</span>}
+          {meta(c) && <span className="qr-meta">{meta(c)}</span>}
+        </p>
+      )}
+      {c.conclusion && !['strip', 'accounts'].includes(c.game?.kind ?? '') && (
         <p className="qr-conclusion">
           {c.status && <span className={`qr-badge ${c.tone}`}>{c.status}</span>}
           {c.conclusion}
         </p>
       )}
       {c.game && <GameBoard g={c.game} />}
-      {!(c.game && ['roadmap', 'lights', 'missions'].includes(c.game.kind)) && <Metrics metrics={c.game ? c.metrics.filter((m) => !GAME_DUP.test(m.label)) : c.metrics} />}
-      <Bars bars={c.bars} />
-      <Precision rows={c.precision} title={c.precision_title} />
-      <Events events={c.events} now={now} fallback={c.next} />
-      {c.findings?.length > 0 && (
+      {!(c.game && ['roadmap', 'lights', 'missions', 'strip', 'accounts'].includes(c.game.kind)) && <Metrics metrics={c.game ? c.metrics.filter((m) => !GAME_DUP.test(m.label)) : c.metrics} />}
+      {(c.bars?.length > 0 || c.precision?.length > 0) && (
+        <details className="qr-more qr-fold">
+          <summary>표 · 막대 보기</summary>
+          <Bars bars={c.bars} />
+          <Precision rows={c.precision} title={c.precision_title} />
+        </details>
+      )}
+      <EventsFold events={c.events} now={now} fallback={c.next} />
+      {c.findings?.length > 0 && !['missions', 'roadmap'].includes(c.game?.kind ?? '') && (
         <details className="qr-more">
           <summary>자세히</summary>
           <ul className="qr-findings">{c.findings.map((f, i) => <li key={`${c.id}-${i}`}>{f}</li>)}</ul>
