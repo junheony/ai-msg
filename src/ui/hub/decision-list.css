@@ -1,0 +1,27 @@
+/* 개요 결정 목록 하나 — 항목마다 문장 넷 + 버튼 하나 (오너 12/8) */
+.dl { display: grid; gap: 10px; }
+.dl-head { margin: 0; display: flex; align-items: baseline; gap: 6px; font-size: var(--fs-sm); color: var(--muted); }
+.dl-head .dl-h { font-weight: 700; color: var(--fg-strong); }
+.dl-head b { color: var(--fg-strong); font-variant-numeric: tabular-nums; }
+.dl-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.dl-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: start; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel, transparent); }
+.dl-body { min-width: 0; display: grid; gap: 6px; }
+.dl-meta { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; font-size: var(--fs-xs); color: var(--muted); white-space: nowrap; }
+.dl-rank { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--accent-soft); color: var(--fg-strong); font-variant-numeric: tabular-nums; }
+.dl-what { margin: 0; font-size: var(--fs-md, 16px); font-weight: 700; line-height: 1.45; color: var(--fg-strong); overflow-wrap: anywhere; }
+.dl-kv { margin: 2px 0 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 12px; font-size: var(--fs-sm); line-height: 1.5; }
+.dl-kv dt { color: var(--muted); white-space: nowrap; }
+.dl-kv dd { margin: 0; color: var(--fg); overflow-wrap: anywhere; }
+.dl-kv dd[data-missing="1"] { color: var(--warn, var(--accent)); }
+.dl-act { display: flex; justify-content: flex-end; }
+.dl-act .hud-btn { white-space: normal; text-align: center; max-width: 260px; }
+.dl-rest { margin: 0; font-size: var(--fs-xs); color: var(--muted); }
+.dl-detail { margin-top: 6px; padding: 10px 12px; border-radius: 8px; background: var(--accent-soft); font-size: var(--fs-xs); }
+.dl-detail pre { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; color: var(--fg); max-height: 320px; overflow: auto; }
+.dl-viewwhy { margin: 0; color: var(--muted); }
+@media (max-width: 760px) {
+  .dl-item { grid-template-columns: minmax(0, 1fr); }
+  .dl-act { justify-content: flex-start; }
+  .dl-kv { grid-template-columns: minmax(0, 1fr); gap: 0 0; }
+  .dl-kv dd { margin-bottom: 4px; }
+}

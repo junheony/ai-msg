@@ -198,7 +198,7 @@ function tabRow(b: Base, mode: HubMode | null, rs: readonly RunItem[], owner: re
   }
   if (mode?.state === 'warn') {
     const alert = leaks.find((l) => l.kind === 'alert');
-    return row(b, { ...common, state: 'warn', doing: alert?.text ?? causeOf(mode) ?? '원인 기록 없음', drive: (done && driveOfRun(done)) || 'auto', at: alert?.since ?? lastAt, atKind: alert?.since || lastAt ? 'last' : null });
+    return row(b, { ...common, state: 'warn', doing: alert?.text ?? causeOf(mode) ?? '원인 기록 없음', why: alert?.sub ?? (alert ? null : causeOf(mode)), drive: (done && driveOfRun(done)) || 'auto', at: alert?.since ?? lastAt, atKind: alert?.since || lastAt ? 'last' : null });
   }
   if (mode && (mode.state === 'ok' || mode.state === 'idle')) {
     const paused = !!mode.paused;

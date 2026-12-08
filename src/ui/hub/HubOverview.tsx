@@ -197,7 +197,7 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
   // 서버 상태 fold is gone from the 개요: only a real problem (위험) stays, as one chip in the 인프라 head
   const badChecks = health ? health.checks.filter((c) => c.level === 'bad').length : 0;
   const problem = badChecks ? `서버 상태 위험 ${badChecks}` : null;
-  const { view: infra, retry: retryInfra, attemptAt: infraAt } = useInfraState();
+  const { view: infra, retry: retryInfra, attemptAt: infraAt, failed: infraFailed } = useInfraState();
   const { org: orgRead } = useOrgFeed();
   const org = orgRead ?? null;
   const feedRuns = ctl?.feed.runs ?? null;
@@ -276,13 +276,12 @@ export function HubOverview({ status, error, loading, fetchedAt, now, pushOn, on
       {!status && !error && <div className="hub-notice muted hub-loading" role="status">상태를 불러오는 중…</div>}
       {status && (
         <>
-          <InfraMap view={infra} now={now} onRetry={retryInfra} attemptAt={infraAt} problem={problem} />
+          <InfraMap view={infra} now={now} onRetry={retryInfra} attemptAt={infraAt} problem={problem} readFailed={infraFailed} />
           <Glance st={st} feed={ctl?.feed ?? null} runs={runs} now={now} held={held} onHold={hold} onUnhold={unhold}
             onReport={(id) => { const r = runs?.find((x) => x.id === id); if (r) setReport(r); }} onNext={onNext} onOpenInbox={() => openFold('ov-fold-inbox')}
             modes={modes} game={game} onOpenMode={(m) => onOpenMode(m as HubModeKey)}
             {...(act ? { sayOf: (n: number | null) => activityVerdict(act.rows, n), lean: true } : {})}
             stamp={<span className="gl-stamp" title={`${KST.format(now)} 기준${ctl ? '' : ' · 읽기 전용'}`}><time className="num">{HM.format(now)}</time><button type="button" className="gl-reload" onClick={onRefresh} disabled={loading} aria-busy={loading} aria-label="지금 새로고침" title="새로고침"><ReloadIcon /></button></span>} />
-          {st && <ApprovalInbox now={now} top={3} />}
           {act && <OverviewBoard rows={act.rows} counts={act.counts} seats={seats} now={now} onOpenMode={onOpenMode} />}
           <div className="ov-three ov-rest">
             <LeakBlock leaks={leaks} paused={modes.filter((m) => m.paused)} waits={st?.waits ?? []} now={now} act={leakAct} reportOf={reportOf} onNext={onNext} st={st} old={weeklyOld} />
