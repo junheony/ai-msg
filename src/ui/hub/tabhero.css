@@ -93,3 +93,7 @@
   .hub-page .kpis.kpis-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hub-page .kpis.kpis-strip .kpi:nth-child(odd) { border-left: 0; }
 }
+
+/* r13 Telegram: 채널 숫자 아래 7일 구독자 선(높이 32px). 기록이 없으면 이 줄 자체가 없다 */
+.th-spark-row { display: flex; height: 32px; }
+.th-spark-row .th-spark { align-self: flex-start; }

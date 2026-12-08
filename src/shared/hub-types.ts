@@ -215,7 +215,7 @@ export interface SnsChannelPeriod {
   audience: SnsStat;
   views: SnsStat; likes: SnsStat; reposts: SnsStat;
 }
-export interface SnsChannel { id: SnsChannelId; name: string; handle: string; href: string; audienceLabel: string; /** Current follower / subscriber count, null = not collected. */ audienceNow: number | null; periods: Record<SnsPeriod, SnsChannelPeriod> }
+export interface SnsChannel { id: SnsChannelId; name: string; handle: string; href: string; audienceLabel: string; /** Current follower / subscriber count, null = not collected. */ audienceNow: number | null; /** Telegram: subscriber count per KST day, last 7 days oldest first, null = no snapshot that day. Absent = no history was collected (nothing is drawn). */ audienceDays?: (number | null)[]; periods: Record<SnsPeriod, SnsChannelPeriod> }
 export interface SnsPost { id: string; at: string; channel: SnsChannelId; kind: Exclude<SnsKind, 'reply'>; title: string; href: string; /** likes + reposts + replies; null = the channel does not report reactions. */ reactions: number | null; views: number | null; likes: number | null; reposts: number | null }
 export interface SnsTrendPoint { date: string; followers: number | null; views: number | null; posts: number | null }
 export interface SnsPerformance {

@@ -24,6 +24,8 @@ export interface TabHeroProps {
   delta?: HeroDelta | null;
   /** 7 daily values, oldest first; drawn only when 2+ are real */
   spark?: readonly (number | null)[] | null;
+  /** r13: 선을 숫자 옆이 아니라 숫자 줄 아래 한 줄(높이 32px)로. */
+  sparkBelow?: boolean;
   /** one quiet line under the figure (다음 게시 시각 …) */
   sub?: ReactNode;
   /** `big` 40px (default) or `mid` 24px for the smaller sibling */
@@ -68,8 +70,9 @@ export function TabHero(p: TabHeroProps) {
       <span className="th-lab">{p.label}</span>
       {p.asOf && <time className="th-ago" dateTime={p.asOf}>{relTime(p.asOf, p.now)} 값</time>}
       {p.delta && <span className="th-chg" data-dir={p.delta.value > 0 ? 'up' : p.delta.value < 0 ? 'down' : 'flat'}>{signText(p.delta.value)}<span>{p.delta.label ?? '7일'}</span></span>}
-      <Spark values={p.spark} label={`${p.label} 최근 7일`} />
+      {!p.sparkBelow && <Spark values={p.spark} label={`${p.label} 최근 7일`} />}
     </div>
+    {p.sparkBelow && <div className="th-spark-row"><Spark values={p.spark} label={`${p.label} 최근 7일`} /></div>}
     {p.sub && <p className="th-sub">{p.sub}</p>}
   </section>;
 }

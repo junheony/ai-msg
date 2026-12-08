@@ -120,7 +120,10 @@ export function buildSns({ raw, reason = null, subs, daily, now }: SnsInput): Sn
     const days = c.id === 'x' ? followerDays : subDays(c.handle);
     const latest = [...days].sort(([a], [b]) => b.localeCompare(a))[0]?.[1] ?? null;
     const periods = Object.fromEntries(SNS_PERIODS.map((p) => [p.id, c.id === 'x' ? xPeriod(raw, days, now, p.id) : tgPeriod(raw, c.handle, days, now, p.id)])) as Record<SnsPeriod, SnsChannelPeriod>;
-    return { ...c, audienceNow: latest, periods };
+    // 7일 구독자 기록(텔레그램만): 실제 스냅샷이 있는 날만 값, 나머지는 null. 값이 2개 미만이면 필드를 두지 않는다.
+    const last7 = Array.from({ length: 7 }, (_, i) => days.get(yappingDateKst(now - (6 - i) * DAY)) ?? null);
+    const audienceDays = c.id !== 'x' && last7.filter((v) => v !== null).length >= 2 ? { audienceDays: last7 } : {};
+    return { ...c, audienceNow: latest, ...audienceDays, periods };
   });
   const window30 = now - 30 * DAY;
   const xPosts: SnsPost[] = (raw?.xPosts ?? []).filter((p) => t(p.at) >= window30 && !/^RT @/.test(p.text)).map((p) => ({

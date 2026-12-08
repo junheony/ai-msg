@@ -145,6 +145,23 @@ describe('Telegram tab', () => {
     fireEvent.click(within(agg).getByRole('button', { name: '코인' }));
     expect(within(agg).getAllByRole('listitem')).toHaveLength(1);
   });
+  it('r13: 7일 구독자 기록이 있는 채널만 숫자 아래에 32px 선을 그린다, 없으면 그리지 않는다', () => {
+    const DAY = 86_400_000;
+    const subs = [6, 4, 2, 0].map((back, i) => ({ at: new Date(NOW - back * DAY).toISOString(), channel: '@cblaboratory', count: 700 + i * 20 }));
+    const withSubs = buildSns({ raw, subs: [...subs, { at: new Date(NOW).toISOString(), channel: '@blockschool', count: 470 }], daily: [], now: NOW });
+    const lab = withSubs.channels.find((c) => c.id === 'tg-lab')!;
+    expect(lab.audienceDays).toEqual([700, null, 720, null, 740, null, 760]);
+    expect(withSubs.channels.find((c) => c.id === 'tg-school')!.audienceDays).toBeUndefined(); // 값 1개 = 선이 안 된다
+    render(<TelegramTab mode={{ ...mode, sns: withSubs }} now={NOW} />);
+    const labCard = screen.getByTestId('tg-chan-tg-lab');
+    const svg = labCard.querySelector('.th-spark-row svg.th-spark')!;
+    expect(svg.getAttribute('height')).toBe('32');
+    expect(labCard.querySelector('.th-fig .th-spark')).toBeNull(); // 숫자 옆이 아니라 아래
+    expect(screen.getByTestId('tg-chan-tg-school').querySelector('.th-spark')).toBeNull();
+    cleanup();
+    render(<TelegramTab mode={mode} now={NOW} />);
+    expect(screen.getByTestId('tg-channels').querySelector('.th-spark')).toBeNull();
+  });
   it('shows only the Telegram cards in 채널 성과, without 수집 전 · 집계 중 rows', () => {
     render(<TelegramTab mode={mode} now={NOW} />);
     const chans = screen.getByTestId('tg-channels');

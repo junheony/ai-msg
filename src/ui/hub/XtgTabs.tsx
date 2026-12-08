@@ -255,7 +255,7 @@ export function TgChannels({ sns, now }: { sns?: SnsPerformance; now: number }) 
     </article>;
     return <TabHero key={c.id} testId={`tg-chan-${c.id}`} size={i === 0 ? 'big' : 'mid'} mark={<TgMark />} name={chanTitle(c)}
       handle={<a href={c.href} target="_blank" rel="noopener noreferrer" aria-label={`텔레그램 ${c.handle}`}>텔레그램 · {c.handle}</a>} label={c.audienceLabel || '구독자'} value={c.audienceNow}
-      asOf={sns?.asOf ?? null} now={now} delta={chg === null ? null : { value: chg }}
+      asOf={sns?.asOf ?? null} now={now} delta={chg === null ? null : { value: chg }} spark={c.audienceDays ?? null} sparkBelow
       sub={posts !== null ? `최근 7일 올린 글 ${posts.toLocaleString('ko-KR')}건` : undefined} />;
   })}</section>;
 }
