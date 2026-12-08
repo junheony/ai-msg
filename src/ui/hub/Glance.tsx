@@ -15,6 +15,8 @@ import { DoneGauge, LiveRail, Ic, LiveTicker, TickLine, LoopRing, QuestRest, SHA
 import { hubModeOf } from '../../shared/run-hub-mode';
 import { consequenceOf, type Consequence } from '../../shared/consequence';
 import { autoDoneOf, tallyOf } from '../../shared/health-view';
+import { DecisionList } from './DecisionList';
+import { decisionsOf, type DecisionLine } from './decisionClarity';
 import './glance.css';
 import './hud.css';
 import { publishLive } from './liveRings';
@@ -57,6 +59,7 @@ const FLOW_CHIP: Record<FlowChip, { tone: string; why: string }> = {
 
 type Ask =
   | { kind: 'approve'; d: OwnerDecide }
+  | { kind: 'approve-line'; line: DecisionLine }
   | { kind: 'rerun'; r: FlowRow }
   | { kind: 'stop'; r: FlowRow };
 
@@ -82,6 +85,8 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
 }) {
   const api = feed?.api ?? null;
   const decide = useMemo(() => ownerDecisionsOf(st, held), [st, held]);
+  // 개요 결정 목록 하나 (오너 12/8): OPS 막힘 카드와 승인 대기를 합쳐, 항목마다 무슨 일·왜·왜 자동 아님·승인하면 + 버튼 하나
+  const decisions = useMemo(() => (st ? decisionsOf(st.approvals.pending, now) : null), [st, now]);
   const tg = useMemo(() => tgSyncOf(st, decide?.items ?? []), [st, decide]);
   const health = st?.glance?.health ?? null;
   // 남은 승인 · 오래 기다린 것 on this read, by the rule the 정하실 일 list uses (the watch's hourly copy is in latest.json)
@@ -139,6 +144,13 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
     onUnhold();
     for (const id of Object.keys(st?.approvals.held ?? {})) api?.holdApproval?.(id, true).catch(() => undefined);
     feed?.refresh();
+  };
+  const approveLine = async (line: DecisionLine) => {
+    if (!api) return;
+    if (line.branch && line.item.from === 'msg-autopilot' && api.mergeApprove) { const r = await api.mergeApprove(line.item.id); done(plain(r.say)); return; }
+    const r = await api.decide(line.item.id, 'approve', '');
+    if (r === 'already') { done('이미 처리된 요청이에요'); return; }
+    done('승인을 기록했어요. 기다리던 작업이 이어서 해요');
   };
   const approve = async (d: OwnerDecide) => {
     if (!api) return;
@@ -285,78 +297,29 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
     <section className="gl hud" data-testid="ov-glance" aria-labelledby="gl-say">
       {!lean && <LiveRail live={live.live} idle={live.idle} now={now} onWait={decide ? openWait : null} />}
       {/* 시키기 (2026-11-16 P0-4): 1440 right of the conclusion; 390 a 44px icon at the right of the top head line */}
-      <div className="gl-sayrow"><h1 id="gl-say" className="gl-say" data-testid="gl-say">{say}</h1>{restOne && <button type="button" className="gl-plus1" data-testid="gl-plus1" onClick={() => setRestOpen(true)}>+1 {restOne.share}</button>}{stamp}{askBtn && !(phone && head) && askBtn}</div>
+      <div className="gl-sayrow"><h1 id="gl-say" className="gl-say" data-testid="gl-say">{say}</h1>{stamp}{askBtn && !(phone && head) && askBtn}</div>
       {askBtn && phone && head && createPortal(askBtn, head)}
       {askOpen && api?.ask && st && <AskBox ask={api.ask} onDone={(t) => { setAskOpen(false); done(t); }} />}
 
       <div className="gl-decide hud-quests" data-testid="gl-decide" aria-label="오너 결정 필요">
-        {!decide ? <p className="gl-quiet">승인 요청을 읽지 못했어요.</p> : (
-          <>
-            {decide.items[0] ? questPin(decide.items[0]) : <p className="quest-none">지금은 정하실 일이 없어요</p>}
-            {!restOne && <QuestRest rest={rest} open={restOpen} onToggle={() => setRestOpen(!restOpen)} />}
-          </>
-        )}
-        {decide && (
-          // 나머지: the other decisions, the tally, Telegram sync and 지난 일 — only here, folded until asked
-          <details className="hud-sheet" id="gl-rest-sheet" data-testid="gl-rest" open={restOpen} onToggle={(e) => setRestOpen((e.currentTarget as HTMLDetailsElement).open)}>
-            <summary className="sr-only">나머지 보기</summary>
-            {decide.items.length > 1 && <ul className="gl-owns">{decide.items.slice(1).map(decideRow)}</ul>}
-            <div className="gl-tally" data-testid="gl-tally">
-              {decide.auto.length === 0 ? <span>자동 승인 대기 <b>0</b>건</span> : (
-                // 자동 처리: the number and the list are the same rows (glance.ts ownerDecisionsOf → auto)
-                <details className="gl-fold gl-auto" data-testid="gl-auto"><summary>자동 승인 대기 <b>{decide.auto.length}</b>건</summary>
-                  <ul className="gl-past-list">{decide.auto.map(autoRow)}</ul>
-                </details>
-              )}
-              {decide.agents.length > 0 && (
-                // 다른 에이전트 몫: open cards MSG does not do by itself and that are not the owner's six kinds
-                <details className="gl-fold gl-auto" data-testid="gl-agents"><summary>다른 에이전트 몫 <b>{decide.agents.length}</b>건</summary>
-                  <ul className="gl-past-list">{decide.agents.map(autoRow)}</ul>
-                </details>
-              )}
-              {decide.locked.length > 0 && <span>해당 채팅에서 정함 <b>{decide.locked.length}</b>건</span>}
-              {decide.held.length > 0 && <span>보류 <b>{decide.held.length}</b>건 <button type="button" className="gl-link" onClick={unhold}>다시 꺼내기</button></span>}
-              {st && <button type="button" className="gl-link" onClick={onOpenInbox}>승인함 전체</button>}
-            </div>
-            {tg && (
-              // 텔레와 같음: the Telegram '정하실 일' topic mirrors this list (server push/TelegramDecideSync.ts)
-              <div className="gl-tg" data-testid="gl-tg">
-                <span>{tg.state === 'failed' ? '텔레와 비교 못 함' : '텔레와 같음'} <b>{tg.same}/{tg.total}</b></span>
-                {(tg.reasons.length > 0 || tg.oldUnknown > 0) && (
-                  <details className="gl-fold"><summary>자세히</summary>
-                    <ul className="gl-tg-why">
-                      {tg.reasons.map((r) => <li key={r.why}>{r.n}건 · {r.why}</li>)}
-                      {tg.oldUnknown > 0 && <li>{tg.oldUnknown}건 · 이 기능 전에 보낸 텔레 카드라 메시지 번호를 몰라, 이미 끝난 일인데도 텔레에는 결과가 안 붙어 있어요</li>}
-                    </ul>
-                  </details>
-                )}
-              </div>
-            )}
-            {decide.past.length > 0 && (
-              <div className="gl-past" data-testid="gl-past">
-                <p className="gl-past-h">지난 일 <b>{decide.past.length}</b>건 · 이미 다뤘거나 다른 곳에서 정리됐어요</p>
-                <ul className="gl-past-list">{decide.past.slice(0, GLANCE_PAST_SHOWN).map(pastRow)}</ul>
-                {decide.past.length > GLANCE_PAST_SHOWN && (
-                  <details className="gl-fold"><summary>나머지 {decide.past.length - GLANCE_PAST_SHOWN}건</summary><ul className="gl-past-list">{decide.past.slice(GLANCE_PAST_SHOWN).map(pastRow)}</ul></details>
-                )}
-              </div>
-            )}
-          </details>
-        )}
+        <DecisionList lines={decisions} now={now} canAct={!!api} onOpenInbox={onOpenInbox} onApprove={(line) => setAsk({ kind: 'approve-line', line })} />
+        {decide && (decide.held.length > 0) && <p className="gl-quiet">보류 <b>{decide.held.length}</b>건 <button type="button" className="gl-link" onClick={unhold}>다시 꺼내기</button></p>}
       </div>
-      {/* 서버 상태 (헬스 워치, shared/health-view.ts): one plain line under the decisions; the checks are in the 개요's fold */}
-      {health && (
-        <p className={`gl-health ${health.level}`} data-testid="gl-health" role={health.level === 'bad' ? 'alert' : undefined}>
-          <span className="gl-health-word">서버 {health.word}</span>
-          {health.level !== 'ok' && <span className="gl-health-say">{health.say}</span>}
-          {tally && (
-            <span className="gl-health-tally" data-testid="gl-health-tally">
-              <button type="button" className="gl-auto-btn" data-testid="gl-auto-done-btn" aria-expanded={autoOpen} aria-controls="gl-auto-done" onClick={() => setAutoOpen(!autoOpen)}>자동 처리(24시간) <b>{tally.auto24h}</b>건</button>
-              {' · '}남은 승인 <b>{tally.owner}</b>건 · 오래 기다린 것 <b>{tally.longWait}</b>건
-            </span>
-          )}
-        </p>
-      )}
+      {!lean && (<>
+        {/* 서버 상태 (헬스 워치, shared/health-view.ts): one plain line under the decisions; the checks are in the 개요's fold */}
+        {health && (
+          <p className={`gl-health ${health.level}`} data-testid="gl-health" role={health.level === 'bad' ? 'alert' : undefined}>
+            <span className="gl-health-word">서버 {health.word}</span>
+            {health.level !== 'ok' && <span className="gl-health-say">{health.say}</span>}
+            {tally && (
+              <span className="gl-health-tally" data-testid="gl-health-tally">
+                <button type="button" className="gl-auto-btn" data-testid="gl-auto-done-btn" aria-expanded={autoOpen} aria-controls="gl-auto-done" onClick={() => setAutoOpen(!autoOpen)}>자동 처리(24시간) <b>{tally.auto24h}</b>건</button>
+                {' · '}남은 승인 <b>{tally.owner}</b>건 · 오래 기다린 것 <b>{tally.longWait}</b>건
+              </span>
+            )}
+          </p>
+        )}
+      </>)}
       {health && tally && autoOpen && (
         // 무엇 → 결과 · 시각, newest first: what MSG approved by itself, in the 결과 한 줄's words
         <ul className="gl-past-list gl-auto-done" id="gl-auto-done" data-testid="gl-auto-done">
@@ -430,6 +393,14 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
           <p className="ctl-muted" data-testid="confirm-scope">{thenOf(ask.d).scope} · {thenOf(ask.d).undo}</p>
           <p className="ctl-muted">{ask.d.who} 요청 · {ask.d.text}</p>
           {ask.d.share === '실거래' && <label className="gl-sure"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} /> 실제 돈이 움직이는 일임을 확인했어요</label>}
+        </CtlConfirm>
+      )}
+      {ask?.kind === 'approve-line' && (
+        <CtlConfirm title={ask.line.action.label} confirmLabel={ask.line.action.label} tone={ask.line.share === '실거래' ? 'danger' : 'primary'} disabled={ask.line.share === '실거래' && !sure} onClose={() => { setAsk(null); setSure(false); }} onConfirm={() => approveLine(ask.line)}>
+          <p>{ask.line.what}</p>
+          <p className="ctl-muted" data-testid="confirm-why">왜 멈췄나: {ask.line.why ?? '이유 기록 없음 — 로그 보기'}</p>
+          <p className="ctl-muted">승인하면: {ask.line.then}</p>
+          {ask.line.share === '실거래' && <label className="gl-sure"><input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} /> 실제 돈이 움직이는 일임을 확인했어요</label>}
         </CtlConfirm>
       )}
       {ask?.kind === 'rerun' && (

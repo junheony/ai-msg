@@ -1,4 +1,5 @@
 import type { HubModeKey } from './modes';
+import { koWords } from './decisionClarity';
 import type { Seats } from './board';
 import { ACT_WORD, atText, DRIVE_WORD, NO_FEED, type ActCounts, type ActRow, type ActState, type Unblocker } from './tabActivity';
 import './board.css';
@@ -23,10 +24,12 @@ function SeatsLine({ s }: { s: Seats }) {
 
 function Row({ r, now, onOpen }: { r: ActRow; now: number; onOpen: (id: HubModeKey) => void }) {
   const at = atText(r.at, now);
-  const doing = r.doing ?? `데이터 없음 · ${r.noData ?? '기록 없음'}`;
-  const stop = r.state === 'blocked' || r.state === 'owner';
-  const whoLine = stop ? (r.who ? WHO_LINE[r.who] : '누가 풀지 기록 없음') : null;
-  const label = [r.name, r.word, doing, stop && r.why ? `이유 ${r.why}` : null, whoLine].filter(Boolean).join(', ');
+  const doing = koWords(r.doing ?? `데이터 없음 · ${r.noData ?? '기록 없음'}`) || '기록 없음';
+  const why = r.why ? koWords(r.why) : r.why;
+  const lastKo = r.last ? koWords(r.last) || null : r.last;
+  const stop = r.state === 'blocked' || r.state === 'owner' || r.state === 'warn';
+  const whoLine = stop && r.state !== 'warn' ? (r.who ? WHO_LINE[r.who] : '누가 풀지 기록 없음') : null;
+  const label = [r.name, r.word, doing, stop && why ? `이유 ${why}` : null, whoLine].filter(Boolean).join(', ');
   return (
     <li className="ta-row" data-state={r.state} data-testid={`ta-row-${r.key}`}>
       <button type="button" className="ta-btn" onClick={() => onOpen(r.open)} aria-label={`${label}. ${r.name} 탭 열기`}>
@@ -37,13 +40,13 @@ function Row({ r, now, onOpen }: { r: ActRow; now: number; onOpen: (id: HubModeK
         </span>
         <span className="ta-doing">
           <span className="ta-line" title={doing}>{doing}</span>
-          {r.doing && r.noData && <span className="ta-sub">상태 데이터 없음 · {r.noData}</span>}
+          {r.doing && r.noData && <span className="ta-sub">상태 데이터 없음 · {koWords(r.noData)}</span>}
           {r.nums.length > 0 && <span className="ta-nums" data-testid="ta-nums">{r.nums.map((n) => <span key={n.label}>{n.label} <b className="num">{n.value}</b>{n.unit ?? ''}</span>)}</span>}
-          {stop && <span className="ta-why" data-testid="ta-why">{r.why ? `${r.why}${/[.!?。요]$/.test(r.why) ? ' ' : ' · '}` : ''}{whoLine}</span>}
+          {stop && <span className="ta-why" data-testid="ta-why">{why ? `${why}${/[.!?。요]$/.test(why) ? ' ' : ' · '}` : r.state === 'warn' ? '이유 기록 없음 · ' : ''}{whoLine}</span>}
         </span>
         <span className="ta-eng"><span className="ta-k">엔진</span>{r.engine ?? '기록 없음'}</span>
         <span className="ta-at"><span className="ta-k">{r.atKind ? AT_WORD[r.atKind] : '시각'}</span>{at ? <time dateTime={r.at!} title={at.abs}>{at.rel}</time> : '기록 없음'}</span>
-        <span className="ta-last"><span className="ta-k">지난 결과</span><span className="ta-line" title={r.last ?? undefined}>{r.last ?? '기록 없음'}</span></span>
+        <span className="ta-last"><span className="ta-k">지난 결과</span><span className="ta-line" title={lastKo ?? undefined}>{lastKo ?? '기록 없음'}</span></span>
       </button>
     </li>
   );

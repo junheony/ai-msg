@@ -66,7 +66,7 @@ describe('TabGameHead uses only real fields', () => {
     expect(container.textContent).not.toContain('최악 낙폭');
     expect(container.textContent).not.toContain('한도 정보 없음');
   });
-  it('nexus: 표본 부족이면 적중률을 비우고 7일 띠는 그림', () => {
+  it('nexus: 머리에는 아무것도 없다 — 고리는 홈 감시기 고리 하나 (12/08)', () => {
     const mode = {
       ...base, id: 'nexus' as const,
       nexus: {
@@ -78,10 +78,8 @@ describe('TabGameHead uses only real fields', () => {
       },
     } as unknown as HubMode;
     const { container } = render(<TabGameHead mode={mode} />);
-    expect(screen.getByTestId('gm-nexus-hit').textContent).toBe('표본 부족');
-    expect(container.querySelector('.gm-ring')).toBeNull();
-    expect(screen.getByTestId('gm-nexus-week').querySelector('.ok')).not.toBeNull();
-    expect(screen.getByTestId('gm-nexus-week').querySelector('.bad')).not.toBeNull();
+    expect(container.querySelector('.gm-tabhead')).toBeNull();
+    expect(screen.queryByTestId('gm-nexus-week')).toBeNull();
   });
   it('telegram: 성공/시도, 목표 95%', () => {
     const mode = { ...base, id: 'yapping' as const, telegram: { today: { attempts: 20, success: 19, failure: 1, rows: [], complete: true } } } as unknown as HubMode;

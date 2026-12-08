@@ -99,7 +99,6 @@ export function UpdownPaper({ v, now }: { v: UpdownPaperView; now: number }) {
   const h = v.hero;
   const before = v.phase === 'before';
   const empty = h.n === 0;
-  const beat = h.winRate !== null && h.breakEven !== null ? h.winRate >= h.breakEven : null;
   return (
     <section className="ud" data-testid="updown-paper" aria-label="UPDOWN 모의거래">
       <div className="ud-hero">
@@ -110,22 +109,21 @@ export function UpdownPaper({ v, now }: { v: UpdownPaperView; now: number }) {
           {!empty && (
             <dl className="ud-stats">
               <div><dt>오늘</dt><dd className={tone(h.todayPnl)}>{usd(h.todayPnl)}</dd></div>
-              <div><dt>승률</dt><dd>{pct(h.winRate)}</dd></div>
               <div><dt>거래</dt><dd>{h.n}<span className="ud-unit">건</span></dd></div>
             </dl>
           )}
           {!empty && h.winRate !== null && <Gauge testId="ud-winrate" label="승률" valueText={pct(h.winRate)} pct={h.winRate * 100} tick={h.breakEven === null ? 50 : h.breakEven * 100} warnAt={101} badAt={101} />}
-          {!empty && <p className="ud-sub">{h.w}승 {h.l}패{h.breakEven !== null && <> · 본전 승률 {pct(h.breakEven, 0)}{beat === null ? '' : beat ? ' 넘음' : ' 못 미침'}</>}</p>}
+          {!empty && <p className="ud-sub">{h.w}승 {h.l}패{h.breakEven !== null && <> · 본전 {pct(h.breakEven, 0)}</>}</p>}
         </div>
         {!empty && <EquityChart points={v.series} now={now} />}
       </div>
       {!empty && h.uniqueN !== null && h.uniquePnl !== null && (
-        <p className="ud-overlap" data-testid="ud-overlap">여러 전략이 같은 시각·같은 방향 베팅을 겹쳐 잡아요. 한 번씩만 세면 {h.uniqueN}건 · {h.uniqueW}승 {h.uniqueN - (h.uniqueW ?? 0)}패 · <b className={tone(h.uniquePnl)}>{usd(h.uniquePnl)}</b></p>
+        <p className="ud-overlap" data-testid="ud-overlap">겹친 베팅 빼면 {h.uniqueN}건 · {h.uniqueW}승 {h.uniqueN - (h.uniqueW ?? 0)}패 · <b className={tone(h.uniquePnl)}>{usd(h.uniquePnl)}</b></p>
       )}
 
       {v.active.length > 0 && (
         <div className="ud-block">
-          <h2 className="ud-h">전략별 성적 <span className="ud-muted">{v.active.length}개 · 손익 큰 순</span></h2>
+          <h2 className="ud-h">전략별 성적</h2>
           <div className="ud-list" role="group" aria-label="전략별 성적">
             <ListHead />
             {v.active.map((s) => <Row key={s.id} s={s} />)}
@@ -137,7 +135,6 @@ export function UpdownPaper({ v, now }: { v: UpdownPaperView; now: number }) {
       {v.idle.length > 0 && (
         <details className="ud-fold" data-testid="ud-idle">
           <summary><span>아직 거래가 없는 전략 <b>{v.idle.length}</b>개</span><svg className="ud-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" /></svg></summary>
-          <p className="ud-fold-note">신호가 아직 한 번도 안 나왔어요. 나오면 위 목록으로 올라와요.</p>
           <ul className="ud-idle">{v.idle.map((s) => <li key={s.id}><b>{s.label}</b>{s.blurb ? <span className="ud-blurb">{s.blurb}</span> : <span className="ud-lane">{s.lane}</span>}</li>)}</ul>
         </details>
       )}
@@ -145,7 +142,6 @@ export function UpdownPaper({ v, now }: { v: UpdownPaperView; now: number }) {
       {v.compare.length > 0 && (
         <details className="ud-fold" data-testid="ud-compare">
           <summary><span>비교용 전략 <b>{v.compare.length}</b>개 <span className="ud-muted">· 합계에 넣지 않아요</span></span><svg className="ud-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" /></svg></summary>
-          <p className="ud-fold-note">위 전략과 같은 신호를 조금 다르게 돌려 보는 기록이라, 같은 거래가 두 번 세어지지 않게 뺐어요.</p>
           <div className="ud-list" role="group" aria-label="비교용 전략">
             <ListHead />
             {v.compare.map((s) => <Row key={s.id} s={s} />)}

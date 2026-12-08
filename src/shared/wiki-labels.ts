@@ -9,6 +9,7 @@
  * cannot leak one.
  */
 import { findDevText } from './devtext';
+import { devStringsIn } from './owner-screen-text';
 
 export const DASH = ' · ';
 
@@ -312,6 +313,10 @@ export function cleanSnippet(snippet: string): string {
   s = s.replace(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g, ' ');
   s = s.replace(/\bSTATUS:\s*\w+|\b(?:REPORT|BRIEF|DONE|BLOCKED)\b/g, ' ');
   s = s.replace(/[*#>|]+/g, ' ').replace(/\(\s*\)|\[\s*\]|（\s*）/g, ' ').replace(/\s+([,.)\]])/g, '$1').replace(/\s{2,}/g, ' ').replace(/^[\s…,.;:-]+|[\s,;:-]+$/g, '').trim();
+  // 홀로 남은 물결표("ls ~")는 집 폴더 표시라 개발자 글자다.
+  s = s.replace(/(^|\s)~(?=\s|$)/g, '$1 ').replace(/\s{2,}/g, ' ').replace(/^[\s…,.;:-]+|[\s,;:-]+$/g, '').trim();
   const words = s.replace(/[…\s]/g, '');
-  return words.length < 4 ? '' : s;
+  if (words.length < 4) return '';
+  // 다 지운 뒤에도 개발자 글자가 남아 있으면 줄을 통째로 뺀다 (제목만 보인다).
+  return devStringsIn(s).length > 0 ? '' : s;
 }

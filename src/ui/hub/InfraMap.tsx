@@ -15,7 +15,7 @@ import './infra-map.css';
 
 const HM = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false });
 
-export function InfraMap({ view, now, onRetry, attemptAt, problem }: { view: InfraView | null | undefined; now: number; onOpenCards?: (target: string | null) => void; problem?: string | null; onRetry?: () => void; attemptAt?: number | null }) {
+export function InfraMap({ view, now, onRetry, attemptAt, problem, readFailed = false }: { view: InfraView | null | undefined; now: number; onOpenCards?: (target: string | null) => void; problem?: string | null; onRetry?: () => void; attemptAt?: number | null; readFailed?: boolean }) {
   const model = useMemo(() => buildInfraMap(view, now), [view, now]);
   const [sel, setSel] = useState<string | null>(null);
   const pick = (id: string) => setSel((s) => (s === id ? null : id));
@@ -125,7 +125,7 @@ export function InfraMap({ view, now, onRetry, attemptAt, problem }: { view: Inf
 
   const diagram = (
     <div className="im-stage" ref={top} data-testid="im-top">
-      <Head model={model} now={now} problem={problem ?? null} onRetry={onRetry} attemptAt={attemptAt ?? null} onPick={(id) => openFromMap(id.startsWith('flow:') ? 'hdd' : id)} />
+      <Head model={model} now={now} problem={problem ?? null} onRetry={onRetry} attemptAt={attemptAt ?? null} readFailed={readFailed} onPick={(id) => openFromMap(id.startsWith('flow:') ? 'hdd' : id)} />
       {board}
     </div>
   );
@@ -376,7 +376,7 @@ export function useMotion(ref: RefObject<HTMLElement | null>): boolean {
 /* ───────── the one sentence ───────── */
 
 /** owner 2026-12-08: the head is the title, the troubled machines as name + one word, and the read time. No legend, no sentences. */
-function Head({ model, now, problem, onPick, onRetry, attemptAt }: { model: InfraMapModel; now: number; problem: string | null; onPick: (id: string) => void; onRetry: (() => void) | undefined; attemptAt: number | null }) {
+function Head({ model, now, problem, onPick, onRetry, attemptAt, readFailed = false }: { model: InfraMapModel; now: number; problem: string | null; onPick: (id: string) => void; onRetry: (() => void) | undefined; attemptAt: number | null; readFailed?: boolean }) {
   const { head } = model;
   const fresh = model.read === 'ok' && !!model.liveAt && !model.stale;
   const named = [...(head.leadId && (head.tone === 'bad' || head.tone === 'warn') ? [{ id: head.leadId, tone: head.tone }] : []), ...head.rest.map((r) => ({ id: r.id, tone: r.tone }))];
@@ -411,7 +411,7 @@ function Head({ model, now, problem, onPick, onRetry, attemptAt }: { model: Infr
             <i className="im-beat" aria-hidden="true" />
             <span>
               {model.read === 'loading' && '읽는 중'}
-              {model.read === 'ok' && (model.liveAt ? <>실측 <time className="num" dateTime={model.liveAt}>{stamp(model.liveAt)}</time>{model.stale && <> · 멈춤 {relTime(model.liveAt, now)}</>}</> : '기록 없음')}
+              {model.read === 'ok' && (model.liveAt ? <>실측 <time className="num" dateTime={model.liveAt}>{stamp(model.liveAt)}</time>{(model.stale || readFailed) && <> · {readFailed ? '새로 못 읽음 · 지난 값 ' : '멈춤 '}{relTime(model.liveAt, now)}</>}</> : '기록 없음')}
             </span>
           </p>
         )}

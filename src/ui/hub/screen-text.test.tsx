@@ -81,7 +81,7 @@ describe('screen text: no agent strings in front of the owner', () => {
     render(<HubView mode="home" onChangeMode={() => {}} feed={feed} pushOn={false} controls={api()} />);
     const glance = await screen.findByTestId('ov-glance');
     await waitFor(() => expect(glance.querySelectorAll('.gl-group').length).toBeGreaterThan(0));
-    await waitFor(() => expect(screen.getByTestId('gl-tally').textContent).toMatch(/다른 에이전트 몫 [1-9]/));
+    await waitFor(() => expect(screen.getByTestId('decision-list')).toBeTruthy());
     const three = ['ov-glance', 'ov-leaks'].flatMap((id) => seen(screen.getByTestId(id)));
     expect(three.filter(isAgentText).map((l) => `${l} ⟵ ${JSON.stringify(agentTokens(l))}`)).toEqual([]);
     expect(bad(seen(screen.getByTestId('hub-overview')))).toEqual([]);

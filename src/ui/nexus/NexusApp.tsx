@@ -32,7 +32,7 @@ import { READONLY_EVENT } from './shims/fetch';
 import { NexusNav } from './NexusNav';
 import Link from './shims/link';
 import type { HubMode } from '../../shared/hub-types';
-import { NexusOverview } from './NexusOverview';
+import { NexusFour } from './NexusFour';
 import { NexusModeCtx } from './nexusModeCtx';
 import { isChunkLoadError, withChunkRetry } from '../chunkReload';
 
@@ -150,7 +150,7 @@ function LoadingView({ what }: { what: string }) {
   return <div className="nx-note nx-loading" role="status" aria-live="polite">{what} 화면 불러오는 중…</div>;
 }
 
-function RouteView({ mode, now }: NexusAppProps) {
+function RouteView({ now }: NexusAppProps) {
   const { loc, navigate, tick } = useNexusRouter();
   const m = useMemo(() => matchRoute(loc.path), [loc.path]);
   const key = `${loc.path}?${loc.search.toString()}#${tick}`;
@@ -163,8 +163,8 @@ function RouteView({ mode, now }: NexusAppProps) {
   });
   useEffect(() => () => setNxSignal(null), []);
   if (!m || nfKey === key) return <NotFoundView />;
-  // 홈 `/` = 허브 요약(NexusOverview, 908fad9 NexusHome 복원). 대시보드 원본 받은편지함은 그 안에 접혀 있다. 다른 142 경로는 대시보드 화면 그대로.
-  if (loc.path === '/' && mode) return <NexusOverview mode={mode} now={now} />;
+  // 홈 `/` = 네 장(NexusFour, NEXUS 봇 명세 12/08): OTC · 따리 · 놓친 기회 · 감시기.  다른 142 경로는 대시보드 화면 그대로.
+  if (loc.path === '/') return <NexusFour now={now} />;
   const Page = lazyFor(m.route);
   const props: PageProps = { params: m.params, searchParams: searchObj(loc.search) };
   return (

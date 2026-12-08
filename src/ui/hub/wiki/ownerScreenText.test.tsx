@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { WikiDoc, WikiIndex } from '../../../shared/wiki-types';
 import type { WikiApi } from './api';
 import { WikiPage } from './WikiPage';
-import { devStringsIn, scanVisible } from './devtextCheck';
+import { devStringsIn, scanVisible } from '../../../shared/owner-screen-text';
 
 /**
  * 반복 실수 방지 (오너 2026-12-08 "뭔 함수 이름같은거 보이게 하지 말라니깐? 그건 너나봐"): the wiki tab is rendered with a wiki full of the strings
@@ -94,5 +94,12 @@ describe('wiki tab shows no developer string in its chrome', () => {
     const nav = within(root()).getByRole('navigation', { name: '위키 탐색' });
     expect(fmt(scanVisible(nav))).toBe('');
     fireEvent.keyDown(screen.getByPlaceholderText('위키에서 찾기'), { key: 'Escape' });
+  });
+});
+
+describe('규칙: 날짜·범위 표시는 개발자 글자가 아니다', () => {
+  it('leaves dates, ratios and ranges alone, and still catches paths', () => {
+    for (const ok of ['11/2, qwen 제거(오너)', '오늘 1/12회', '31/24시간', '7~8배', '12/06 22:20~12/07 07:00']) expect(devStringsIn(ok), ok).toEqual([]);
+    for (const bad of ['bots/trading-room.md', '~/jobs/x', 'ls ~ 확인', 'digest: 2026-12-08 morning digest', 'trading_status', 'quantOwnerView', 'STATUS: DONE']) expect(devStringsIn(bad).length, bad).toBeGreaterThan(0);
   });
 });

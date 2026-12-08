@@ -13,9 +13,7 @@ case "${MSG_GUARD_HEAVY:-run}" in skip) echo "pre-push: 무거운 단계 건너�
 if [ -n "$MSG_GUARD_HEAVY_CMD" ]; then sh -c "$MSG_GUARD_HEAVY_CMD" || exit 1; exit 0; fi
 [ -d node_modules ] || { echo "pre-push: node_modules 가 없어 typecheck·디자인 테스트를 못 돌림 — Mac 에서 msg-mac-build 로 돌리고 MSG_GUARD_HEAVY=skip 으로 푸시하세요" >&2; exit 1; }
 npm run typecheck --silent || exit 1
-npx vitest run src/ui/hub/colorTokens.test.ts src/ui/hub/noGray.test.ts src/guards.test.ts src/build/noGray.test.ts src/ui/hub/wiki/devtextCheck.test.tsx --maxWorkers=2 || exit 1
-# 오너 규칙(12/8): 위키 탭 화면에 경로·확장자·snake_case·커밋 접두어가 보이면 실패 (다른 탭은 보고만). dist 가 없으면 건너뛴다.
-if [ -f dist/ui/index.html ]; then node scripts/owner-devtext.mjs --tabs wiki --widths 1440 || exit 1; fi
+npx vitest run src/ui/hub/colorTokens.test.ts src/ui/hub/noGray.test.ts src/guards.test.ts src/build/noGray.test.ts src/ui/hub/decisionClarity.test.tsx src/ui/hub/wiki/ownerScreenText.test.tsx --maxWorkers=2 || exit 1
 # 빌드 결과·렌더링 회색 검사 (12/8: 소스 규칙이 0 이어도 오너가 화면·번들에서 회색을 또 찾았다). dist 가 소스보다 오래됐으면 건너뛰지 않고 알린다.
 if [ -f dist/ui/index.html ] && [ -z "$(find src -newer dist/ui/index.html -type f 2>/dev/null | head -1)" ]; then
   npx tsx scripts/dist-gray.ts --check dist/ui || exit 1

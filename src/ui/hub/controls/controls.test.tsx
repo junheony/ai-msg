@@ -76,7 +76,7 @@ const view = (api: CtlApi, mode: Parameters<typeof HubView>[0]['mode'] = 'home',
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
 
 describe('hub controls on the 개요', () => {
-  it('한눈에 > 오너 결정: only a login/deploy/key… card is listed, by the asking mode; the rest is a number; 승인 of a login is one press, 보류 leaves the list', async () => {
+  it('한눈에 > 결정 목록 하나 (오너 12/8 22:12): the 개요 lists the requests in one list, each with four sentences and one specific button; that button confirms, then records the login', async () => {
     vi.stubEnv('VITE_HUB_OVERVIEW_BOARD', ''); // the 개요 as it is with the 경보판 off (OverviewBoard.test.tsx has it on)
     localStorage.clear();
     const s = state();
@@ -84,37 +84,38 @@ describe('hub controls on the 개요', () => {
     const { api, calls } = fakeApi(s);
     view(api, 'home');
     const block = await screen.findByTestId('gl-decide');
-    const rows = await waitFor(() => { const r = block.querySelectorAll('[data-decide]'); if (r.length !== 1) throw new Error('rows'); return r; });
-    expect([...rows].map((r) => r.getAttribute('data-decide'))).toEqual(['lg']);
-    expect(screen.getByTestId('gl-say').textContent).toBe('정하실 일 1건, 로그인 요청이에요');
-    // a1 (an upload) and pr1 (an agent's merge) are the agents' to carry on (not MSG's own 자동 처리); tr1 is decided in its chat
-    expect(screen.getByTestId('gl-tally').textContent).toContain('다른 에이전트 몫 2건');
-    expect(screen.getByTestId('gl-tally').textContent).toContain('해당 채팅에서 정함 1건');
-    expect(block.textContent).toContain('영상');
+    const rows = await waitFor(() => { const r = block.querySelectorAll('li.dl-item'); if (!r.length) throw new Error('rows'); return r; });
+    expect(block.querySelectorAll('[data-testid="decision-list"]')).toHaveLength(1);
+    expect(screen.queryByTestId('approval-inbox')).toBeNull();
+    expect(screen.queryByTestId('gl-tally')).toBeNull();
+    const lg = block.querySelector('[data-decide="lg"]') as HTMLElement;
+    expect(lg).toBeTruthy();
     expect(block.textContent).not.toContain('shorts-bot');
-    // a login, no hook: one press records it
-    fireEvent.click(within(rows[0] as HTMLElement).getByRole('button', { name: '승인' }));
+    for (const r of rows) {
+      for (const id of ['dl-what', 'dl-why', 'dl-rule', 'dl-then']) { const t = (r.querySelector(`[data-testid="${id}"]`)!.textContent ?? '').trim(); if (t.length <= 6) throw new Error(id + ' short: ' + t); }
+      const btns = r.querySelectorAll('[data-testid="dl-action"]');
+      expect(btns).toHaveLength(1);
+      expect((btns[0]!.textContent ?? '').trim()).not.toMatch(/^(승인|거절|보기)$/);
+    }
+    const btn = within(lg).getByTestId('dl-action');
+    expect(btn.getAttribute('data-decision-act')).toBe('approve');
+    fireEvent.click(btn);
+    expect(calls.filter((c) => c.startsWith('decide'))).toEqual([]);
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: btn.textContent! }));
     await waitFor(() => expect(calls).toContain('decide lg approve'));
-    fireEvent.click(within(block.querySelector('[data-decide="lg"]') as HTMLElement).getByRole('button', { name: '보류' }));
-    await waitFor(() => expect(block.querySelector('[data-decide="lg"]')).toBeNull());
-    expect(screen.getByTestId('gl-tally').textContent).toContain('보류 1건');
-    expect(calls.filter((c) => c.startsWith('decide'))).toEqual(['decide lg approve']);
     localStorage.clear();
+    void rows;
   });
 
-  it('한눈에: what 승인 changes is the card\'s title (X 팁 2026-11-16), the request\'s own words only when asked', async () => {
+  it('한눈에: what 승인 changes is the item\'s 승인하면 line (X 팁 2026-11-16), the request\'s own words only in the folded detail', async () => {
     localStorage.clear();
     const s = state();
     s.approvals.pending = [appr({ id: 'lg', title: 'YouTube channel login expired' })];
     const { api } = fakeApi(s);
     view(api, 'home');
     const row = await waitFor(() => { const r = screen.getByTestId('gl-decide').querySelector('[data-decide="lg"]'); if (!r) throw new Error('row'); return r as HTMLElement; });
-    expect(within(row).getByTestId('q-then').textContent).toContain('승인하면 영상의 기다리던 작업이 이어져요');
-    expect(within(row).queryByTestId('q-undo')).toBeNull();
-    expect(within(row).queryByTestId('gl-asked')).toBeNull();
-    fireEvent.click(within(row).getByRole('button', { name: '왜 정하셔야 하는지 보기' }));
-    // owner 2026-12-08: the opened card has no paragraph either
-    expect(within(row).getByTestId('q-sheet').querySelector('.gl-why, [data-testid="gl-asked"]')).toBeNull();
+    expect(within(row).getByTestId('dl-then').textContent).toContain('승인하면 기다리던 작업이 이어져요');
+    expect(within(row).queryByTestId('dl-detail')).toBeNull();
     localStorage.clear();
   });
 
@@ -178,7 +179,7 @@ describe('hub controls on the 개요', () => {
     expect(screen.queryByTestId('ctl-acts-trading')).toBeNull(); // state has landed: only then is "no buttons" a real claim
   });
 
-  it('an owner request waiting over 24 hours stays in 정하실 일 (owner, 2026-11-11); the 승인 대기 list shows it too, once, still decidable — only past 48h it leaves the 개요', async () => {
+  it('an owner request waiting over 24 hours stays in the 개요 decision list (owner, 2026-11-11), once, still decidable — only past 48h it leaves the 개요', async () => {
     localStorage.clear();
     const s = state();
     const old = new Date(Date.now() - 30 * 3600_000).toISOString();
@@ -187,12 +188,12 @@ describe('hub controls on the 개요', () => {
     const { api, calls } = fakeApi(s);
     view(api, 'home');
     const block = await screen.findByTestId('gl-decide');
-    await waitFor(() => expect([...block.querySelectorAll('[data-decide]')].map((r) => r.getAttribute('data-decide'))).toEqual(['a1', 'o1']));
-    const inbox = await screen.findByTestId('approval-inbox');
-    expect([...inbox.querySelectorAll('ul.ctl-top-rows > li')].map((li) => li.getAttribute('data-testid'))).toEqual(['approval-a1', 'approval-o1']);
-    expect(inbox.querySelector('[data-testid="approval-o2"], [data-testid="approval-o3"]')).toBeNull();
-    fireEvent.click(within(within(inbox).getByTestId('approval-o1')).getByRole('button', { name: '승인' }));
-    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '승인' }));
+    await waitFor(() => expect([...block.querySelectorAll('li.dl-item')].map((r) => r.getAttribute('data-decide')).sort()).toEqual(['a1', 'o1']));
+    const o1 = block.querySelector('[data-decide="o1"]') as HTMLElement;
+    const btn = within(o1).getByTestId('dl-action');
+    expect(btn.getAttribute('data-decision-act')).toBe('approve');
+    fireEvent.click(btn);
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: btn.textContent! }));
     await waitFor(() => expect(calls).toContain('decide o1 approve'));
   });
 
@@ -291,7 +292,7 @@ describe('hub controls on the 개요', () => {
 
   it('approve goes through the confirm dialog before anything is sent', async () => {
     const { api, calls } = fakeApi();
-    view(api);
+    view(api, 'video');
     const slip = await screen.findByTestId('approval-a1');
     fireEvent.click(within(slip).getByRole('button', { name: '승인' }));
     expect(calls).toEqual([]);
@@ -306,9 +307,9 @@ describe('hub controls on the 개요', () => {
   });
 
   it('승인함 confirm: an owner-kind card reads what 승인 changes with its scope and undo, the same lines as the 개요 card; an agent\'s card keeps its words', async () => {
-    const dep = appr({ id: 'dep', kind: 'deploy', mode: 'msg', title: 'Deploy video-factory to seoul', humanTitle: '배포 승인: 영상 공장 새 버전', deploy: { target: 'seoul /home/ubuntu/jobs/video-factory-20261115', version: 'deploy.tar sha256 4b10242085c7' } });
+    const dep = appr({ id: 'dep', kind: 'deploy', mode: 'video', title: 'Deploy video-factory to seoul', humanTitle: '배포 승인: 영상 공장 새 버전', deploy: { target: 'seoul /home/ubuntu/jobs/video-factory-20261115', version: 'deploy.tar sha256 4b10242085c7' } });
     const { api } = fakeApi(state({ approvals: { pending: [dep, appr({ id: 'a1' })], decided: [] } }));
-    view(api);
+    view(api, 'video');
     fireEvent.click(within(await screen.findByTestId('approval-dep')).getByRole('button', { name: '승인' }));
     let dlg = screen.getByRole('alertdialog');
     const consequence = consequenceOf(dep, '배포', { who: '터미널' });
@@ -342,7 +343,7 @@ describe('hub controls on the 개요', () => {
   it('a refusal stays in the dialog in the server\'s words', async () => {
     const { api } = fakeApi();
     (api.decide as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error(`${LOCK} · mode trading`));
-    view(api);
+    view(api, 'video');
     const slip = await screen.findByTestId('approval-a1');
     fireEvent.click(within(slip).getByRole('button', { name: '거절' }));
     await act(async () => { fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '거절' })); });
@@ -649,12 +650,11 @@ describe('추천 다음 작업', () => {
     expect(within(card('mode:nexus')!).getByRole('alert').textContent).toContain('비밀값이 든 브리프는 거절합니다');
   });
 
-  it('requests are not recommendation cards on the 개요: they are rows of 승인 대기, decided only through the confirm', async () => {
+  it('requests are not recommendation cards on the 개요 (the decision list or the tabs\' 승인함 hold them)', async () => {
     const { api, calls } = fakeApi();
     view(api);
     await screen.findByTestId('recommendations');
     expect(card('appr:pr1')).toBeNull();
-    expect(await screen.findByTestId('approval-pr1')).toBeTruthy();
     expect(calls).toEqual([]);
     expect(api.decide).not.toHaveBeenCalled();
   });

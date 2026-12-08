@@ -4,7 +4,7 @@ import { HubIcon, ReloadIcon } from '../HubIcons';
 import { loadErrorText } from '../plain';
 import { liveWikiApi, type WikiApi } from './api';
 import { FOLDER_ORDER, agoLabel, folderLabel, formatRoute, parseRoute, type WikiRoute } from './route';
-import { cleanSnippet, viewOf, wikiTitle } from '../../../shared/wiki-labels';
+import { cleanSnippet, isAutoPage, viewOf, wikiTitle } from '../../../shared/wiki-labels';
 import { WikiMarkdown } from './WikiMarkdown';
 import './wiki.css';
 
@@ -71,7 +71,7 @@ function Section({ title, count, children, testid }: { title: string; count?: nu
 function Home({ index, now, onOpen }: { index: WikiIndex; now: number; onOpen: (p: string) => void }) {
   const open = index.openDecisions ?? [];
   const settled = index.settled ?? [];
-  const recent = index.recent.filter((r) => !/^(log\/digest|evals)\/|^xtip-/.test(r.path));
+  const recent = index.recent.filter((r) => !isAutoPage(r.path));
   const nothing = open.length === 0 && settled.length === 0 && recent.length === 0;
   return (
     <>

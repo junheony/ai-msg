@@ -268,10 +268,9 @@ describe('HubPage template', () => {
     expect(sys.textContent).toBe('시스템');
     expect(sys.getAttribute('href')).toBe('/?hub=nexus&nx=/sys');
     expect(sys.getAttribute('title')).toContain('NEXUS 유닛 고장 3 · 서버 전체 13');
-    expect(head).toContain('정상 · 수집 28초 전 · KILL 꺼짐 · 무장 0');
-    expect(head).toContain('수집 28초 전');
-    expect(head).toContain('KILL 꺼짐');
-    expect(head).toContain('무장 0');
+    // 12/08: 정상 알약(정상 · 수집 · KILL 꺼짐 · 무장 0)은 뺐다 — 이상한 것만 머리에 남는다
+    expect(head).not.toContain('정상 ·');
+    expect(head).not.toContain('KILL 꺼짐');
   });
 
   it('NEXUS head: a stale home snapshot is a small amber 지연 badge, not a red 홈 멈춤 pill; fresh → no badge (2026-11-10)', () => {
