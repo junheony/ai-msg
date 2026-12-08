@@ -25,7 +25,8 @@ export function useCountUp(target: number | null, ms = 900): number | null {
     const tick = (t: number) => {
       const k = Math.min(1, (t - t0) / ms);
       const v = start + (target - start) * easeOut(k);
-      setN(v);
+      // a whole-number target never shows a fraction mid-count: "29.1419167712" wrapped into a stack of digits in the 56px ring
+      setN(Number.isInteger(target) ? Math.round(v) : v);
       from.current = v;
       if (k < 1) raf = requestAnimationFrame(tick);
     };

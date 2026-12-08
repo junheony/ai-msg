@@ -14,7 +14,7 @@
 .gm-ring-arc { stroke: var(--gauge-warn); transition: stroke-dashoffset 900ms cubic-bezier(.2, .8, .2, 1), stroke-width 160ms ease-out; }
 .gm-ring.met .gm-ring-arc { stroke: var(--ok); }
 .gm-ring-tick { stroke: var(--fg-strong); }
-.gm-ring-v { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; color: var(--fg-strong); font-size: 24px; font-weight: 700; }
+.gm-ring-v { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--fg-strong); font-size: 24px; font-weight: 700; }
 .gm-ring-v i { font-style: normal; font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 1px; }
 .gm-ring.s56 .gm-ring-v { font-size: 18px; font-weight: 700; }
 .gm-ring.s32 .gm-ring-v { font-size: 12px; }

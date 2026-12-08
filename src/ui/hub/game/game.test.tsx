@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { readFileSync, readdirSync } from 'node:fs';
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { act } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Gauge, gaugeTone } from './Gauge';
 import { RecordCard, wonText } from './RecordCard';
 import { Ring } from './Ring';
@@ -112,5 +113,29 @@ describe('없는 값은 0이나 — 가 아니라 null', () => {
   it('히트맵: 기록된 날이 없으면 그리지 않는다', () => {
     const { container } = render(<DoneHeatmap doneByDay={{}} today="2026-12-08" />);
     expect(container.querySelector('[data-testid="done-heatmap"]')).toBeNull();
+  });
+});
+
+describe('고리 숫자 올라감은 한 숫자만 (OPS 12/08 21:07 「퍼센트 올라가는거 왜 이래」)', () => {
+  it('애니메이션 중간에도 정수 한 개 + 단위, 줄바꿈 없음', () => {
+    let now = 0;
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.push(cb); return frames.length; });
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    try {
+      render(<Ring value={73} goal={100} label="가동 프린터" sub="8 / 11대" emptyText="x" size={56} testId="op" />);
+      for (const t of [37, 113, 291, 450, 640, 899, 900]) {
+        now = t;
+        act(() => { const f = frames.splice(0); f.forEach((cb) => cb(t)); });
+        const v = screen.getByTestId('op').querySelector('.gm-ring-v')!.textContent!;
+        expect(v).toMatch(/^\d{1,3}%$/);
+      }
+      expect(screen.getByTestId('op').querySelector('.gm-ring-v')!.textContent).toBe('73%');
+    } finally { vi.unstubAllGlobals(); vi.restoreAllMocks(); }
+  });
+  it('고리 숫자 칸은 줄바꿈하지 않는다 (game.css)', () => {
+    const css = readFileSync('src/ui/hub/game/game.css', 'utf8');
+    expect(css).toMatch(/\.gm-ring-v \{[^}]*white-space: nowrap/);
   });
 });
