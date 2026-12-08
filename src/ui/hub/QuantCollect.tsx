@@ -7,6 +7,8 @@ import type { InfraDevice, InfraView } from '../../shared/infra-health';
 import { useInfra } from './infraApi';
 import './quant-collect.css';
 import type { QcHost, QcMarket, QcOffload, QcIoc, QcQuality, QcServerKey, QcTone, QuantCollectView } from '../../shared/quant-collect';
+import { diskName } from '../../shared/quant-names';
+import { quantText } from './quantText';
 
 const KST = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
 export function kst(iso: string | null): string {
@@ -62,7 +64,7 @@ export function hostRead(dev: InfraDevice | undefined, q: QcHost | null): HostRe
     return {
       cpu: dev.cpuPct !== null ? `${Math.round(dev.cpuPct)}%${dev.cores ? ` · 코어 ${dev.cores}` : ''}` : dev.load1 !== null ? `부하 ${dev.load1.toFixed(1)}` : '—',
       mem: dev.memAvailGb === null ? '—' : `${gb(dev.memAvailGb)} 남음${dev.memTotalGb ? ` / ${gb(dev.memTotalGb)}` : ''}`,
-      disk: top ? `${top.mount} ${pctText(top.usedPct)}${top.availGb !== null ? ` · 남은 ${gb(top.availGb)}` : ''}` : '—',
+      disk: top ? `${diskName(top.mount)} ${pctText(top.usedPct)}${top.availGb !== null ? ` · 남은 ${gb(top.availGb)}` : ''}` : '—',
       at: dev.measuredAt, from: 'infra',
       tone: dev.online === false ? 'bad' : worst !== null && worst > 85 ? 'warn' : dev.warnings.some((w) => w.kind === 'stale') ? 'warn' : 'ok',
     };
@@ -157,7 +159,7 @@ export function OffloadBlock({ o, infra, now }: { o: QcOffload; infra: InfraView
             <thead><tr><th scope="col">디스크</th><th scope="col">시작 전</th><th scope="col">마지막 기록</th><th scope="col">지금</th></tr></thead>
             <tbody>{rows.map((r) => (
               <tr key={r.disk} className={r.liveN !== null && r.liveN > 95 ? 'bad' : r.liveN !== null && r.liveN > 85 ? 'warn' : ''}>
-                <th scope="row">{r.disk}</th><td className="num">{r.before || '—'}</td><td className="num">{r.last}</td>
+                <th scope="row">{diskName(r.disk)}</th><td className="num">{r.before || '—'}</td><td className="num">{r.last}</td>
                 <td className="num"><b>{r.live}</b>{r.free !== null && <span> · 남은 {gb(r.free)}</span>}</td>
               </tr>
             ))}</tbody>
@@ -165,10 +167,10 @@ export function OffloadBlock({ o, infra, now }: { o: QcOffload; infra: InfraView
         )}
         {o.log.length > 0 && <>
           <h3 className="qc-h3">진행 기록 · 최신순</h3>
-          <ol className="qc-log">{o.log.slice(0, LOG_FIRST).map((l, i) => <li key={`${l.at}#${i}`} className={l.tone}><time>{l.at}</time><span>{l.text}</span></li>)}</ol>
-          {o.log.length > LOG_FIRST && <details className="qc-more"><summary>이전 기록 {o.log.length - LOG_FIRST}줄</summary><ol className="qc-log">{o.log.slice(LOG_FIRST).map((l, i) => <li key={`${l.at}#${i}`} className={l.tone}><time>{l.at}</time><span>{l.text}</span></li>)}</ol></details>}
+          <ol className="qc-log">{o.log.slice(0, LOG_FIRST).map((l, i) => <li key={`${l.at}#${i}`} className={l.tone}><time>{l.at}</time><span>{quantText(l.text)}</span></li>)}</ol>
+          {o.log.length > LOG_FIRST && <details className="qc-more"><summary>이전 기록 {o.log.length - LOG_FIRST}줄</summary><ol className="qc-log">{o.log.slice(LOG_FIRST).map((l, i) => <li key={`${l.at}#${i}`} className={l.tone}><time>{l.at}</time><span>{quantText(l.text)}</span></li>)}</ol></details>}
         </>}
-        {o.sections.length > 0 && <details className="qc-more"><summary>정리 계획 · 남긴 것 · 이유 전체</summary>{o.sections.map((s) => <div className="qc-doc" key={s.heading}><h4>{s.heading}</h4>{s.lines.map((l, i) => <p key={i}>{l}</p>)}</div>)}</details>}
+        {o.sections.length > 0 && <details className="qc-more"><summary>정리 계획 · 남긴 것 · 이유 전체</summary>{o.sections.map((s) => <div className="qc-doc" key={s.heading}><h4>{quantText(s.heading)}</h4>{s.lines.map((l, i) => <p key={i}>{quantText(l)}</p>)}</div>)}</details>}
       </>}
     </section>
   );
@@ -179,7 +181,7 @@ export function IocBlock({ i, now }: { i: QcIoc; now: number }) {
     <section className="qo-status qc-ioc" data-testid="quant-ioc-live" aria-label="IOC 실시간 채점">
       <div className="qo-heading"><h2>디떱 IOC 실시간 채점</h2><span>{i.at ? `피드 ${kst(i.at)} · ${ago(i.at, now)}` : '읽기 전용'}</span></div>
       {!i.ok ? <p className="qc-empty">{i.why}</p> : <>
-        {i.oneLine && <p className="qc-one">{i.oneLine}</p>}
+        {i.oneLine && <p className="qc-one">{quantText(i.oneLine)}</p>}
         {i.stale && <p className="qc-stale">피드가 30분 넘게 갱신되지 않았어요</p>}
         {i.latest.length > 0 && <dl className="qc-tiles">{i.latest.map((t) => <div key={t.label}><dt>{t.label}</dt><dd className="num">{t.value}</dd>{t.note && <dd className="qc-tile-note">{t.note}</dd>}</div>)}
           {i.target && <div><dt>맞힌 비율 50% 목표</dt><dd className="qc-word">{i.target.word}</dd>{i.target.note && <dd className="qc-tile-note">{i.target.note}</dd>}</div>}
@@ -188,9 +190,9 @@ export function IocBlock({ i, now }: { i: QcIoc; now: number }) {
           <h3 className="qc-h3">실시간 종이 채점 {i.jobs.length}개 · 주문 없음</h3>
           <ul className="qc-jobs">{i.jobs.map((j) => (
             <li key={j.name}>
-              <div className="qc-job-head"><b>{j.name}</b><Pill tone={j.graderTone}>{j.grader}</Pill></div>
-              <p>{j.conclusion}</p>
-              <span>{j.state} · 갱신 {kst(j.at)}</span>
+              <div className="qc-job-head"><b>{quantText(j.name)}</b><Pill tone={j.graderTone}>{j.grader}</Pill></div>
+              <p>{quantText(j.conclusion)}</p>
+              <span>{quantText(j.state)} · 갱신 {kst(j.at)}</span>
             </li>
           ))}</ul>
         </>}

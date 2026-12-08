@@ -18,7 +18,7 @@ npx vitest run src/ui/hub/colorTokens.test.ts src/ui/hub/noGray.test.ts src/guar
 if [ -f dist/ui/index.html ] && [ -z "$(find src -newer dist/ui/index.html -type f 2>/dev/null | head -1)" ]; then
   npx tsx scripts/dist-gray.ts --check dist/ui || exit 1
   node scripts/gray-audit/run.mjs --if-possible --no-hover || exit 1
-  # 오너 규칙(12/8): 위키 탭 화면에 경로·확장자·식별자·커밋 접두어가 보이면 실패. 다른 탭은 목록만 보여 준다.
+  # 오너 규칙(12/8·12/9): 모든 탭 화면에 경로·확장자·식별자·커밋 접두어가 보이면 실패.
   node scripts/owner-devtext.mjs --widths 1440 --hashes '#wiki,#wiki=dir:bots,#wiki=dir:daily,#wiki=q:결정,#wiki=doc:bots/trading-room.md' || exit 1
 else
   echo "pre-push: dist/ui 가 없거나 소스보다 오래돼 번들·렌더 회색 검사를 건너뜀 — npm run build 뒤 npm run audit:gray (또는 Mac: msg-mac-build -c 'npx vite build && npx tsx scripts/dist-gray.ts --check dist/ui && node scripts/gray-audit/run.mjs --no-hover' .)" >&2

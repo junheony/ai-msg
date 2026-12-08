@@ -1,9 +1,11 @@
 import type { HubSection } from '../../shared/hub-types';
 import { ownerText } from '../../shared/devtext';
+import { quantNames } from '../../shared/quant-names';
 
 /** QUANT owner wording only: never apply this to source ids, links, currency amounts or dates. */
 export function quantText(value: string): string {
   if (value === 'PAPER ONLY') return value;
+  value = quantNames(value);
   const words: [RegExp, string][] = [
     [/\bG1\s*[-–/]\s*G2\b/gi, '단계별 검증'], [/\bG[0123][a-z]?\b/gi, '전략 검증'], [/\bV4\b/g, '이전 검증'],
     [/\bV1\b/g, '고정 방식'], [/\bV2\b/g, '변동 방식'], [/오너\s*OK\b/g, '오너 승인'], [/\bOK\b/g, '정상'],

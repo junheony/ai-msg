@@ -6,7 +6,7 @@
  *   node scripts/owner-devtext.mjs [--tabs wiki,home] [--widths 1440] [--hashes '#wiki=dir:bots,#wiki=doc:bots/ai-msg.md'] [--json out.json]
  *
  * 빌드된 dist/ui 를 읽기 전용 미리보기(scripts/gray-audit/preview.ts, 실제 위키를 읽기만 함)로 띄워 본다. 로그인·토큰은 쓰지 않는다.
- * 위키 탭은 실패 조건(exit 1)이다. 다른 탭은 보고만 한다(--strict 면 그것도 실패). 열어 본 위키 문서의 본문([data-wiki-body])은 위키에 적힌 그대로라 검사하지 않는다.
+ * 모든 탭이 실패 조건(exit 1)이다 (12/9: 위키만이던 것을 전 탭으로 올림). --report-only 를 주면 목록만 보여 준다. 열어 본 위키 문서의 본문([data-wiki-body])은 위키에 적힌 그대로라 검사하지 않는다.
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -21,7 +21,7 @@ const repo = fileURLToPath(new URL('../', import.meta.url));
 const TABS = opt('tabs', 'wiki,home,msg,quant,nexus,ops,trading,video,game,products,updown,x,telegram,blog,artist,stable,payback,stock,research,design').split(',');
 const WIDTHS = opt('widths', '1440').split(',').map(Number);
 const HASHES = (opt('hashes', '') || '').split(',').filter(Boolean);
-const strict = argv.includes('--strict');
+const reportOnly = argv.includes('--report-only');
 const jsonOut = opt('json', '');
 
 const EXT = 'md|sh|tsx|ts|mjs|cjs|jsx|js|jsonl|json|ya?ml|toml|py|log|csv|env|bak|txt|html|css';
@@ -98,5 +98,5 @@ stop();
 if (jsonOut) await fs.writeFile(jsonOut, JSON.stringify(report, null, 1));
 const wikiBad = Object.entries(report).filter(([k]) => k.startsWith('wiki')).reduce((n, [, v]) => n + v.hits.length, 0);
 const otherBad = Object.entries(report).filter(([k]) => !k.startsWith('wiki')).reduce((n, [, v]) => n + v.hits.length, 0);
-console.log(`owner-devtext: 위키 탭 ${wikiBad}건 · 다른 탭 ${otherBad}건 (다른 탭은 보고만${strict ? ', --strict 라 실패' : ''})`);
-process.exit(wikiBad || (strict && otherBad) ? 1 : 0);
+console.log(`owner-devtext: 위키 탭 ${wikiBad}건 · 다른 탭 ${otherBad}건${reportOnly ? ' (--report-only: 목록만)' : ''}`);
+process.exit(!reportOnly && (wikiBad || otherBad) ? 1 : 0);
