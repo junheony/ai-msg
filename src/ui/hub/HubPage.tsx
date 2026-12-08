@@ -171,6 +171,13 @@ export function Lead({ state, headline, decision, compact, strategy, loop }: { s
   );
 }
 
+/** r13: 「거래량 프린터」 는 줄바꿈이 한 덩어리로(390 에서 '프린터' 만 다음 줄로 떨어지던 것). 다른 말은 그대로. */
+export const KEEP_TOGETHER = ['거래량 프린터'];
+export function keepTogether(text: string): ReactNode {
+  const parts = text.split(new RegExp(`(${KEEP_TOGETHER.join('|')})`));
+  return parts.length === 1 ? text : <>{parts.map((p, i) => KEEP_TOGETHER.includes(p) ? <span key={i} className="nw">{p}</span> : p)}</>;
+}
+
 /** OPS: 읽은 지표만 상자 없이 한 줄(1px 구분선) — 못 읽은 것은 아래 44px 접힘 한 줄로. */
 function OpsKpis({ kpis }: { kpis: HubKpi[] }) {
   // r12: 가동 프린터는 결론 줄 오른쪽 고리가 말한다 — 같은 숫자를 상자로 또 그리지 않는다 (고리가 못 읽을 때만 상자에 남는다)
@@ -210,7 +217,7 @@ export function Kpi({ k }: { k: HubKpi }) {
     <div className={`kpi ${k.status ?? ''}`}>
       <span className="l" title={k.label}>{plain(k.label)}</span>
       <span className={`v${size}`} title={`${k.value}${k.unit ?? ''}`}>{value}{k.unit && <span className="u">{k.unit}</span>}</span>
-      {hint && <span className={`h ${k.status ?? ''}`} title={k.hint}>{hint}</span>}
+      {hint && <span className={`h ${k.status ?? ''}`} title={k.hint}>{keepTogether(hint)}</span>}
     </div>
   );
 }

@@ -475,3 +475,13 @@ it('QUANT wording changes display cells while keeping enum values and routes and
   expect(JSON.stringify(clean)).not.toMatch(/G0b|V4|HS_N4|G1|G2|C3|E2|R\/P/);
   expect(source.items[0]!.run).toBeDefined();
 });
+
+describe('r13 — keepTogether', () => {
+  it('「거래량 프린터」 만 nowrap 칸으로 싸고 글은 그대로', async () => {
+    const { keepTogether } = await import('./HubPage');
+    const { container } = render(<p>{keepTogether('PnL −$108.80 · 거래량 프린터')}</p>);
+    expect(container.querySelector('.nw')?.textContent).toBe('거래량 프린터');
+    expect(container.textContent).toBe('PnL −$108.80 · 거래량 프린터');
+    expect(keepTogether('PnL 0')).toBe('PnL 0');
+  });
+});

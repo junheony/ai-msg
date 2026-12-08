@@ -160,3 +160,6 @@
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 8%, transparent);
 }
 :root:root .im-plate:hover { border-color: var(--accent); }
+
+/* r13: 한 덩어리로 줄바꿈되는 말 (OPS 390 「PnL −$108.80 · 거래량 프린터」) — 줄 안에서만 묶고 다른 글은 그대로 줄바꿈 */
+.nw { white-space: nowrap; }
