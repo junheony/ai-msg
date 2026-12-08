@@ -25,7 +25,7 @@ const strict = argv.includes('--strict');
 const jsonOut = opt('json', '');
 
 const EXT = 'md|sh|tsx|ts|mjs|cjs|jsx|js|jsonl|json|ya?ml|toml|py|log|csv|env|bak|txt|html|css';
-const RULES: [string, RegExp][] = [
+const RULES = [
   // 물결표는 경로일 때만: "~/x", 낱말 앞의 "~/". "7~8배", "12/06 22:20~12/07" 같은 범위 표시는 경로가 아니다.
   ['경로', /~\/|(?:^|\s)~(?=[\w.])/],
   ['경로', /(?:^|[\s(\[「'"])\/[\w.@-]+(?:\/[\w.@-]+)*/],
