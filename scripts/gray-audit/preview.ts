@@ -13,6 +13,7 @@ import { WebSocketServer } from 'ws';
 import os from 'node:os';
 import { DEFAULT_INFRA_OWN_FILE, DEFAULT_INFRA_QUANT_DIR, createInfraHealthService } from '../../src/server/hub/infraHealth';
 import type { ServerMessage } from '../../src/shared/protocol';
+import { WIKI_PREFIX, createWikiService, serveWiki, wikiDir } from '../../src/server/hub/wiki';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const uiDir = path.join(repo, 'dist/ui');
@@ -20,6 +21,8 @@ const port = Number(process.env.OTA_PORT ?? 51473);
 if (!Number.isInteger(port) || port < 51000 || port > 51999) throw new Error('OTA_PORT must be a free port in 51000–51999');
 const origin = `http://127.0.0.1:${port}`;
 const snap = JSON.parse(await fs.readFile(process.argv[2] ?? path.join(os.tmpdir(), 'msg-gray-audit', 'snapshot.json'), 'utf8')) as { status: unknown; ctl: Record<string, unknown>; runs: unknown[]; org: unknown };
+// the 위키 tab reads the real wiki (MSG_WIKI_DIR or ~/wiki), read-only, through the same service the hub runs
+const wiki = createWikiService(wikiDir(os.homedir()));
 const infra = createInfraHealthService({ ownFile: DEFAULT_INFRA_OWN_FILE(os.homedir()), quantDir: DEFAULT_INFRA_QUANT_DIR(os.homedir()) });
 await fs.access(path.join(uiDir, 'index.html'));
 // a placeholder token: the UI wants one to exist, the preview never accepts a write
@@ -54,6 +57,7 @@ function json(res: http.ServerResponse, code: number, body: unknown) {
 async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
   if (req.method !== 'GET') { req.resume(); return json(res, 405, { error: 'read-only preview' }); }
   const pathname = new URL(req.url ?? '/', origin).pathname;
+  if (pathname === WIKI_PREFIX) return serveWiki(wiki, req.method, new URL(req.url ?? '/', origin).searchParams, res);
   if (pathname === '/api/me') return json(res, 200, { ok: true, preview: 'ng' });
   if (pathname === '/api/build') return json(res, 200, { build: null });
   if (pathname === '/api/hub/status') return json(res, 200, snap.status);

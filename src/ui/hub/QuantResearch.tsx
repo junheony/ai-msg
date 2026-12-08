@@ -4,6 +4,7 @@
  */
 import type { QrBar, QrCard, QrEvent, QrMetric, QrPrec, QrTone, QuantResearchView } from '../../shared/quant-research';
 import { pnlSign } from '../../shared/pnlSign';
+import { quantNames } from '../../shared/quant-names';
 import { kst } from './QuantCollect';
 import './quant-research.css';
 import { GameBoard } from './QuantGame';
@@ -46,10 +47,10 @@ function Metrics({ metrics }: { metrics: QrMetric[] }) {
         const sign = pnlSign(m.value);
         return (
           <li key={m.label} className={`qr-metric${keys.has(m.label) ? ' key' : ''}`}>
-            <p className="qr-metric-lab">{m.label}{tone === 'warn' && <span className="qr-badge warn">주의</span>}</p>
+            <p className="qr-metric-lab">{quantNames(m.label)}{tone === 'warn' && <span className="qr-badge warn">주의</span>}</p>
             <p className={`qr-metric-val num${sign !== 'zero' ? ` ${sign}` : ''}`}>{m.value}</p>
             {m.compare && <p className="qr-metric-cmp">{m.compare}</p>}
-            {m.note && <p className="qr-metric-note">{m.note}</p>}
+            {m.note && <p className="qr-metric-note">{quantNames(m.note)}</p>}
           </li>
         );
       })}
@@ -88,16 +89,16 @@ function Bars({ bars }: { bars: QrBar[] }) {
           const empty = b.signal_pct === null && b.control_pct === null;
           return (
             <li key={b.label}>
-              <span className="qr-bar-lab">{b.label}</span>
+              <span className="qr-bar-lab">{quantNames(b.label)}</span>
               {empty ? (
-                <span className="qr-bar-miss">{b.note || '—'}</span>
+                <span className="qr-bar-miss">{b.note ? quantNames(b.note) : '—'}</span>
               ) : (
                 <span className="qr-bar-tracks">
                   {b.signal_pct !== null ? <BarLine kind="sig" pct={b.signal_pct} /> : <span className="qr-bar-miss">—</span>}
                   {hasCtl && (b.control_pct !== null
                     ? <BarLine kind="ctl" pct={b.control_pct} suffix="대조" />
                     : <span className="qr-bar-miss">대조 —</span>)}
-                  {b.note ? <span className="qr-bar-miss">{b.note}</span> : null}
+                  {b.note ? <span className="qr-bar-miss">{quantNames(b.note)}</span> : null}
                 </span>
               )}
             </li>
@@ -138,7 +139,7 @@ function Precision({ rows, title }: { rows: QrPrec[]; title: string }) {
         <tbody>
           {parsed.map((r) => (
             <tr key={r.label}>
-              <th scope="row">{r.label}</th>
+              <th scope="row">{quantNames(r.label)}</th>
               <td className="num">{r.value}</td>
               {hasOpp && <td className={`num${r.opp ? '' : ' miss'}`}>{r.opp || '—'}</td>}
               {hasMul && <td className={`num${r.mul ? '' : ' miss'}`}>{r.mul || '—'}</td>}
@@ -189,7 +190,7 @@ function Events({ events, now, fallback }: { events: QrEvent[]; now: number; fal
             <li key={`${e.label}-${i}`} data-phase={phase}>
               <i className="qr-time-dot" aria-hidden="true" />
               <span className="qr-time-when num">{e.at ? kst(e.at) : phaseWord[phase]}</span>
-              <span className="qr-time-lab">{e.label}</span>
+              <span className="qr-time-lab">{quantNames(e.label)}</span>
               <span className="qr-time-ph">{phaseWord[phase]}</span>
             </li>
           );
@@ -222,7 +223,7 @@ function ResearchCard({ c, now }: { c: QrCard; now: number }) {
   return (
     <article className={`qr-card${c.game?.kind === 'live' ? ' qg-live' : c.game?.kind === 'done' ? ' qg-done' : ''}${c.game?.kind === 'strip' ? ' qr-strip' : ''}`} data-testid="quant-research-card" data-card={c.id}>
       <div className="qr-card-head">
-        <h3>{c.title}</h3>
+        <h3>{quantNames(c.title)}</h3>
         {c.game?.kind === 'live' && <span className="qg-live-dot">LIVE</span>}
       </div>
       {(c.period || meta(c)) && (
@@ -234,7 +235,7 @@ function ResearchCard({ c, now }: { c: QrCard; now: number }) {
       {c.conclusion && !['strip', 'accounts'].includes(c.game?.kind ?? '') && (
         <p className="qr-conclusion">
           {c.status && <span className={`qr-badge ${c.tone}`}>{c.status}</span>}
-          {c.conclusion}
+          {quantNames(c.conclusion)}
         </p>
       )}
       {c.game && <GameBoard g={c.game} />}

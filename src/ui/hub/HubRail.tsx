@@ -27,7 +27,7 @@ export function markRailEdges(el: HTMLElement): void {
  */
 /** The status entry behind a rail tab's dot: none for the tabs without one, or for a mode on hold (보류 reads dim, no dot). */
 function dotModeOf(id: HubModeKey, status: HubStatus | null) {
-  return id === 'home' || id === 'research' || id === 'design' || id === 'products' ? null : status?.modes.find((x) => x.id === id) ?? null;
+  return id === 'home' || id === 'research' || id === 'design' || id === 'wiki' || id === 'products' ? null : status?.modes.find((x) => x.id === id) ?? null;
 }
 
 /** 터미널 R4 (2026-11-23): the modes whose dot the rail shows — the header's 정상 / 주의 / 장애 counts this same set. */

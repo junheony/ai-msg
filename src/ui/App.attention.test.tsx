@@ -52,7 +52,7 @@ describe("확인 필요 · 기능 플래그 (e)", () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 
-  const BEFORE = ['home', 'msg', 'quant', 'nexus', 'ops', 'trading', 'video', 'game', 'products', 'updown', 'x', 'telegram', 'blog', 'artist', 'stable', 'payback', 'stock', 'research', 'design'];
+  const BEFORE = ['home', 'msg', 'quant', 'nexus', 'ops', 'trading', 'video', 'game', 'products', 'updown', 'x', 'telegram', 'blog', 'artist', 'stable', 'payback', 'stock', 'research', 'design', 'wiki'];
 
   it('(e) 꺼짐일 때 기존 화면과 동일: no rail entry, no switcher item, no badge, and a kept or linked 확인 필요 opens the terminal', async () => {
     localStorage.setItem('deck.hubMode', 'attn');
