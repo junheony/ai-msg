@@ -25,7 +25,7 @@ const strict = argv.includes('--strict');
 const jsonOut = opt('json', '');
 
 const EXT = 'md|sh|tsx|ts|mjs|cjs|jsx|js|jsonl|json|ya?ml|toml|py|log|csv|env|bak|txt|html|css';
-const RULES = [
+const RULES: [string, RegExp][] = [
   // 물결표는 경로일 때만: "~/x", 낱말 앞의 "~/". "7~8배", "12/06 22:20~12/07" 같은 범위 표시는 경로가 아니다.
   ['경로', /~\/|(?:^|\s)~(?=[\w.])/],
   ['경로', /(?:^|[\s(\[「'"])\/[\w.@-]+(?:\/[\w.@-]+)*/],
@@ -36,7 +36,13 @@ const RULES = [
   ['camelCase 이름', /\b[a-z]+(?:[A-Z][a-z0-9]*)+\b/],
   ['커밋 접두어', /(?:^|[\s(])(?:digest|docs|wiki|quant|quant-tuning-log|handoff|bots?|rules|tools|design|bbai|stable|research|goals|log|assign|feat|fix|chore|products|handover|ai-msg|creditscend|x-bot):\s/i],
   ['보고 낱말', /\bSTATUS:\s*\w+|\b(?:REPORT|BRIEF)\b/],
+  // 영어 낱말을 하이픈으로 이은 이름("led-units", "jobs-fix-2", "trading-room")과 영어 항목 이름("source:", "owner words")
+  ['하이픈 이름', /\b[a-z][a-z0-9]*(?:-[a-z0-9]+)+\b/],
+  ['영어 항목 이름', /(?:^|\s)(?:source|owner words|answered)(?:\s*\/\s*log)?\s*[:：]/i],
+  // 터미널 명령("git log", "ls ~")
+  ['명령', /\b(?:git|ls|cd|cat|grep|rg|npm|npx|ssh|curl|systemctl|docker|tmux)\s+(?:-{1,2}[\w-]+|[a-z][\w:-]*|~)/],
 ];
+
 const findHits = (line) => RULES.flatMap(([kind, re]) => { const m = re.exec(line); return m ? [{ kind, text: m[0].trim() }] : []; });
 
 const pwPath = findPlaywright();
