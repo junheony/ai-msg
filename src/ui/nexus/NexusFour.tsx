@@ -75,7 +75,7 @@ export function NexusFourView({ raw, now, onRetry }: { raw: Nx4Raw; now: number;
   const retry = { label: '지금 다시 읽기', onClick: onRetry };
   const otcAlert: Nx4Alert | null = otc.tone !== 'bad' ? null : otc.why === '못 읽음'
     ? { text: 'OTC 매도 자료를 못 받았어요. 최근 매도 건수와 마지막 감지 시각을 알 수 없는 상태예요.', why: '대시보드가 답하지 않았고, 허브는 읽기 전용이라 직접 고치지 못해요.', action: retry }
-    : { text: `OTC 매도 감시가 멈췄어요. ${otc.why ?? '갱신이 오래됐어요'}라서 새 매도를 못 보고 있을 수 있어요.`, why: NOT_AUTO, action: { label: 'OTC 감시 화면 열기', to: '/sys' } };
+    : { text: `OTC 매도 감시가 멈췄어요. ${otc.why?.includes('분째') ? `갱신이 ${otc.why.replace(' 멈춤', '')} 없어서` : '대시보드가 멈춤으로 표시해서'} 새 매도를 못 보고 있을 수 있어요.`, why: NOT_AUTO, action: { label: 'OTC 감시 화면 열기', to: '/sys' } };
   const ddAlert: Nx4Alert | null = dd.tone !== 'bad' ? null
     : { text: '따리 자료가 끊겨서 「0건」이라는 숫자를 믿을 수 없어요.', why: '갭 수집기가 2분 넘게 새 값을 주지 않았고, 허브는 읽기 전용이라 수집기를 다시 켜지 못해요.', action: { label: '수집 상태 열기', to: '/sys' } };
   const hsAlert: Nx4Alert | null = hs.tone === 'ok' ? null : hs.why === '응답 없음'
