@@ -23,7 +23,8 @@ export function useCountUp(target: number | null, ms = 900): number | null {
     const start = from.current, t0 = performance.now();
     let raf = 0;
     const tick = (t: number) => {
-      const k = Math.min(1, (t - t0) / ms);
+      // a rAF stamp is the frame start and can be earlier than t0: k < 0 drew "-6%" in the OPS ring
+      const k = Math.max(0, Math.min(1, (t - t0) / ms));
       const v = start + (target - start) * easeOut(k);
       // a whole-number target never shows a fraction mid-count: "29.1419167712" wrapped into a stack of digits in the 56px ring
       setN(Number.isInteger(target) ? Math.round(v) : v);

@@ -1,6 +1,6 @@
 import type { StudioStage } from '../../../shared/hub-types';
 
-const STATE_KO: Record<StudioStage['state'], string> = { done: '완료', active: '지금', blocked: '막힘', todo: '' };
+const STATE_KO: Record<StudioStage['state'], string> = { done: '', active: '지금', blocked: '막힘', todo: '' };
 
 /**
  * 퀘스트 단계 (12/08, 오너 레퍼런스의 STAGES 목록): 가로 한 줄, 「3/7」 카운터, 지금 단계만 밝게.

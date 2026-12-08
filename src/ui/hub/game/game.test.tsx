@@ -118,15 +118,15 @@ describe('없는 값은 0이나 — 가 아니라 null', () => {
 
 describe('고리 숫자 올라감은 한 숫자만 (OPS 12/08 21:07 「퍼센트 올라가는거 왜 이래」)', () => {
   it('애니메이션 중간에도 정수 한 개 + 단위, 줄바꿈 없음', () => {
-    let now = 0;
+    // the effect stamps t0 = 20; the first frame stamp (4) is earlier, as real rAF stamps can be
+    const now = 20;
     const frames: FrameRequestCallback[] = [];
     vi.spyOn(performance, 'now').mockImplementation(() => now);
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.push(cb); return frames.length; });
     vi.stubGlobal('cancelAnimationFrame', () => {});
     try {
       render(<Ring value={73} goal={100} label="가동 프린터" sub="8 / 11대" emptyText="x" size={56} testId="op" />);
-      for (const t of [37, 113, 291, 450, 640, 899, 900]) {
-        now = t;
+      for (const t of [4, 37, 113, 291, 450, 640, 899, 920]) {
         act(() => { const f = frames.splice(0); f.forEach((cb) => cb(t)); });
         const v = screen.getByTestId('op').querySelector('.gm-ring-v')!.textContent!;
         expect(v).toMatch(/^\d{1,3}%$/);

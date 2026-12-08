@@ -65,7 +65,7 @@ export function NexusFourView({ raw, now }: { raw: Nx4Raw; now: number }) {
       <Card tone={otc.tone} title="OTC 매도 감시" flag={otc.why} wide testId="nx4-otc">
         <div className="nx4-figs">
           <p className="nx4-fig"><b className="num">{n0(otc.n7d)}</b><small>건 · 7일</small></p>
-          <p className="nx4-fig"><b className="num nx4-mid">{ago(otc.lastAt, now)}</b><small>마지막 감지{otc.lastSym ? ` · ${otc.lastSym}${otc.lastUsd !== null ? ` ${usdShort(otc.lastUsd)}` : ''}` : ''}</small></p>
+          <p className="nx4-fig"><b className="nx4-mid">{ago(otc.lastAt, now)}</b><small>마지막 감지{otc.lastSym ? ` · ${otc.lastSym}${otc.lastUsd !== null ? ` ${usdShort(otc.lastUsd)}` : ''}` : ''}</small></p>
         </div>
       </Card>
       <div className="nx4-row">
