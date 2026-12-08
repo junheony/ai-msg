@@ -55,6 +55,7 @@ function Work({ xtg, now, mode }: { xtg?: XtgData; now: number; mode: HubMode })
   const rows = [...(xtg?.work ?? [])];
   const reserved = qt ? qt.pending : null;
   const planned = qt?.nextAt ? <>다음 게시 <time dateTime={qt.nextAt}>{yappingTime(qt.nextAt, now)}</time> · 오늘 예약 {reserved ?? 0}건</> : qt ? (qt.due === false ? '오늘 남은 예약이 없어요' : '게시 차례예요') : null;
+  if (!planned && rows.length === 0) return null; // a heading over nothing reads as a hole
   return <section className="xtg-sec" aria-label="지금 작업 중">
     <div className="xtg-head"><h3>지금 작업 중</h3><span>자동화가 하고 있는 일</span></div>
     <ul className="xtg-work">
