@@ -14,7 +14,7 @@ import { audienceChange, followerSpark, lastAudience, nextPostAt, recentPosts } 
 import { rereadHubTabs } from './controls/TabButtons';
 import { relTime } from './time';
 import { SnsOverview, snsWhen } from './SnsPerformance';
-import { YappingAutomation } from './YappingHome';
+import { XAutoStatus, YappingAutomation } from './YappingHome';
 import { yappingTime } from './YappingSummary';
 import './xtg.css';
 
@@ -133,7 +133,10 @@ export function XTab({ mode, now }: { mode: HubMode; now: number }) {
   const hideLead = unread || lead.includes('받지 못했어요');
   return <div className="xtg-page" data-testid="x-tab">
     {!hideLead && <p className="xtg-lead" role="status" data-testid="x-headline">{lead}</p>}
-    <XHero mode={mode} now={now} />
+    <div className="xtg-herorow" data-testid="x-herorow">
+      <XHero mode={mode} now={now} />
+      <XAutoStatus mode={mode} now={now} />
+    </div>
     <XNumbers sns={mode.sns} />
     <RecentPosts posts={recentPosts(mode.sns, ['x'])} now={now} title="최근 게시" />
     {/* 결론은 위 머리줄 — 공통 블록은 고정 카드 1장 + 접힘만. 못 읽음은 탭 머리 칩 + 다시 읽기만. */}

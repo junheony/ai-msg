@@ -33,13 +33,29 @@ describe('X tab', () => {
     const names = [...container.querySelectorAll('section[aria-label], details')].map((e) => e.getAttribute('aria-label') ?? 'details');
     expect(names.filter((n) => n !== '팔로워' && n !== '최근 게시').slice(0, 5)).toEqual(['꼭 알아야 할 소식', '지금 작업 중', '감시 중 좋은 글', 'details', '내 계정 성과']);
     // r11: the hero (last follower value) sits right under the headline, then the number strip; the full cards wait in a fold
-    expect(screen.getByTestId('x-headline').nextElementSibling).toBe(screen.getByTestId('x-hero'));
-    expect(screen.getByTestId('x-hero').nextElementSibling).toBe(screen.getByTestId('x-numbers'));
+    expect(screen.getByTestId('x-headline').nextElementSibling).toBe(screen.getByTestId('x-herorow'));
+    expect(screen.getByTestId('x-herorow').firstElementChild).toBe(screen.getByTestId('x-hero'));
+    expect(screen.getByTestId('x-herorow').nextElementSibling).toBe(screen.getByTestId('x-numbers'));
     expect(screen.getByTestId('x-perf-more').hasAttribute('open')).toBe(false);
     expect(screen.getAllByRole('listitem').length).toBeGreaterThan(0);
     expect(within(screen.getByLabelText('꼭 알아야 할 소식')).getAllByRole('listitem')).toHaveLength(xtg.news.length);
     expect(container.querySelector('details')!.hasAttribute('open')).toBe(false);
     expect(screen.getByRole('link', { name: '원문 ▸' }).getAttribute('href')).toBe(xtg.news[0]!.href);
+  });
+  it('r12: 자동화 상태 줄은 히어로 옆 칸에 있고, 접힌 블록은 같은 말을 되풀이하지 않는다', () => {
+    const { container } = render(<XTab mode={mode} now={NOW} />);
+    const side = screen.getByTestId('x-auto-status');
+    expect(side.parentElement).toBe(screen.getByTestId('x-herorow'));
+    expect(side.textContent).toContain('다음 게시 시각 미확인');
+    const fold = screen.getByTestId('yapping-automation');
+    expect(fold.querySelector('summary')!.textContent).not.toContain('다음 게시');
+    expect(fold.querySelector('.yp-status')).toBeNull();
+    expect(container.querySelectorAll('[data-testid="x-auto-status"]')).toHaveLength(1);
+  });
+  it('r12: X 값이 하나도 없을 때의 빈 상태도 히어로 안에서 한 번만', () => {
+    render(<XTab mode={{ ...mode, sns: undefined }} now={NOW} />);
+    expect(screen.getByTestId('x-hero').className).toContain('th-empty');
+    expect(screen.getByTestId('x-herorow').contains(screen.getByTestId('x-hero'))).toBe(true);
   });
   it('opens the top 3 must-know items and folds the rest, counting the same list', () => {
     const news = Array.from({ length: 8 }, (_, i) => ({ ...xtg.news[0]!, id: `n${i}`, href: `https://x.com/a/status/${i}` }));

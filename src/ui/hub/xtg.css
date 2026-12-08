@@ -111,3 +111,14 @@
 .xtg-inbox { min-width: 0; margin-top: -12px; }
 .xtg-inbox > * { margin: 0; }
 .xtg-inbox details.ctl-inbox-strip > summary.ctl-strip { min-height: 44px; box-sizing: border-box; }
+
+/* r12 X: 히어로 + 자동화 상태 줄. 1440 에서는 오른쪽 320px 열, 그 아래 폭에서는 히어로 아래 한 칸 */
+.xtg-herorow { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px 32px; align-items: stretch; min-width: 0; }
+.xtg-herorow > .th { min-width: 0; }
+.xtg-auto { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 16px 20px; border: 1px solid var(--line); border-radius: 8px; align-self: center; }
+.xtg-auto h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--fg-strong, var(--fg)); }
+.xtg-auto p { margin: 0; overflow-wrap: anywhere; }
+.xtg-auto-next { font-size: 16px; line-height: 1.5; font-weight: 600; color: var(--fg-strong, var(--fg)); }
+.xtg-auto-sub { font-size: 14px; line-height: 1.5; color: var(--fg); }
+.xtg-auto a { align-self: flex-start; min-height: 32px; display: inline-flex; align-items: center; color: var(--accent); font-size: 14px; text-decoration: none; }
+@media (min-width: 1100px) { .xtg-herorow { grid-template-columns: minmax(0, 1fr) 320px; } }

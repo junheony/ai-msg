@@ -61,22 +61,40 @@ function Recent({ sections, now, fixed }: { sections: Extract<HubSection, { kind
   </section>;
 }
 
+/** 다음 게시 시각 · 답글 잔여: X 탭 히어로 옆 상태 칸과 접힌 자동화 블록이 같은 계산을 쓴다. */
+function autoFacts(mode: HubMode, now: number) {
+  const qt = mode.summary?.posts.ok ? mode.summary.posts.data.qt : null;
+  const replies = mode.summary?.replies.ok ? mode.summary.replies.data : null;
+  const remainCap = replies && replies.effectiveCap != null && replies.dailyCap != null && replies.effectiveCap < replies.dailyCap ? replies.effectiveCap : replies?.dailyCap;
+  const remaining = remainCap != null && replies?.doneToday != null ? Math.max(0, remainCap - replies.doneToday) : null;
+  const next = qt?.nextAt ? <>다음 게시 <time dateTime={qt.nextAt}>{yappingTime(qt.nextAt, now)}</time></> : qt?.due === true ? '지금 인용 게시 차례예요' : qt?.due === false ? '다음 예약이 없어요' : '다음 게시 시각 미확인';
+  return { qt, remaining, next };
+}
+
+/** X 탭 1440 에서 히어로 오른쪽 320px 열 (그 아래 폭에서는 히어로 아래 한 칸): 자동화 상태 줄. 값은 접힌 블록과 같은 계산. */
+export function XAutoStatus({ mode, now }: { mode: HubMode; now: number }) {
+  if (!mode.page) return null;
+  const { qt, remaining, next } = autoFacts(mode, now);
+  return <aside className="xtg-auto" aria-label="자동화 상태" data-testid="x-auto-status">
+    <h3>자동화 상태</h3>
+    <p className="xtg-auto-next">{next}</p>
+    <p className="xtg-auto-sub">답글 잔여 {remaining === null ? '미보고' : `${count(remaining)}회`}{mode.alerts.length > 0 && ` · 주의 ${mode.alerts.length}건`}</p>
+    {qt && qt.slots.length > 0 && <a href="#yapping-schedule">예약 보기</a>}
+  </aside>;
+}
+
 /** 「자동화 상태」: the folded block at the bottom of a tab. `scope` keeps each tab to its own channel's records. */
 export function YappingAutomation({ mode, now, scope = 'all' }: { mode: HubMode; now: number; scope?: 'all' | 'x' | 'telegram' }) {
   const page = mode.page;
   if (!page) return null;
   const latest = page.sections.filter((s): s is Extract<HubSection, { kind: 'table' }> => s.kind === 'table' && (scope === 'x' ? ['X 최근 게시'] : scope === 'telegram' ? ['Telegram 미러'] : ['X 최근 게시', 'Telegram 미러']).includes(s.title));
-  const qt = mode.summary?.posts.ok ? mode.summary.posts.data.qt : null;
-  const replies = mode.summary?.replies.ok ? mode.summary.replies.data : null;
-  const remainCap = replies && replies.effectiveCap != null && replies.dailyCap != null && replies.effectiveCap < replies.dailyCap ? replies.effectiveCap : replies?.dailyCap;
-  const remaining = remainCap != null && replies?.doneToday != null ? Math.max(0, remainCap - replies.doneToday) : null;
+  const { qt, remaining, next } = autoFacts(mode, now);
   const failedSources = mode.sources.filter(s => !s.ok).length;
-  const next = qt?.nextAt ? <>다음 게시 <time dateTime={qt.nextAt}>{yappingTime(qt.nextAt, now)}</time></> : qt?.due === true ? '지금 인용 게시 차례예요' : qt?.due === false ? '다음 예약이 없어요' : '다음 게시 시각 미확인';
   const tg = scope === 'telegram';
   return <details className="yp-auto" data-testid="yapping-automation">
-      <summary><span>자동화 상태</span><span>{tg ? '채널 게시 규칙·검수' : next}{mode.alerts.length > 0 && ` · 주의 ${mode.alerts.length}건`}</span></summary>
+      <summary><span>{scope === 'x' ? '자동화 상세' : '자동화 상태'}</span><span>{tg ? '채널 게시 규칙·검수' : scope === 'x' ? '한도·기록' : next}{mode.alerts.length > 0 && ` · 주의 ${mode.alerts.length}건`}</span></summary>
       <div className="yp-auto-body">
-        {!tg && <div className="yp-status"><p>{next}<span>답글 잔여 {remaining === null ? '미보고' : `${count(remaining)}회`}</span></p>{qt && qt.slots.length > 0 && <a href="#yapping-schedule">예약 보기</a>}</div>}
+        {!tg && scope !== 'x' && <div className="yp-status"><p>{next}<span>답글 잔여 {remaining === null ? '미보고' : `${count(remaining)}회`}</span></p>{qt && qt.slots.length > 0 && <a href="#yapping-schedule">예약 보기</a>}</div>}
         {mode.alerts.length > 0 && <ul className="att yp-alerts" aria-label="주의">{mode.alerts.map((a, i) => <YappingAlert key={i} level={a.level} text={a.text} />)}</ul>}
         {!tg && <DailyBudget summary={mode.summary} kpis={page.kpis} />}
         {scope !== 'x' && <YappingTelegram telegram={mode.telegram} now={now} />}
