@@ -28,3 +28,24 @@ export function calmNexus(s: HubStatus): HubStatus {
   if (!s.modes.some((m) => m.id === 'nexus')) return s;
   return { ...s, modes: s.modes.map(calmNexusMode) };
 }
+
+/**
+ * r13: 유닛 실패 수 — 머리 알약 '주의' 판정과 히어로 숫자 강조가 같은 값을 본다.
+ * 홈 자료의 failed_nexus 가 있으면 그것, 없으면 서버 주의 문구 `NEXUS 유닛 실패 N` 에서 읽는다. 값이 없으면 null(그리지 않음).
+ */
+export function nexusFailCount(m: HubMode): number | null {
+  const n = m.nexus?.head?.failed_nexus;
+  if (typeof n === 'number') return n;
+  for (const a of m.alerts) {
+    const hit = /^NEXUS 유닛 실패 (\d+)/.exec(a.text);
+    if (hit) return Number(hit[1]);
+  }
+  return null;
+}
+
+/** 머리 상태 알약: 평온 처리(calmNexus)로 'ok' 가 된 NEXUS 라도 유닛 실패가 1건 이상이면 '주의'(warn). 그 밖에는 그대로. */
+export function nexusPill(m: HubMode): { state: HubMode['state']; label: string | undefined } {
+  const fails = m.id === 'nexus' ? nexusFailCount(m) : null;
+  if (fails !== null && fails >= 1 && m.state === 'ok') return { state: 'warn', label: '주의' };
+  return { state: m.state, label: m.stateLabel };
+}

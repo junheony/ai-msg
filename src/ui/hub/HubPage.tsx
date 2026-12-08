@@ -31,6 +31,7 @@ import { SrPaperCard } from './SrPaperCard';
 import { liveSrPaperApi, useSrPaper, type SrPaperApi } from './srPaperApi';
 import { liveLabApi, type LabApi } from './lab/api';
 import { GateBoard, BookBoard, ZoneBoard } from './TradingLab';
+import { nexusPill } from './nexusCalm';
 import { LAB_STATE_KO, PaperOnly, TradingAsk, TradingSummary } from './TradingSummary';
 import { useLabFeed, type LabFeed } from './lab/useLabFeed';
 import { liveBinanceApi, useBinanceFeed, type BinanceApi } from './binance/api';
@@ -665,7 +666,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
       <header className="ph">
         <span className="mode-ico"><HubIcon name={def.icon} size={18} /></span>
         <h1>{view === 'x' ? 'X' : view === 'telegram' ? 'Telegram' : mode?.name ?? def.label}</h1>
-        {mode && <StatePill state={head ? head.state : mode.state} label={head ? undefined : mode.stateLabel} />}
+        {mode && <StatePill state={head ? head.state : nexusPill(mode).state} label={head ? undefined : nexusPill(mode).label} />}
         {head ? <span className="hub-tag">Shorts 공장</span> : mode?.tag && !quantAlertsLate && !studio && !(trading && !/LIVE/.test(mode.tag)) && <span className={`hub-tag${mode.id === 'quant' && /LIVE/.test(mode.tag) ? ' live' : ''}`} title={ownerText(plain(mode.tag))}>{ownerText(plain(mode.tag))}</span>}
         {<span className={`meta${trading ? ' tr-when' : ''}`}>{head ? '갱신' : '마지막 활동'} {relTime(head ? head.lastActivity : mode?.lastActivity, now)}</span>}
         {head && <SourceStatus sources={head.sources.map((x) => ({ name: x.name, ok: x.ok, detail: x.label }))} />}

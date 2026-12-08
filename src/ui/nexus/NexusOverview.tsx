@@ -60,13 +60,19 @@ export { dashPath };
  * 맨 위 — 「지금 뭐 해?」(오너 2026-11-15): 주 행동 하나 · 다음 2~3개 · 다음 트리거(HomeNow), 그 아래 숫자 세 개와 '그래서'(HomeNumbers).
  * 서버 헤드라인(숫자 줄)·다음 결정은 '원문'에 접어 둔다. 홈 자료가 없으면 서버 헤드라인 그대로.
  */
+/** r13: 「NEXUS 유닛 실패 9」 — 실패 숫자만 40px/600/tabular-nums 로 키운다(.nxo-fail-n). 다른 말은 그대로. */
+export function failHeadline(h: string): ReactNode {
+  const m = /^(NEXUS 유닛 실패 )(\d+)(.*)$/.exec(h);
+  return m ? <>{m[1]}<span className="nxo-fail-n" data-testid="nx-fail-n">{m[2]}</span>{m[3]}</> : h;
+}
+
 function OvLead({ mode, now }: { mode: HubMode; now: number }) {
   const headline = plain(headlineOf(mode));
   const decision = decisionOf(mode);
   if (!mode.nexus) {
     return (
       <div className={`nxo-lead ${stateClass(mode.state)}`} data-testid="nx-ov-lead">
-        <p className={`nxo-h${headline.length > 56 ? ' long' : ''}`}>{headline}</p>
+        <p className={`nxo-h${headline.length > 56 ? ' long' : ''}`}>{failHeadline(headline)}</p>
         <p className="nxo-d"><span className="nxo-dk">다음 결정</span> {isTechnical(decision) ? <>아래 주의 항목 확인 <details className="nx-raw"><summary>자세히</summary><pre>{decision}</pre></details></> : plain(decision)}</p>
       </div>
     );

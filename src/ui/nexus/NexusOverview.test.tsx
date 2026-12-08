@@ -415,3 +415,17 @@ describe('최근 실패한 유닛 (r11)', () => {
     expect(recentFailedUnits(undefined)).toEqual([]);
   });
 });
+
+describe('r13 — 히어로 유닛 실패 숫자', () => {
+  it('「NEXUS 유닛 실패 9」 의 9 만 별도 칸(nxo-fail-n)으로 싸고 글은 그대로', async () => {
+    const { failHeadline } = await import('./NexusOverview');
+    const { container } = render(<p>{failHeadline('NEXUS 유닛 실패 9')}</p>);
+    const n = container.querySelector('.nxo-fail-n');
+    expect(n?.textContent).toBe('9');
+    expect(container.textContent).toBe('NEXUS 유닛 실패 9');
+  });
+  it('다른 헤드라인은 싸지 않는다', async () => {
+    const { failHeadline } = await import('./NexusOverview');
+    expect(failHeadline('지금 조용함')).toBe('지금 조용함');
+  });
+});
