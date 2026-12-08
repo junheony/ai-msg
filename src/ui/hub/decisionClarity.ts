@@ -9,6 +9,8 @@ import { consequenceOf, subjectOf } from '../../shared/consequence';
 import { buttonsOf, decideBucketOf } from '../../shared/decide-rule';
 import { OWNER_SHARES, ownerShareOf, type OwnerShare } from '../../shared/owner-share';
 import { modeLabel } from './modes';
+import { ownerText } from '../../shared/devtext';
+import { say } from '../../shared/human-text';
 import { approvalKey } from './controls/Approvals';
 import { isStaleApproval } from './controls/types';
 
@@ -62,6 +64,13 @@ const RULE_SAY: Record<string, string> = {
 };
 
 /** 루프 초안 제목의 끝 괄호 "(머지·삭제)" 는 위험 표시라 제목에서 뗀다. */
+const SHARE_RULE: Partial<Record<OwnerShare, string>> = {
+  실거래: '실제 돈·주문이 걸린 일은 자동 승인하지 않는 규칙',
+  키: '키·비밀 값이 걸린 일은 자동 승인하지 않는 규칙',
+  로그인: '로그인·계정은 오너가 직접 하는 규칙',
+  삭제: '삭제가 든 일은 자동 승인하지 않는 규칙',
+};
+
 const RISK_TAIL = /\s*\((?:머지|삭제|배포|키·시크릿|재시작|실거래|로그인)(?:·(?:머지|삭제|배포|키·시크릿|재시작|실거래|로그인))*\)\s*$/;
 
 interface LoopItem { title: string; risk: string | null; blocked: string | null; held: string | null }
@@ -69,7 +78,7 @@ interface LoopItem { title: string; risk: string | null; blocked: string | null;
 /** 루프 묶음 카드의 detail 에서 초안마다: 제목, 위험 표시, STATUS: BLOCKED 이유, "… 가 들어 있어 실행하지 않았습니다". */
 export function loopItemsOf(detail: string): LoopItem[] {
   const out: LoopItem[] = [];
-  const parts = detail.split(/^### /m).slice(1);
+  const parts = detail.split(/^### (?=(?:다음 작업|목표 실행|수정 \d))/m).slice(1);
   for (const p of parts) {
     const head = clean(p.split('\n')[0] ?? '');
     const risk = RISK_TAIL.exec(head)?.[0]?.trim().replace(/^\(|\)$/g, '') ?? null;
@@ -81,12 +90,28 @@ export function loopItemsOf(detail: string): LoopItem[] {
   return out;
 }
 
+/** 작업 폴더 이름을 사람이 읽는 말로: 날짜(20261208)를 빼고 하이픈을 띄어쓰기로. "msg-tabs-r13b-20261208" → "msg tabs r13b" */
+function jobWords(job: string): string {
+  return job.replace(/-?\b\d{8}(?:T\d{4,6}Z?)?\b-?/g, '-').replace(/^-+|-+$/g, '').replace(/-+/g, ' ').trim() || '이름 없는 작업';
+}
+
 /** 헬스 워치의 "보고 없이 멈춘 작업" 줄: "- 작업 · 담당 봇 X · 이유" */
 function stalledJobsOf(detail: string): { job: string; bot: string; why: string }[] {
   const out: { job: string; bot: string; why: string }[] = [];
   for (const m of detail.matchAll(/^- (\S+) · 담당 봇 (\S+) · (.+)$/gm)) out.push({ job: m[1]!, bot: m[2]!, why: m[3]!.trim() });
   return out;
 }
+
+/** 화면 금지 표시(「」)와 영어 앞머리("Owner action:") 를 뺀다 */
+function plainWords(t: string): string {
+  return t.replace(/[「」『』]/g, '').replace(/\bOwner action\s*[:：]\s*/gi, '').replace(/\s{2,}/g, ' ').trim();
+}
+
+/** 받침 있으면 이, 없으면 가 */
+const iga = (word: string): '이' | '가' => {
+  const ch = [...word].reverse().find((c) => c >= '가' && c <= '힣');
+  return ch && (ch.codePointAt(0)! - 0xac00) % 28 ? '이' : '가';
+};
 
 const sentences = (s: string): string[] => clean(s).split(/(?<=[.!?。])\s+/).map((x) => x.trim()).filter(Boolean);
 
@@ -118,7 +143,7 @@ export function clarityOf(a: ApprovalItem): DecisionLine {
     const names = loop.map((l) => clip(l.title, 60));
     what = names.length === 1 ? `자가 개선 루프가 만든 다음 작업: ${names[0]}` : `자가 개선 루프가 만든 다음 작업 ${names.length}건: ${names.join(' / ')}`;
   } else if (stalled.length) {
-    what = `보고 없이 멈춘 서버 작업 ${stalled.length}건: ${stalled.map((s) => `${s.job}(${s.bot})`).join(', ')}`;
+    what = `보고 없이 멈춘 서버 작업 ${stalled.length}건: ${stalled.map((s) => jobWords(s.job)).join(', ')} — 담당 봇 ${[...new Set(stalled.map((s) => s.bot))].join('·')}`;
   } else {
     what = bareTitle(a);
     if (branch && !what.includes(branch)) what = `${what} — 브랜치 ${branch}`;
@@ -128,7 +153,7 @@ export function clarityOf(a: ApprovalItem): DecisionLine {
   let why: string | null = null;
   if (loop.length) {
     const bits = loop.map((l) => {
-      const held = l.held ? `${l.held} 가 들어 있어 루프가 실행하지 않았어요` : null;
+      const held = l.held ? `${l.held}${iga(l.held)} 들어 있어 루프가 실행하지 않았어요` : null;
       const blk = l.blocked ? `이전 작업 보고: ${l.blocked}` : null;
       return [held, blk].filter(Boolean).join('. ');
     }).filter(Boolean);
@@ -148,12 +173,21 @@ export function clarityOf(a: ApprovalItem): DecisionLine {
   if (!why && a.still?.trim() && !/^올린 지/.test(a.still)) why = clip(clean(a.still), 200);
 
   // ── 왜 자동이 아닌가
-  const auto = autoApproveOf(a);
   let rule: string;
-  if (!auto.auto) rule = RULE_SAY[auto.why] ?? `자동 승인 규칙: ${auto.why}`;
-  else if (a.autopilot) rule = '자동 머지가 이 브랜치를 들고 확인을 기다려요';
-  else rule = '자동 승인 대상이지만 아직 처리되지 않았어요';
-  if (stalled.length) rule = '멈춘 작업을 다시 시작하거나 접는 일은 자동으로 하지 않는 규칙';
+  if (stalled.length) rule = '멈춘 작업을 다시 시작하거나 접는 일은 자동으로 하지 않는 규칙 (헬스 워치)';
+  else {
+    const risks = [...new Set(loop.flatMap((l) => (l.risk ?? l.held ?? '').split('·').map((x) => x.trim()).filter(Boolean)))];
+    const routed = a.route?.risk?.needsApproval ? a.route.risk.reasons.map(String) : [];
+    if (risks.length) rule = `이 작업에 ${risks.join('·')}${iga(risks.join('·'))} 들어 있어 루프가 스스로 실행하지 않는 규칙`;
+    else if (share === '머지' || a.kind === 'pr-merge') rule = 'main 에 합치는 일은 오너가 직접 허락해야 하는 규칙 (머지·배포는 오너만)';
+    else if (share === '배포' || a.kind === 'deploy') rule = '실제 서버에 올리는 일은 오너가 직접 허락해야 하는 규칙 (머지·배포는 오너만)';
+    else if (share && SHARE_RULE[share]) rule = SHARE_RULE[share]!;
+    else if (routed.length) rule = `라우터가 승인 필요로 표시한 일: ${routed.join('·')}`;
+    else {
+      const auto = autoApproveOf({ kind: a.kind, title: a.title, humanTitle: a.humanTitle, humanSummary: a.humanSummary, deploy: a.deploy });
+      rule = auto.auto ? '자동 승인 대상이지만 아직 처리되지 않았어요' : (RULE_SAY[auto.why] ?? `자동 승인 규칙: ${auto.why}`);
+    }
+  }
 
   // ── 승인하면
   const cons = share ? consequenceOf(a, share, { branch: b.branch }) : null;
@@ -188,7 +222,10 @@ export function clarityOf(a: ApprovalItem): DecisionLine {
     else if (subject) label = `${clip(subject, 30)} ${share === '머지' || a.kind === 'pr-merge' ? '머지 승인' : share === '배포' || a.kind === 'deploy' ? '배포 승인' : '승인'}`;
     else label = `${clip(bareTitle(a), 30)} 승인`;
   }
-  return { id: a.id, item: a, tab, what, why, rule, then, action: { label, kind }, viewWhy, share, branch };
+  // 오너 화면에는 에이전트 말(명령·작업 id·상태 코드)을 내보내지 않는다 (screen-text 검사)
+  const said = (t: string): string => plainWords(say(t, tab));
+  const saidOrNull = (t: string | null): string | null => (t === null ? null : ownerText(t) || null);
+  return { id: a.id, item: a, tab, what: said(what), why: saidOrNull(why), rule: said(rule), then: said(then), action: { label: said(label), kind }, viewWhy, share, branch };
 }
 
 /**
@@ -198,11 +235,13 @@ export function clarityOf(a: ApprovalItem): DecisionLine {
 export function decisionsOf(pending: ApprovalItem[], now: number): DecisionLine[] {
   const seen = new Set<string>();
   const live = pending.filter((a) => !a.locked && !a.autopilot && !a.autoOk && !a.settled && !isStaleApproval(a, now));
+  // 급한 순서: 실제 돈·키·로그인·삭제가 걸린 것 먼저, 그 다음 새로 올라온 것부터 (오래 묵은 배포·머지가 새 멈춤을 가리지 않게)
+  const HEAVY: readonly OwnerShare[] = ['실거래', '키', '로그인', '삭제'];
   const rank = (a: ApprovalItem): number => {
     const s = decideBucketOf(a, {}).share ?? ownerShareOf(a);
-    return s ? OWNER_SHARES.indexOf(s) : OWNER_SHARES.length;
+    return s && HEAVY.includes(s) ? HEAVY.indexOf(s) : HEAVY.length;
   };
-  const sorted = [...live].sort((x, y) => rank(x) - rank(y) || Date.parse(x.createdAt) - Date.parse(y.createdAt));
+  const sorted = [...live].sort((x, y) => rank(x) - rank(y) || Date.parse(y.createdAt) - Date.parse(x.createdAt));
   const out: DecisionLine[] = [];
   for (const a of sorted) {
     const k = approvalKey(a);
