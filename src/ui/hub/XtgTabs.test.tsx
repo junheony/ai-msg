@@ -132,10 +132,25 @@ describe('Telegram tab', () => {
     expect(within(agg).getAllByRole('listitem')).toHaveLength(many.length);
     expect(agg.textContent).not.toMatch(/\p{Extended_Pictographic}/u);
   });
-  it('pins one decision under the headline while forwarding is off, and none when it is on', () => {
+  it('r12: 히어로가 맨 위(결론 줄 바로 아래), 승인함 슬롯은 히어로·정하실 일 다음에 온다', () => {
+    render(<TelegramTab mode={mode} now={NOW} inbox={<details data-testid="inbox-slot" />} />);
+    const page = screen.getByTestId('telegram-tab');
+    expect(screen.getByTestId('telegram-headline').nextElementSibling).toBe(screen.getByTestId('tg-channels'));
+    const kids = [...page.children].map((c) => c.getAttribute('data-testid') ?? c.className);
+    expect(kids.indexOf('tg-channels')).toBeLessThan(kids.indexOf('tg-forward-decide'));
+    expect(kids.indexOf('tg-forward-decide')).toBeLessThan(kids.indexOf('xtg-inbox'));
+    expect(screen.getByTestId('inbox-slot').parentElement!.className).toBe('xtg-inbox');
+  });
+  it('채널 제목은 채널 이름(핸들에서 @ 뗀 것) — 두 채널이 모두 「텔레그램」으로 나오지 않는다', () => {
+    render(<TelegramTab mode={mode} now={NOW} />);
+    const names = [...screen.getByTestId('tg-channels').querySelectorAll('.th-names b')].map((b) => b.textContent);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names).not.toContain('텔레그램');
+  });
+  it('pins one decision right under the hero while forwarding is off, and none when it is on', () => {
     const { unmount } = render(<TelegramTab mode={mode} now={NOW} />);
     const card = screen.getByTestId('tg-forward-decide');
-    expect(screen.getByTestId('telegram-headline').nextElementSibling).toBe(card);
+    expect(screen.getByTestId('tg-channels').nextElementSibling).toBe(card);
     expect(card.textContent).toContain('외부 채널 포워딩을 다시 켤까요? · 11/04부터 꺼짐');
     // read-only (no controls): the card, but no buttons that do nothing
     expect(within(card).queryAllByRole('button')).toHaveLength(0);

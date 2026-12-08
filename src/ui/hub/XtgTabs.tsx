@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { HubMode, SnsChannel, SnsPerformance, SnsStat, XtgData, XtgTgItem } from '../../shared/hub-types';
 import { snsCompact } from '../../shared/sns';
 import { yappingDateKst } from '../../shared/yapping';
@@ -179,7 +179,7 @@ function Aggregator({ xtg, now }: { xtg: XtgData; now: number }) {
   </section>;
 }
 
-export function TelegramTab({ mode, now }: { mode: HubMode; now: number }) {
+export function TelegramTab({ mode, now, inbox }: { mode: HubMode; now: number; /** 승인함 한 줄: 히어로 바로 아래 (r12) */ inbox?: ReactNode }) {
   const xtg = mode.xtg;
   const [kept, setKept] = useState(() => forwardKept(xtg?.ok ? xtg.lastForwardAt : null));
   const forward = !!xtg?.ok && xtg.forwardOn === false && !kept;
@@ -188,9 +188,11 @@ export function TelegramTab({ mode, now }: { mode: HubMode; now: number }) {
   const hideLead = unread || lead.includes('받지 못했어요') || lead.includes('읽지 못했어요');
   return <div className="xtg-page" data-testid="telegram-tab">
     {!hideLead && <p className="xtg-lead" role="status" data-testid="telegram-headline">{lead}</p>}
+    {/* r12: 히어로가 맨 위 → 정하실 일(있을 때) → 승인함 44px 한 줄 */}
+    <TgChannels sns={mode.sns} now={now} />
     {/* 포워딩 결정이 있으면 그 카드가 화면의 고정 카드 1장(채운 버튼 하나)이고, 추천은 모두 「나머지 할 일」로 접힌다 */}
     <TabTop focus={{ say: '', hideError: unread, pin: forward ? <ForwardDecision since={xtg!.lastForwardAt} onKeep={() => setKept(true)} /> : undefined }} />
-    <TgChannels sns={mode.sns} now={now} />
+    {inbox && <div className="xtg-inbox">{inbox}</div>}
     <RecentPosts posts={recentPosts(mode.sns, (mode.sns?.channels ?? []).filter((c) => c.id !== 'x').map((c) => c.id))} now={now} title="최근 게시" channelName={(id) => mode.sns?.channels.find((c) => c.id === id)?.name ?? id} />
     {xtg?.ok ? <Aggregator xtg={xtg} now={now} /> : null}
     <YappingAutomation mode={mode} now={now} scope="telegram" />
@@ -231,6 +233,9 @@ export function ForwardDecision({ since, onKeep }: { since: string | null; onKee
   </section>;
 }
 
+/** 채널 제목: 두 채널이 똑같이 「텔레그램」으로 나오지 않게 채널 이름(핸들에서 @ 뗀 것)을 쓰고, 「텔레그램 · 핸들」은 보조 줄로. 채널의 꾸민 제목은 수집하지 않아 지어내지 않는다. */
+const chanTitle = (c: SnsChannel): string => c.handle.replace(/^@/, '') || c.name;
+
 /** 채널 성과: 구독자가 더 많은 채널이 크게(히어로 40px), 나머지는 24px. 7일 기록·아바타는 채널별로 없어서 그리지 않는다. */
 export function TgChannels({ sns, now }: { sns?: SnsPerformance; now: number }) {
   const chans = (sns?.channels ?? []).filter((c: SnsChannel) => c.id !== 'x' && (c.audienceNow !== null || c.periods['7d'].total.value !== null)).sort((a, b) => (b.audienceNow ?? -1) - (a.audienceNow ?? -1));
@@ -240,11 +245,11 @@ export function TgChannels({ sns, now }: { sns?: SnsPerformance; now: number }) 
     const posts = c.periods['7d'].total.value;
     const chg = audienceChange(c);
     if (c.audienceNow === null) return <article key={c.id} className="xtg-chan" aria-label={c.name} data-testid={`tg-chan-${c.id}`}>
-      <p className="xtg-chan-name">{c.name}<a href={c.href} target="_blank" rel="noopener noreferrer">{c.handle}</a></p>
+      <p className="xtg-chan-name">{chanTitle(c)}<a href={c.href} target="_blank" rel="noopener noreferrer">{c.handle}</a></p>
       {posts !== null && <p className="xtg-chan-sub">최근 7일 올린 글 {posts.toLocaleString('ko-KR')}건</p>}
     </article>;
-    return <TabHero key={c.id} testId={`tg-chan-${c.id}`} size={i === 0 ? 'big' : 'mid'} mark={<TgMark />} name={c.name}
-      handle={<a href={c.href} target="_blank" rel="noopener noreferrer">{c.handle}</a>} label={c.audienceLabel || '구독자'} value={c.audienceNow}
+    return <TabHero key={c.id} testId={`tg-chan-${c.id}`} size={i === 0 ? 'big' : 'mid'} mark={<TgMark />} name={chanTitle(c)}
+      handle={<a href={c.href} target="_blank" rel="noopener noreferrer" aria-label={`텔레그램 ${c.handle}`}>텔레그램 · {c.handle}</a>} label={c.audienceLabel || '구독자'} value={c.audienceNow}
       asOf={sns?.asOf ?? null} now={now} delta={chg === null ? null : { value: chg }}
       sub={posts !== null ? `최근 7일 올린 글 ${posts.toLocaleString('ko-KR')}건` : undefined} />;
   })}</section>;

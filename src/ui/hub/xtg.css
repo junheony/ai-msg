@@ -105,3 +105,9 @@
   .xtg-fold > summary { min-height: 44px; padding-block: 10px; }
   .xtg-chan-name a { padding-block: 13px; margin-block: -13px; }
 }
+
+/* r12 Telegram: 히어로 → 승인함 44px 한 줄. 비어 있는 공통 블록(.tf)이 gap 28px 두 개 + 여백 24px 의 60px 틈을 만들던 것을 없앤다 */
+.xtg-page > .tf:not(:has(.tf-main > *, .tf-rest > *)) { display: none; }
+.xtg-inbox { min-width: 0; margin-top: -12px; }
+.xtg-inbox > * { margin: 0; }
+.xtg-inbox details.ctl-inbox-strip > summary.ctl-strip { min-height: 44px; box-sizing: border-box; }
