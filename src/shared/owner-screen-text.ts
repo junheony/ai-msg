@@ -17,6 +17,11 @@ const RULES: [string, RegExp][] = [
   ['camelCase 이름', /\b[a-z]+(?:[A-Z][a-z0-9]*)+\b/],
   ['커밋 접두어', /(?:^|[\s(])(?:digest|docs|wiki|quant|quant-tuning-log|handoff|bots?|rules|tools|design|bbai|stable|research|goals|log|assign|feat|fix|chore|products|handover|ai-msg|creditscend|x-bot):\s/i],
   ['보고 낱말', /\bSTATUS:\s*\w+|\b(?:REPORT|BRIEF)\b/],
+  // 영어 낱말을 하이픈으로 이은 이름("led-units", "jobs-fix-2", "trading-room")과 영어 항목 이름("source:", "owner words")
+  ['하이픈 이름', /\b[a-z][a-z0-9]*(?:-[a-z0-9]+)+\b/],
+  ['영어 항목 이름', /(?:^|\s)(?:source|owner words|answered)(?:\s*\/\s*log)?\s*[:：]/i],
+  // 터미널 명령("git log", "ls ~")
+  ['명령', /\b(?:git|ls|cd|cat|grep|rg|npm|npx|ssh|curl|systemctl|docker|tmux)\s+(?:-{1,2}[\w-]+|[a-z][\w:-]*|~)/],
 ];
 
 /** Every developer string in one line (one hit per rule that matches). */

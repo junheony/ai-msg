@@ -4,7 +4,7 @@ import { HubIcon, ReloadIcon } from '../HubIcons';
 import { loadErrorText } from '../plain';
 import { liveWikiApi, type WikiApi } from './api';
 import { FOLDER_ORDER, agoLabel, folderLabel, formatRoute, parseRoute, type WikiRoute } from './route';
-import { cleanSnippet, isAutoPage, viewOf, wikiTitle } from '../../../shared/wiki-labels';
+import { isAutoPage, viewOf, wikiTitle } from '../../../shared/wiki-labels';
 import { WikiMarkdown } from './WikiMarkdown';
 import './wiki.css';
 
@@ -214,7 +214,7 @@ function SearchView({ api, q, go }: { api: WikiApi; q: string; go: (r: WikiRoute
     <>
       <p className="wk-count" role="status">{res.total > res.hits.length ? `맞는 문서가 ${res.total}건이에요. 위쪽 ${res.hits.length}건만 보여주니, 더 좁히려면 검색어를 늘려 주세요.` : `맞는 문서가 ${res.total}건이에요.`}</p>
       <ul className="wk-list" data-testid="wiki-hits">
-        {res.hits.map((h) => <DocRow key={h.path} d={h} q={q} snippet={cleanSnippet(h.snippet)} folder={folderLabel(viewOf(h.path))} onOpen={(p) => go({ k: 'doc', path: p })} />)}
+        {res.hits.map((h) => <DocRow key={h.path} d={h} q={q} folder={folderLabel(viewOf(h.path))} onOpen={(p) => go({ k: 'doc', path: p })} />)}
       </ul>
     </>
   );
