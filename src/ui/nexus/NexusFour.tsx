@@ -93,21 +93,21 @@ export function NexusFourView({ raw, now, onRetry }: { raw: Nx4Raw; now: number;
         <span className={alerts.length ? 'bad' : 'ok'}>{alerts.length ? `아래 ${alerts.length}곳에 확인할 문제가 있어요` : '모두 정상'}</span>
       </p>
       <Card tone={otc.tone} title="OTC 매도 감시" alert={otcAlert} wide testId="nx4-otc">
-        <div className="nx4-figs">
+        {otc.n7d !== null && <div className="nx4-figs">
           <p className="nx4-fig"><b className="num">{n0(otc.n7d)}</b><small>건 · 7일</small></p>
           <p className="nx4-fig"><b className="nx4-mid">{ago(otc.lastAt, now)}</b><small>마지막 감지{otc.lastSym ? ` · ${otc.lastSym}${otc.lastUsd !== null ? ` ${usdShort(otc.lastUsd)}` : ''}` : ''}</small></p>
-        </div>
+        </div>}
       </Card>
       <div className="nx4-row">
         <Card tone={dd.tone} title="지금 따리" alert={ddAlert} testId="nx4-ddari">
-          <p className="nx4-fig"><b className="num">{n0(dd.n)}</b><small>건</small></p>
+          {dd.n !== null && <p className="nx4-fig"><b className="num">{n0(dd.n)}</b><small>건</small></p>}
           {dd.top && <p className="nx4-one"><b>{dd.top.coin}</b><span className="num">{pct(dd.top.net)}</span></p>}
         </Card>
         <Card tone={ms.tone} title="놓친 기회 · 24시간" alert={ms.tone === 'bad' ? { text: '놓친 기회 기록을 못 받아서 잡음·놓침 숫자를 알 수 없어요.', why: '대시보드가 답하지 않았고, 허브는 읽기 전용이라 직접 고치지 못해요.', action: retry } : null} testId="nx4-missed">
-          <div className="nx4-figs">
+          {ms.caught !== null && <div className="nx4-figs">
             <p className="nx4-fig"><b className="num nx4-ok">{n0(ms.caught)}</b><small>잡음</small></p>
             <p className="nx4-fig"><b className="num nx4-warn">{n0(ms.missed)}</b><small>놓침</small></p>
-          </div>
+          </div>}
           {ms.worst && <p className="nx4-one"><span>최대</span><b>{ms.worst.coin}</b><span className="num">{pct(ms.worst.pct)} · {usdShort(ms.worst.usd)}</span></p>}
         </Card>
         <Card tone={wc.tone} title="감시기" alert={watchAlert} testId="nx4-watch">
