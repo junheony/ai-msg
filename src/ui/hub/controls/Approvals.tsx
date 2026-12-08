@@ -4,7 +4,7 @@ import { modeLabel } from '../modes';
 import { relTime } from '../time';
 import { CtlConfirm } from './Confirm';
 import { useCtl } from './context';
-import { isOldApproval, routeText, type ApprovalItem } from './types';
+import { isOldApproval, isStaleApproval, routeText, type ApprovalItem } from './types';
 import { say, sayOrNull } from '../../../shared/human-text';
 import { consequenceOf, type Consequence } from '../../../shared/consequence';
 import { decideBucketOf } from '../../../shared/decide-rule';
@@ -43,6 +43,36 @@ export function shortTitle(item: Pick<ApprovalItem, 'title' | 'decision'> & Part
   t = say(t, item.mode ? modeName(item.mode) : null);
   if (t.length > SHORT_MAX) t = `${t.slice(0, SHORT_MAX - 1).trimEnd()}…`;
   return !item.decision && !/승인|정리 중$/.test(t) ? `${t} 승인` : t;
+}
+
+
+/** The 개요 shows at most this many requests; the rest wait in each tab's 승인함. */
+export const INBOX_TOP = 3;
+
+/** Same request filed twice reads the same once the filing prefix ("PR 머지 결정 · ", "요청 결정 · ") and numbers are gone. */
+export function approvalKey(a: Pick<ApprovalItem, 'title' | 'decision'> & Partial<Pick<ApprovalItem, 'humanTitle' | 'mode' | 'kind'>>): string {
+  const t = shortTitle(a).replace(/^[^·]{0,12}결정\s*·\s*/, '').replace(/\d+/g, '#').replace(/\s+/g, ' ').trim().toLowerCase();
+  return `${a.mode ?? ''}|${a.kind ?? ''}|${t}`;
+}
+
+/**
+ * What the 개요 shows of a long pending list: only what the owner can decide here (not locked, not the autopilot's,
+ * not already settled), nothing waiting longer than 48 hours, the newest of each near-identical request, the newest
+ * first, at most `n`. Nothing is deleted — `hidden` counts what stays in the tabs' own lists.
+ */
+export function topApprovals(pending: ApprovalItem[], now: number, n = INBOX_TOP): { shown: ApprovalItem[]; hidden: number } {
+  const seen = new Set<string>();
+  const shown: ApprovalItem[] = [];
+  const live = pending
+    .filter((a) => !a.locked && !a.autopilot && !a.autoOk && !a.settled && !isStaleApproval(a, now))
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  for (const a of live) {
+    const k = approvalKey(a);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    if (shown.length < n) shown.push(a);
+  }
+  return { shown, hidden: pending.length - shown.length };
 }
 
 /** A PR request's facts a person reads: the diff stat and the link (base ← head is under 자세히(에이전트용)). */
@@ -149,7 +179,7 @@ function Strip({ n, note, open, bare, children }: { n: number; note: string; ope
   );
 }
 
-export function ApprovalInbox({ mode, now, extra }: { mode?: string; now: number; extra?: ApprovalExtra }) {
+export function ApprovalInbox({ mode, now, extra, top }: { mode?: string; now: number; extra?: ApprovalExtra; top?: number }) {
   const ctl = useCtl();
   const [ask, setAsk] = useState<{ item: ApprovalItem; d: 'approve' | 'reject'; note: string } | null>(null);
   const st = ctl?.feed.state;
@@ -186,6 +216,35 @@ export function ApprovalInbox({ mode, now, extra }: { mode?: string; now: number
     </CtlConfirm>
   );
 
+  if (top && !mode) {
+    const { shown, hidden } = topApprovals(pending, now, top);
+    if (!shown.length) return null;
+    return (
+      <section className="sec open-static ctl-inbox ctl-inbox-top" id="ov-fold-inbox" aria-label="승인 대기" data-testid="approval-inbox" data-top="">
+        <div className="sh">
+          <span className="sec-title">승인 대기</span>
+          {hidden > 0 && <span className="n">외 {hidden}건</span>}
+          <span className="cnt">{shown.length}</span>
+        </div>
+        <div className="b" id="hub-inbox">
+          <ul className="ctl-top-rows">
+            {shown.map((a) => (
+              <li key={a.id} data-testid={`approval-${a.id}`}>
+                <span className="who">{modeName(a.mode)}</span>
+                <span className="what">{shortTitle(a)}</span>
+                <time className="num" dateTime={a.createdAt}>{relTime(a.createdAt, now)}</time>
+                <span className="ctl-decide-btns">
+                  <button type="button" className="ctl-btn ghost danger-text" onClick={() => setAsk({ item: a, d: 'reject', note: '' })}>거절</button>
+                  <button type="button" className="ctl-btn solid" onClick={() => setAsk({ item: a, d: 'approve', note: '' })}>승인</button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        {confirm}
+      </section>
+    );
+  }
   const body = (
     <div className="b">
       {extra?.body}

@@ -356,11 +356,9 @@ describe('HubOverview', () => {
     const text = screen.getByTestId('hub-overview').textContent!;
     for (const w of ['.service', 'systemd', 'sub1', '하트비트', '{"', 'Error']) expect(text).not.toContain(w);
     expect(screen.getByTestId('gl-decide').textContent).toContain('승인 요청을 읽지 못했어요');
-    // every mode is one press away in the map's field (운영 고리, folded under the glance)
-    fireEvent.click(screen.getByRole('button', { name: /^QUANT .*열기$/ }));
-    expect(onOpenMode).toHaveBeenCalledWith('quant');
-    // the rest is folded, closed
-    expect(screen.getByTestId<HTMLDetailsElement>('hub-server').open).toBe(false);
+    // the 운영 고리 map and the 서버 상태 fold left the 개요 (owner 2026-12-08); every mode is one press away in the rail
+    expect(screen.queryByTestId('hub-server')).toBeNull();
+    expect(screen.queryByTestId('ov-fold-ops')).toBeNull();
     expect(screen.queryByText(/변화가 있을 때마다 바로/)).toBeNull(); // owner 2026-12-08: no explanation lines on the 개요
     expect(document.querySelector('form, input, select, textarea')).toBeNull();
   });
@@ -427,8 +425,9 @@ it('QUANT counts every account and renders null readings with a quiet reason alo
   expect(missing.querySelector('.hs-card-sub')?.textContent).toBe('확인 불가');
   expect(screen.getByTestId('quant-accounts').textContent).toContain('우리 계정 3개');
   cleanup();
+  // the 개요 no longer lists every mode (운영 고리 left it, 2026-12-08): rendering it with the QUANT page value must still not throw
   render(<HubOverview status={{ ...STATUS, modes: STATUS.modes.map((m) => m.id === 'quant' ? value : m) }} error={null} loading={false} fetchedAt={T} now={T} pushOn onOpenMode={() => {}} onRefresh={() => {}} />);
-  expect(screen.getByRole('button', { name: /^QUANT .*열기$/ }).textContent).toContain('QUANT');
+  expect(screen.getByTestId('hub-overview')).toBeTruthy();
 });
 
 

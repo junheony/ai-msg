@@ -78,7 +78,7 @@ function RecCard({ rec, n, open, st, now, busy, outcome, onToggle, onGo, onHold 
  * to its slip in the 승인함, whose confirm is the one place a risky action can be started. Writing a brief by hand is
  * folded under 직접 입력, and the engine, folder and rules stay out of sight unless asked for there.
  */
-export function Recommendations({ modes, now, focus = null }: { modes: HubMode[]; now: number; focus?: { id: string; n: number } | null }) {
+export function Recommendations({ modes, now, focus = null, top }: { modes: HubMode[]; now: number; focus?: { id: string; n: number } | null; top?: number }) {
   const ctl = useCtl();
   const [held, setHeld] = useState<Held>(readHeld);
   const [busy, setBusy] = useState<string | null>(null);
@@ -133,7 +133,11 @@ export function Recommendations({ modes, now, focus = null }: { modes: HubMode[]
   };
 
   // one queue, 승인 필요 first: the first item stands open, the rest are one line each until opened
-  const order = [...shown.filter((r) => r.lane === 'ask'), ...shown.filter((r) => r.lane === 'go')];
+  // `top` (the 개요): only what can be started, the first `top` of them — 승인 requests are the 승인 대기 list above, and a 180-line
+  // queue of near-identical 「PR 머지 결정 · …」 cards is not a queue anyone reads (owner 2026-12-08)
+  const wanted = top ? shown.filter((r) => r.lane === 'go') : shown;
+  const later = top ? Math.max(0, wanted.length - top) : 0;
+  const order = [...wanted.filter((r) => r.lane === 'ask'), ...wanted.filter((r) => r.lane === 'go')].slice(0, top ?? Infinity);
   const openId = picked === undefined ? (order[0]?.id ?? null) : picked;
   const lane = (l: Lane) => {
     const items = order.filter((r) => r.lane === l);
@@ -150,10 +154,10 @@ export function Recommendations({ modes, now, focus = null }: { modes: HubMode[]
 
   return (
     <section className="rec ov-queue" aria-label="추천 다음 작업" data-testid="recommendations">
-      <header className="ov-h"><h2>추천 다음 작업</h2><span className="n">근거가 있는 것만, 급한 순서로</span><span className="cnt">{shown.length}</span></header>
+      <header className="ov-h"><h2>추천 다음 작업</h2>{!top && <span className="n">근거가 있는 것만, 급한 순서로</span>}<span className="cnt">{top ? order.length : shown.length}</span></header>
       {recs.length === 0
         ? <p className="rec-empty">지금 추천할 작업 없음. 알림, 승인 요청, 끝난 작업 중 근거가 될 것이 없어요</p>
-        : <div className="rec-lanes">{lane('ask')}{lane('go')}</div>}
+        : <div className="rec-lanes" data-top={top ? '' : undefined}>{top ? null : lane('ask')}{lane('go')}{later > 0 && <p className="rec-later">외 {later}건</p>}</div>}
       {hidden.length > 0 && (
         <details className="rec-held">
           <summary>보류 {hidden.length}건</summary>

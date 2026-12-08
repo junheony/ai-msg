@@ -111,7 +111,7 @@ describe('MSG hub shell', () => {
     fireEvent.click(railButtons()[0]!);
     expect(localStorage.getItem('deck.hubMode')).toBe('home');
     const overview = await screen.findByTestId('hub-overview');
-    expect(overview.querySelectorAll('.om-bot button').length).toBe(9);
+    expect(overview.querySelector('.om-bot')).toBeNull(); // 운영 고리 left the 개요 (2026-12-08)
     expect(overview.querySelector('[data-leak="alert:ops"]')).toBeTruthy();
     expect(hubFetches()).toBe(0);
     expect(screen.getByTestId('hub-overview').getAttribute('data-refresh')).toBe('push');
@@ -144,7 +144,7 @@ describe('MSG hub shell', () => {
     const overview = await screen.findByTestId('hub-overview');
     await waitFor(() => expect(hubFetches()).toBe(1));
     await waitFor(() => expect(overview.querySelector('[data-leak="alert:ops"]')).toBeTruthy());
-    expect(overview.querySelectorAll('.om-bot button').length).toBe(9);
+    expect(overview.querySelector('.om-bot')).toBeNull(); // 운영 고리 left the 개요 (2026-12-08)
     expect(screen.getByTestId('hub-overview').getAttribute('data-refresh')).toBe('poll');
     expect(sock.frames.some((f) => f.type === 'hub_watch')).toBe(false);
   });

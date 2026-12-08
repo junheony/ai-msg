@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Plugin } from 'vite';
+import { rewriteKeptAsset } from './noGray';
 
 export const ASSET_GRACE_MS = 7 * 24 * 3600_000;
 export const SEEN_FILE = '.assets-seen.json';
@@ -60,6 +61,16 @@ export function keepOldAssets(opts: { graceMs?: number; now?: () => number } = {
       const plan = planPrune(current, onDisk, readSeen(seenFile), now(), graceMs);
       for (const f of plan.removed) {
         try { fs.rmSync(path.join(assetsDir, f), { force: true }); } catch { /* 다음 빌드에 다시 */ }
+      }
+      // 유예로 남긴 옛 chunk 도 회색 값 없이 (오너가 dist 를 훑을 때 나오던 옛 회색, 12/8)
+      for (const f of plan.kept) {
+        if (!/\.(?:css|js)$/.test(f)) continue;
+        const file = path.join(assetsDir, f);
+        try {
+          const text = fs.readFileSync(file, 'utf8');
+          const next = rewriteKeptAsset(f, text);
+          if (next !== text) fs.writeFileSync(file, next);
+        } catch { /* 읽지 못하면 그대로 */ }
       }
       fs.writeFileSync(seenFile, JSON.stringify(plan.seen));
       this.info?.(`옛 assets 유지 ${plan.kept.length}개 · 유예(${Math.round(graceMs / 86_400_000)}일) 지나 지움 ${plan.removed.length}개`);

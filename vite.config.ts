@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import { keepOldAssets } from './src/build/keepOldAssets.ts';
+import { noGrayPlugin } from './src/build/noGray.ts';
 import { NEXUS_CHUNK_GROUPS, nexusCssPlugin, nexusDashCommit, nexusDashDir, nexusNativePlugin } from './nexus-native.vite.ts';
 
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
@@ -13,7 +14,7 @@ export default defineConfig({
   root: 'src/ui',
   define: { __DECK_VERSION__: JSON.stringify(version), __NEXUS_DASH_COMMIT__: JSON.stringify(nexusDashCommit(nexusDash)) },
   // keepOldAssets: 재배포 뒤에도 열린 탭이 옛 chunk 를 받을 수 있게 7일 남긴다(emptyOutDir 을 대신 맡음).
-  plugins: [nexusNativePlugin(), react(), keepOldAssets()],
+  plugins: [nexusNativePlugin(), react(), noGrayPlugin({ dashDir: nexusDash }), keepOldAssets()],
   css: { postcss: { plugins: [nexusCssPlugin()] } },
   // 대시보드 node_modules 의 react/lightweight-charts 가 아니라 허브 것 하나만 — 두 React 는 훅이 깨진다.
   resolve: { dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react-dom/client', 'lightweight-charts'] },
