@@ -2,6 +2,11 @@
  * `GET /api/hub/sr-paper` — SR × 켈리 페이퍼 루프 요약 (트레이딩 요약 카드). ~/jobs/sr-kelly-loop 의 파일을 읽기만 한다:
  *   journal/proposals.jsonl · results.jsonl            (v1, 컨트롤)
  *   journal/proposals_v3a.jsonl · results_v3a.jsonl     (v3a, 전진 전용 병렬 북 · 쉬는 동안엔 파일이 없을 수 있음)
+ *   journal/proposals_v4.jsonl · results_v4.jsonl       (v4, 하락장 롱 금지 병렬 북)
+ *   journal/proposals_crime.jsonl · results_crime.jsonl (크라임×SR 북, 2분할 다리별 기록)
+ *   loop/books.json                                     (루프가 만든 북 중 전진 시험·통과만 → 같은 이름 규칙의 저널)
+ *   journal/runs_<북>.jsonl 마지막 줄                   (오늘 관망 사유)
+ *   loop_status.json                                    (자가개선 루프 상태: 원인 · 후보 · 게이트 · 다음 단계)
  *   research_status.json                                (연구 상태, 수기 갱신)
  *   SR 스냅샷 머리 8KB (운영 ~/trading-status/snapshot/sr · 루프 ~/jobs/sr-kelly-loop/snapshots)
  * 주문·키·쓰기 없음. 파일 경로와 읽기 오류의 원문은 응답에 싣지 않는다(한국어 한 줄만). 짧은 캐시.
@@ -9,7 +14,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { ServerResponse } from 'node:http';
-import { SR_PAPER_MAX_AGE_H, buildBook, cleanResearch, type RawProposal, type RawResult, type SrPaperResearch, type SrPaperSnapshot, type SrPaperView } from '../../shared/sr-paper';
+import { SR_PAPER_MAX_AGE_H, buildBook, cleanLoopBooks, cleanLoopStatus, cleanResearch, cleanRunNote, loopStageMap, type RawProposal, type RawResult, type SrPaperBook, type SrPaperResearch, type SrPaperSnapshot, type SrPaperStage, type SrPaperView } from '../../shared/sr-paper';
 import { stripSecrets } from './shared';
 
 export const SR_PAPER_PREFIX = '/api/hub/sr-paper';
@@ -30,10 +35,14 @@ export interface SrPaperDeps {
   now?: () => number;
 }
 
-const BOOKS = {
-  v1: { label: '기준 북 v1 (비교용)', rule: '손절 0.5ATR · 추세 방향만 · SR 2단계 이상' },
-  v3a: { label: '병렬 북 v3a (전진만)', rule: '손절 1.5ATR · BTC가 200일선 아래면 쉼' },
-} as const;
+/** 고정 북. 파일 이름은 `proposals<접미>.jsonl` · `results<접미>.jsonl` · `runs_<북>.jsonl` (v1 만 접미 없음). */
+const BOOKS: { id: string; suffix: string; stage: SrPaperStage; label: string; rule: string }[] = [
+  { id: 'v1', suffix: '', stage: 'control', label: '기준 북 v1 (비교용)', rule: '손절 0.5ATR · 추세 방향만 · SR 2단계 이상' },
+  { id: 'v3a', suffix: '_v3a', stage: 'parallel', label: '병렬 북 v3a (전진만)', rule: '손절 1.5ATR · BTC가 200일선 아래면 쉼' },
+  { id: 'v4', suffix: '_v4', stage: 'parallel', label: '병렬 북 v4 (하락장 롱 금지)', rule: '손절 1.5ATR · BTC<200일선이면 롱 금지·숏 허용 · 손절 뒤 24h 재진입 금지 · 1틱 관통 체결' },
+  { id: 'crime', suffix: '_crime', stage: 'parallel', label: '크라임×SR 북', rule: '🔴/🟠 국면 코인 2분할 숏 · 손절 +20%↑ · 7일 보유 · 아이디어당 0.25%' },
+];
+const readJson = async (readFile: (p: string) => Promise<string>, file: string): Promise<unknown> => { try { return JSON.parse(await readFile(file)); } catch { return null; } };
 
 /** 줄마다 JSON 한 개. 깨진 줄은 건너뛴다. */
 export function parseJsonl<T>(textBody: string): T[] {
@@ -49,6 +58,8 @@ export function createdFromHead(head: string): string | null {
   const t = Date.parse(m[1]!);
   return Number.isFinite(t) ? new Date(t).toISOString() : null;
 }
+
+const cleanResearchSafe = (doc: unknown): SrPaperResearch | null => { try { return cleanResearch(doc); } catch { return null; } };
 
 export function createSrPaperService(deps: SrPaperDeps): SrPaperService {
   const readdir = deps.readdir ?? ((p: string) => fs.readdir(p));
@@ -88,18 +99,37 @@ export function createSrPaperService(deps: SrPaperDeps): SrPaperService {
       if (cached && t - cached.at < SR_PAPER_CACHE_MS) return cached.view;
       const notes: string[] = [];
       const j = (f: string): string => path.join(deps.loopDir, 'journal', f);
-      const [p1, r1, p3, r3, ops, loop] = await Promise.all([
-        readLines<RawProposal>(j('proposals.jsonl'), notes, 'v1 제안'), readLines<RawResult>(j('results.jsonl'), notes, 'v1 결과'),
-        readLines<RawProposal>(j('proposals_v3a.jsonl'), notes, 'v3a 제안'), readLines<RawResult>(j('results_v3a.jsonl'), notes, 'v3a 결과'),
+      const [ops, loop, loopDoc, registry, research] = await Promise.all([
         newestSnapshot(deps.opsDir, notes, '운영'), newestSnapshot(path.join(deps.loopDir, 'snapshots'), notes, '루프'),
+        readJson(readFile, path.join(deps.loopDir, 'loop_status.json')),
+        readJson(readFile, path.join(deps.loopDir, 'loop', 'books.json')),
+        readJson(readFile, path.join(deps.loopDir, 'research_status.json')),
       ]);
-      let research: SrPaperResearch | null = null;
-      try { research = cleanResearch(JSON.parse(await readFile(path.join(deps.loopDir, 'research_status.json')))); } catch { /* 없으면 이 줄은 안 그린다 */ }
+      const stages = loopStageMap(loopDoc);
+      const specs = [
+        ...BOOKS.map((b) => ({ id: b.id, suffix: b.suffix, stage: stages[b.id] ?? b.stage, label: b.label, rule: b.rule })),
+        ...cleanLoopBooks(registry).map((b) => ({
+          id: b.id, suffix: `_${b.id}`, stage: b.stage,
+          label: `${b.kind === 'crime' ? '크라임 변형' : '루프 북'} ${b.id} (${b.stage === 'forward_pass' ? '전진 통과' : '전진 시험'})`,
+          rule: `${b.base ?? '기준'} 북 + 변경 1개${b.change ? ` (${b.change})` : ''} · 전진 기록만`,
+        })),
+      ];
+      const books: SrPaperBook[] = await Promise.all(specs.map(async (b) => {
+        const [pr, rs, runs] = await Promise.all([
+          readLines<RawProposal>(j(`proposals${b.suffix}.jsonl`), notes, `${b.id} 제안`),
+          readLines<RawResult>(j(`results${b.suffix}.jsonl`), notes, `${b.id} 결과`),
+          readLines<{ note?: unknown; ts_kst?: unknown }>(j(`runs_${b.id}.jsonl`), notes, `${b.id} 실행`),
+        ]);
+        const lastRun = runs && runs.length > 0 ? runs[runs.length - 1]! : null;
+        const book = buildBook(b.id, { label: b.label, rule: b.rule }, pr, rs, t);
+        return { ...book, stage: b.stage, runNote: cleanRunNote(lastRun?.note), runKst: typeof lastRun?.ts_kst === 'string' ? lastRun.ts_kst.slice(0, 32) : null };
+      }));
       const view: SrPaperView = {
         generatedAt: new Date(t).toISOString(),
         snapshots: { ops, loop }, maxAgeH: SR_PAPER_MAX_AGE_H,
-        books: [buildBook('v1', BOOKS.v1, p1, r1, t), buildBook('v3a', BOOKS.v3a, p3, r3, t)],
-        research, notes,
+        books,
+        research: cleanResearchSafe(research),
+        loop: cleanLoopStatus(loopDoc), notes,
       };
       cached = { at: t, view };
       return view;

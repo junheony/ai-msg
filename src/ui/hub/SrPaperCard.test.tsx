@@ -2,19 +2,19 @@
 /** 트레이딩 요약 「SR · 켈리 페이퍼」: 낡은 데이터는 말로 경고하고, 북은 체결 건 기준으로만 말하고, 읽기 전용이다. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
-import { SrPaperCard, fmtAge, fmtPct, fmtPx, fmtR, fmtStamp, snapVerdict, srPaperHealth } from './SrPaperCard';
-import { buildBook, type SrPaperView } from '../../shared/sr-paper';
+import { SrPaperCard, etaLine, fmtAge, fmtEtaH, fmtPct, fmtPx, fmtR, fmtStamp, snapVerdict, srPaperHealth } from './SrPaperCard';
+import { buildBook, type RawProposal, type SrLoopStatus, type SrPaperView } from '../../shared/sr-paper';
 
 afterEach(cleanup);
 const NOW = Date.parse('2026-12-04T12:00:00Z'); // 12/04 21:00 KST
 const hoursAgo = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
 const P = (id: string, sym: string, ts: string, ms: number) => ({ id, symbol: sym, side: 'long', entry: 0.02257, sl: 0.0193, tp: 0.028965, rr: 1.957, ts_kst: ts, ts_ms: ms });
 const v1 = () => buildBook('v1', { label: '기준 북 v1 (비교용)', rule: '손절 0.5ATR' }, [P('a', 'AAAUSDT', '2026-12-03 09:18 KST', 1), P('b', 'BBBUSDT', '2026-12-04 09:14 KST', 2)], [{ id: 'a', status: 'sl', net_R: -1.0115, exit_ts: 3, resolved_kst: '2026-12-04 09:14 KST' }], NOW);
-const v3 = () => buildBook('v3a', { label: '병렬 북 v3a (전진만)', rule: '손절 1.5ATR' }, null, null, NOW);
+const v3 = () => ({ ...buildBook('v3a', { label: '병렬 북 v3a (전진만)', rule: '손절 1.5ATR' }, null, null, NOW), runNote: 'BTC 일봉이 200일선 아래 → 관망' });
 const view = (o: Partial<SrPaperView> = {}): SrPaperView => ({
   generatedAt: new Date(NOW).toISOString(),
   snapshots: { ops: { name: 'o', createdAt: hoursAgo(0.6), fromFile: true }, loop: { name: 'l', createdAt: hoursAgo(2), fromFile: true } },
-  maxAgeH: 30, books: [v1(), v3()], notes: [],
+  maxAgeH: 30, books: [v1(), v3()], notes: [], loop: null,
   research: { updated: '2026-12-04 21:00', testOpens: 10, verdict: '통과한 SR 전략은 아직 없어요', nextStep: 'v3a 100건 대기', variants: [{ name: 'v4 겹침 존', meanR: 0.12, n: 406, ciLow: -0.01, ciHigh: 0.238, passed: false, note: null }] },
   ...o,
 });
@@ -92,5 +92,87 @@ describe('SrPaperCard', () => {
     const { container } = render(<SrPaperCard view={view()} now={NOW} />);
     expect(container.querySelectorAll('button, form, input, select, textarea, a[href]').length).toBe(0);
     expect(container.textContent).not.toMatch(/stale|forward|pending|expired|PAPER ONLY|LIVE/);
+  });
+});
+
+describe('v4 · crime · loop books and the 자가개선 루프 section', () => {
+  const te = (e: number | null, t: number | null, s: number | null) => ({ entry: { med_h: e }, tp: { med_h: t }, sl: { med_h: s } });
+  const raw = (id: string, sym: string, extra: Partial<RawProposal> = {}): RawProposal => ({ id, symbol: sym, side: 'short', entry: 0.0999, sl: 0.11, tp: 0.0799, rr: 2, ts_kst: '2026-12-04 09:27 KST', ts_ms: 5, ...extra });
+  const v4 = () => ({ ...buildBook('v4', { label: '병렬 북 v4 (하락장 롱 금지)', rule: '손절 1.5ATR' }, [raw('x', 'FETUSDT', { zone_score: 44.4, time_est: te(0, 30, 5), fill_expiry_kst: '12/05 09:25 KST' })], null, NOW), stage: 'parallel' as const });
+  const crime = () => ({ ...buildBook('crime', { label: '크라임×SR 북', rule: '2분할 숏' }, [raw('c-1', 'FIGHTUSDT', { entry: 0.0241, rr: 0.66, group: 'c', leg: 1, n_legs: 2, zone_score: 61.2 }), raw('c-2', 'FIGHTUSDT', { entry: 0.0252, rr: 1.2, group: 'c', leg: 2, n_legs: 2, zone_score: 61.2 })], null, NOW), stage: 'parallel' as const });
+  const loop: SrLoopStatus = {
+    generatedAt: hoursAgo(1), topCause: { book: 'v1', cause: '추세·국면 역행', n: 3, sumR: -3.0462 },
+    candidate: { week: '2026-W50', baseBook: 'v1', cause: '추세·국면 역행', change: 'trend.btc_sma200: 없음 → block_longs_below', verdict: 'fail', reason: '학습 게이트 탈락', newBook: null, testedKst: null },
+    gate: { trainBase: { n: 36, meanR: 0.461 }, trainCand: { n: 21, meanR: 0.547 }, trainPassed: false, evalBase: null, evalCand: null, evalCiLow: null, evalCiHigh: null, ciUnit: null, alpha: null },
+    activeBooks: [], history: [], nextStep: '다음 주 월요일: 다음 원인/옵션으로 사전등록 → 검증',
+  };
+  const four = () => view({ books: [{ ...v1(), stage: 'control' }, { ...v3(), stage: 'parallel', runNote: 'BTC 일봉 종가가 200일 이평 아래 → 관망' }, v4(), crime()], loop });
+
+  it('renders four books with their own labels (no v1/v3a hardcoding) and stage words', () => {
+    render(<SrPaperCard view={four()} now={NOW} />);
+    for (const k of ['v1', 'v3a', 'v4', 'crime']) expect(screen.getByTestId(`sp-book-${k}`)).toBeTruthy();
+    expect(screen.getByTestId('sp-book-v4').textContent).toContain('병렬 북 v4');
+    expect(screen.getByTestId('sp-book-crime').textContent).toContain('크라임×SR 북');
+    expect(screen.getByTestId('sp-stage-v1').textContent).toBe('기준');
+    expect(screen.getByTestId('sp-props-v4').querySelector('h4')!.textContent).toContain('병렬 북 v4');
+    expect(screen.getByTestId('sp-book-v3a-empty').textContent).toContain('관망');
+  });
+  it('a proposal line shows score, the three expected times and the expiry', () => {
+    render(<SrPaperCard view={four()} now={NOW} />);
+    const t = within(screen.getByTestId('sp-props-v4')).getByTestId('sp-eta').textContent!;
+    expect(t).toContain('점수 44'); expect(t).toContain('진입 즉시 / 목표 ~30시간 / 손절 ~5시간'); expect(t).toContain('만료 12/05 09:25');
+  });
+  it('the crime 2-split is one row: both entries, both ratios, a 2분할 chip; stats stay per leg', () => {
+    render(<SrPaperCard view={four()} now={NOW} />);
+    const rows = within(screen.getByTestId('sp-props-crime')).getAllByTestId('sp-prop');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.textContent).toContain('0.024100 / 0.025200'); expect(rows[0]!.textContent).toContain('0.66 / 1.20'); expect(rows[0]!.textContent).toContain('2분할');
+    expect(screen.getByTestId('sp-book-crime').textContent).toContain('2분할 1묶음');
+  });
+  it('a book that is resting says why (오늘 관망 사유) when it has only older proposals', () => {
+    const b = { ...v4(), runNote: '롱 금지 (숏만)', shownIsToday: false, shownDay: '2026-12-03' };
+    render(<SrPaperCard view={view({ books: [b] })} now={NOW} />);
+    expect(screen.getByTestId('sp-why-v4').textContent).toContain('롱 금지 (숏만)');
+  });
+  it('the loop section: top cause, this week\'s candidate with its change line and verdict, gate, active books, next step', () => {
+    render(<SrPaperCard view={four()} now={NOW} />);
+    const s = screen.getByTestId('sp-loop');
+    expect(screen.getByTestId('sp-loop-sec').textContent).toContain('자가개선 루프');
+    expect(within(s).getByTestId('sp-loop-top').textContent).toContain('추세·국면 역행');
+    expect(within(s).getByTestId('sp-loop-top').textContent).toContain('−3.05R');
+    expect(within(s).getByTestId('sp-loop-cand').textContent).toContain('trend.btc_sma200: 없음 → block_longs_below');
+    expect(within(s).getByTestId('sp-loop-cand').textContent).toContain('탈락');
+    expect(within(s).getByTestId('sp-loop-gate').textContent).toContain('36건'); expect(within(s).getByTestId('sp-loop-gate').textContent).toContain('+0.55R');
+    expect(within(s).getByTestId('sp-loop-gate').textContent).toContain('아직 안 열림');
+    expect(within(s).getByTestId('sp-loop-active').textContent).toContain('없음');
+    expect(within(s).getByTestId('sp-loop-next').textContent).toContain('다음 주 월요일');
+    expect(screen.getByTestId('sp-loop-paper').textContent).toBe('모의 거래만');
+  });
+  it('an opened eval window shows its interval; a passed loop book shows up as active', () => {
+    const lb = { ...v4(), book: 'v5', label: '루프 북 v5 (전진 시험)', stage: 'forward_trial' as const };
+    const l2: SrLoopStatus = { ...loop, gate: { ...loop.gate!, trainPassed: true, evalBase: { n: 40, meanR: 0.1 }, evalCand: { n: 31, meanR: 0.3 }, evalCiLow: -0.05, evalCiHigh: 0.4, ciUnit: '주', alpha: 0.05 }, activeBooks: ['v5'] };
+    render(<SrPaperCard view={view({ books: [v1(), lb], loop: l2 })} now={NOW} />);
+    expect(screen.getByTestId('sp-loop-gate').textContent).toContain('구간 −0.05R ~ +0.40R');
+    expect(screen.getByTestId('sp-loop-active').textContent).toContain('v5');
+    expect(screen.getByTestId('sp-stage-v5').textContent).toBe('전진 시험');
+  });
+  it('no loop file → a plain line, not a crash; a loop status older than 36 h says so', () => {
+    const { unmount } = render(<SrPaperCard view={view({ loop: null })} now={NOW} />);
+    expect(screen.getByTestId('sp-loop-empty').textContent).toContain('아직 없어요');
+    unmount();
+    render(<SrPaperCard view={view({ loop: { ...loop, generatedAt: hoursAgo(50) } })} now={NOW} />);
+    expect(screen.getByTestId('sp-loop-stale').textContent).toContain('2일 전');
+  });
+  it('eta text helpers: 즉시 / hours / days / 미정, and expiry marked 지남 once past', () => {
+    expect(fmtEtaH(0)).toBe('즉시'); expect(fmtEtaH(30)).toBe('~30시간'); expect(fmtEtaH(72)).toBe('~3일'); expect(fmtEtaH(null)).toBe('미정');
+    const p = { score: null, eta: null, fillExpiryKst: '12/04 09:00 KST', state: 'pending' as const };
+    expect(etaLine(p, NOW)).toBe('만료 12/04 09:00 (지남)');
+    expect(etaLine({ ...p, fillExpiryKst: '12/05 09:00 KST' }, NOW)).toBe('만료 12/05 09:00');
+    expect(etaLine({ ...p, state: 'sl' as const }, NOW)).toBeNull();
+  });
+  it('still read-only with every new part on screen', () => {
+    const { container } = render(<SrPaperCard view={four()} now={NOW} />);
+    expect(container.querySelectorAll('button, form, input, select, textarea, a[href]').length).toBe(0);
+    expect(container.textContent).not.toMatch(/PAPER ONLY|forward_trial|forward_pass|pending/);
   });
 });
