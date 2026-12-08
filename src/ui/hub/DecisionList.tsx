@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { relTime, spanText } from './time';
-import { DECISIONS_TOP, NO_REASON, type DecisionLine } from './decisionClarity';
+import { DECISIONS_TOP, NO_REASON, detailKo, koWords, type DecisionLine } from './decisionClarity';
 import { say } from '../../shared/human-text';
 import './decision-list.css';
 
@@ -50,8 +50,8 @@ export function DecisionList({ lines, now, canAct, onApprove, onOpenInbox }: {
                     {detailOpen && (
                       <div className="dl-detail" data-testid="dl-detail">
                         {l.viewWhy && <p className="dl-viewwhy">{l.viewWhy}</p>}
-                        {l.item.humanSummary && <p>{say(l.item.humanSummary)}</p>}
-                        <pre>{say((l.item.detail || l.item.title).slice(0, 3000))}</pre>
+                        {l.item.humanSummary && <p>{koWords(say(l.item.humanSummary))}</p>}
+                        <p className="dl-raw">{detailKo(l.item.detail || l.item.title)}</p>
                       </div>
                     )}
                   </div>

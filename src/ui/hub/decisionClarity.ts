@@ -102,6 +102,66 @@ function stalledJobsOf(detail: string): { job: string; bot: string; why: string 
   return out;
 }
 
+/** 오너 화면 규칙 (12/8 23:47): 개발자 글자(경로·확장자·함수/변수/슬러그·브랜치·커밋·STATUS/REPORT 같은 영어 내부 말)는 화면에 없다 — 한국어 문장만 */
+const KEEP_CAPS = new Set(['QUANT', 'NEXUS', 'MSG', 'OPS', 'UPDOWN', 'AWS', 'PR', 'AI', 'X', 'EVAA', 'PAPER', 'LIVE', 'NAS', 'HDD', 'OKX', 'NOX', 'GPT', 'API', 'UI']);
+const KEEP_WORDS = new Set(['Claude', 'Codex', 'Hermes', 'Payback', 'Stock', 'Telegram', 'YouTube', 'Unity', 'Hub', 'Vercel', 'Bithumb', 'Upbit']);
+export function koWords(t: string): string {
+  let o = t
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/(?:~|\.{0,2})\/[\w.\-/]+/g, ' ')       // 경로
+    .replace(/\b[\w.\-]+\.(?:md|sh|ts|tsx|js|mjs|json|css|py|txt|log|service|tar|yml|yaml)\b/gi, ' ') // 파일 이름
+    .replace(/\b[0-9a-f]{7,40}\b/g, ' ')                // 커밋
+    .replace(/[「」『』]/g, '');
+  o = o.replace(/[A-Za-z][A-Za-z0-9_]*(?:[\/\-_.][A-Za-z0-9_]+)*/g, (w) => {
+    if (KEEP_CAPS.has(w) || KEEP_WORDS.has(w)) return w;
+    return ' ';
+  });
+  o = o.replace(/\b\d{8,}\b/g, ' ')
+    .replace(/(?:^|\s)~(?=\s|$)/g, ' ')
+    .replace(/[·]\s*(?=\()/g, ' ')
+    .replace(/[·]\s*$/g, '')
+    .replace(/\(\s*[·,/\-—\s]*\)/g, ' ')
+    .replace(/\s+([,.)])/g, '$1')
+    .replace(/(?:^|\s)[—–-]\s+(?=[—–-]|$)/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  // 같은 낱말이 붙어서 두 번 (「머지 머지」)
+  o = o.replace(/(\S{2,})(\s+\1)+/g, '$1');
+  return o.replace(/^[\s:·—–\-/,]+|[\s:·—–\-/,]+$/g, '').trim();
+}
+
+/** 접어 둔 내용: 줄마다 koWords, 빈 줄·제목 줄 표시(#)·표 선은 뗀다 */
+export function detailKo(t: string, max = 1400): string {
+  return t.split('\n').map((l) => koWords(l.replace(/^[#>\-*\s|`]+/, ''))).filter((l) => l.length > 3).join('\n').slice(0, max);
+}
+
+/** 서버 작업 폴더 이름 → 한국어 작업 이름 (모르는 이름은 null) */
+const JOB_KO: [RegExp, string][] = [
+  [/^msg-tabs/, 'MSG 탭 정리'],
+  [/^nox-verify/, 'NOX 검증'],
+  [/^nox/, 'NOX'],
+  [/quant/, 'QUANT 정리'],
+  [/nexus/, 'NEXUS 정리'],
+  [/ops|pubdeck|risex/, 'OPS 정리'],
+  [/updown/, 'UPDOWN 점검'],
+  [/video|shorts/, '영상 제작'],
+  [/game/, '게임 제작'],
+  [/blog/, '블로그 글쓰기'],
+  [/x-?tip|xtip/, 'X 팁 적용'],
+  [/brain/, '브레인 정리'],
+];
+function jobKorean(job: string): string {
+  const j = job.toLowerCase().replace(/-?\b\d{8}(?:t\d{4,6}z?)?\b-?/g, '-');
+  for (const [re, ko] of JOB_KO) if (re.test(j)) return ko;
+  return '이름 없는 서버 작업';
+}
+/** "NOX 검증 3건 · MSG 탭 정리 1건" */
+function jobGroupsKo(jobs: string[]): string {
+  const n = new Map<string, number>();
+  for (const j of jobs) n.set(jobKorean(j), (n.get(jobKorean(j)) ?? 0) + 1);
+  return [...n].map(([k, c]) => `${k} ${c}건`).join(' · ');
+}
+
 /** 화면 금지 표시(「」)와 영어 앞머리("Owner action:") 를 뺀다 */
 function plainWords(t: string): string {
   return t.replace(/[「」『』]/g, '').replace(/\bOwner action\s*[:：]\s*/gi, '').replace(/\s{2,}/g, ' ').trim();
@@ -164,13 +224,13 @@ export function clarityOf(a: ApprovalItem): DecisionLine {
   // ── 무슨 일인지
   let what: string;
   if (loop.length) {
-    const names = loop.map((l) => clip(l.title, 60));
+    const names = loop.map((l) => clip(koWords(l.title.split(/\s[—–]\s/)[0] ?? l.title), 60) || `${tab} 작업`);
     what = names.length === 1 ? `자가 개선 루프가 만든 다음 작업: ${names[0]}` : `자가 개선 루프가 만든 다음 작업 ${names.length}건: ${names.join(' / ')}`;
   } else if (stalled.length) {
-    what = `보고 없이 멈춘 서버 작업 ${stalled.length}건: ${stalled.map((s) => jobWords(s.job)).join(', ')} — 담당 봇 ${[...new Set(stalled.map((s) => s.bot))].join('·')}`;
+    what = `보고 없이 멈춘 서버 작업 ${stalled.length}건 (${jobGroupsKo(stalled.map((s) => s.job))})`;
   } else {
-    what = bareTitle(a);
-    if (branch && !what.includes(branch)) what = `${what} — 브랜치 ${branch}`;
+    what = koWords(bareTitle(a));
+    if (what.replace(/변경|머지|배포|재시작|승인|요청|\s/g, '').length < 2) what = branch || a.kind === 'pr-merge' ? `${tab} 변경을 메인 코드에 합치기` : a.kind === 'deploy' ? `${tab} 새 버전을 실제 서버에 올리기` : `${tab} 요청`;
   }
 
   // ── 왜 멈췄나
@@ -203,7 +263,7 @@ export function clarityOf(a: ApprovalItem): DecisionLine {
     const risks = [...new Set(loop.flatMap((l) => (l.risk ?? l.held ?? '').split('·').map((x) => x.trim()).filter(Boolean)))];
     const routed = a.route?.risk?.needsApproval ? a.route.risk.reasons.map(String) : [];
     if (risks.length) rule = `이 작업에 ${risks.join('·')}${iga(risks.join('·'))} 들어 있어 루프가 스스로 실행하지 않는 규칙`;
-    else if (share === '머지' || a.kind === 'pr-merge') rule = 'main 에 합치는 일은 오너가 직접 허락해야 하는 규칙 (머지·배포는 오너만)';
+    else if (share === '머지' || a.kind === 'pr-merge') rule = '메인 코드에 합치는 일은 오너가 직접 허락해야 하는 규칙 (머지·배포는 오너만)';
     else if (share === '배포' || a.kind === 'deploy') rule = '실제 서버에 올리는 일은 오너가 직접 허락해야 하는 규칙 (머지·배포는 오너만)';
     else if (share && SHARE_RULE[share]) rule = SHARE_RULE[share]!;
     else if (routed.length) rule = `라우터가 승인 필요로 표시한 일: ${routed.join('·')}`;
@@ -242,14 +302,14 @@ export function clarityOf(a: ApprovalItem): DecisionLine {
   } else {
     kind = 'approve';
     if (loop.length) label = `다음 작업 ${loop.length}건 진행 승인`;
-    else if (branch && (share === '머지' || a.kind === 'pr-merge')) label = `${clip(branchWords(branch), 34)} 머지 승인`;
+    else if (branch && (share === '머지' || a.kind === 'pr-merge')) label = `${clip(koWords(subject || '') || `${tab} 변경`, 28)} 머지 승인`;
     else if (subject) label = `${clip(subject, 30)} ${share === '머지' || a.kind === 'pr-merge' ? '머지 승인' : share === '배포' || a.kind === 'deploy' ? '배포 승인' : '승인'}`;
     else label = `${clip(bareTitle(a), 30)} 승인`;
   }
   // 오너 화면에는 에이전트 말(명령·작업 id·상태 코드)을 내보내지 않는다 (screen-text 검사)
-  const said = (t: string): string => plainWords(say(t, tab));
-  const saidOrNull = (t: string | null): string | null => (t === null ? null : ownerText(t) || null);
-  return { id: a.id, item: a, tab, what: said(what), why: saidOrNull(why), rule: said(rule), then: said(then), action: { label: said(label), kind }, viewWhy, share, branch };
+  const said = (t: string): string => koWords(plainWords(say(t, tab)));
+  const saidOrNull = (t: string | null): string | null => (t === null ? null : koWords(ownerText(t)) || null);
+  return { id: a.id, item: a, tab, what: said(what), why: saidOrNull(why), rule: said(rule), then: said(then), action: { label: (said(label).length >= 5 ? said(label) : `${tab} ${kind === 'view' ? '요청 내용 보기' : '요청 승인'}`), kind }, viewWhy, share, branch };
 }
 
 /**

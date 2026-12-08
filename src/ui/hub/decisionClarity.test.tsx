@@ -3,7 +3,7 @@
  * 오너 12/8 22:12: 개요에서 오너의 눈길을 끄는 항목은 전부 "무슨 일 · 왜 멈췄나 · 왜 자동이 아닌가 · 승인하면"이 읽히는 문장이고,
  * 버튼은 하나, 이름은 구체적이어야 한다 (맨 "승인"·"거절"·"보기" 금지). 같은 실수가 되풀이되지 않게 pre-push 에서도 돈다.
  */
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ApprovalItem } from '../../server/hub/controls/approvals';
 import { DecisionList } from './DecisionList';
@@ -50,7 +50,8 @@ describe('결정 문장 (decisionClarity)', () => {
     const items = loopItemsOf(`${LOOP_DETAIL}\n## Result card\n### 1. Visual\n`);
     expect(items.map((i) => i.title)).toEqual(['브레인 머지 r21 머지', 'products — 헬스 원인 기록']);
     const l = clarityOf(FIXTURE[1]!);
-    expect(l.what).toContain('브레인 머지 r21 머지');
+    expect(l.what).toContain('브레인 머지');
+    expect(l.what).not.toContain('r21');
     expect(l.why).toContain('들어 있어 루프가 실행하지 않았어요');
     expect(l.rule).toContain('루프가 스스로 실행하지 않는 규칙');
     expect(l.then).toContain('전부 진행');
@@ -58,7 +59,8 @@ describe('결정 문장 (decisionClarity)', () => {
 
   it('보고 없이 멈춘 작업: 작업 이름·담당 봇·이유를 적는다', () => {
     const l = clarityOf(FIXTURE[0]!);
-    expect(l.what).toContain('msg tabs r13b');
+    expect(l.what).toContain('MSG 탭 정리 1건');
+    expect(l.what).not.toMatch(/msg-tabs|r13b/);
     expect(l.why).toContain('프로세스가 없고 작업 보고가 없습니다');
     expect(l.action.label).toBe('멈춘 작업 2건 내용 보기');
   });
@@ -99,5 +101,17 @@ describe('개요 결정 목록: 모든 항목에 이유와 구체적인 버튼 �
     expect(screen.queryByRole('button', { name: '승인' })).toBeNull();
     expect(screen.queryByRole('button', { name: '거절' })).toBeNull();
     expect(screen.queryByTestId('hud-rest')).toBeNull();
+  });
+
+  // 오너 규칙 12/8 23:47: 화면에 개발자 글자(경로·확장자·함수/변수·슬러그·브랜치·커밋·STATUS/REPORT 같은 영어 내부 말) 금지
+  it('개발자 글자가 목록에도, 열어 본 내용에도 없다', () => {
+    const lines = decisionsOf(FIXTURE, NOW);
+    render(<DecisionList lines={lines} now={NOW} canAct onApprove={() => {}} onOpenInbox={() => {}} />);
+    for (const b of screen.getAllByTestId('dl-action')) if (b.getAttribute('data-decision-act') === 'view') fireEvent.click(b);
+    const shown = document.querySelector('[data-testid="decision-list"]')!.textContent ?? '';
+    const DEV = /[~\\]|\/[\w.-]+|\b[\w-]+\.(?:md|sh|tsx?|jsx?|mjs|json|css|py|txt|log|service)\b|\b[a-z]+(?:[A-Z][a-z0-9]+)+\b|\b[a-z0-9]+_[a-z0-9_]+\b|\b[a-z][a-z0-9]*(?:-[a-z0-9]+)+\b|\b[0-9a-f]{7,40}\b|\b(?:STATUS|REPORT|BRIEF|BLOCKED|DONE|HTTP)\b|\b(?:feat|fix|chore|grok|codex)\/|\b[a-z]{3,}\b/;
+    expect(shown.match(DEV)?.[0] ?? null, `개발자 글자: ${shown.match(DEV)?.[0]}`).toBeNull();
+    // 항목마다 한국어 낱말이 문장을 이룬다
+    for (const li of document.querySelectorAll('li.dl-item')) expect(/[가-힣]{2,}/.test(li.querySelector('[data-testid="dl-what"]')!.textContent ?? '')).toBe(true);
   });
 });

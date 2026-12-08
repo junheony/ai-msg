@@ -117,11 +117,11 @@ describe('한눈에: 버튼', () => {
     const mergeApprove = vi.fn(async () => ({ item: OWNER[2]!, queued: true as const, say: '다음 자동 점검 때 머지해요' }));
     const g = await home(ctlApi(OWNER, {}, [], { mergeApprove }));
     const held = row(within(g).getByTestId('gl-decide'), 'held');
-    expect(act(held).textContent).toBe('entry cards 1115 브랜치 머지 승인');
+    expect(act(held).textContent).toBe('MSG 터미널 변경 머지 승인');
     fireEvent.click(act(held));
     expect(mergeApprove).not.toHaveBeenCalled();
     const dialog = await screen.findByRole('alertdialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'entry cards 1115 브랜치 머지 승인' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'MSG 터미널 변경 머지 승인' }));
     await waitFor(() => expect(mergeApprove).toHaveBeenCalledWith('held'));
     expect(await screen.findByText('다음 자동 점검 때 머지해요')).toBeTruthy();
   });
