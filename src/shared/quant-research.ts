@@ -67,7 +67,12 @@ export interface QrGauge { label: string; value: number; max: number; text: stri
 export interface QrStage { n: number; label: string; state: 'done' | 'now' | 'next'; note: string }
 export interface QrMission { label: string; done: boolean }
 export interface QrLamp { label: string; state: QrLight; note: string; main: boolean }
-export type QrGameKind = 'live' | 'done' | 'roadmap' | 'lights' | 'missions' | 'research' | 'none';
+export type QrGameKind = 'live' | 'done' | 'roadmap' | 'lights' | 'missions' | 'research' | 'strip' | 'accounts' | 'none';
+/** 라이브 계정 요약 줄의 칸 하나. 손익은 Quant 가 계산해 적은 값. 없으면 null. */
+export interface QrChip { label: string; badge: string; tone: 'ok' | 'warn' | 'bad' | 'off'; today: number | null; total: number | null; unit: string; sub: string }
+/** 표 한 줄(디떱 계정별 거래량). cells 는 이미 글자로 만들어진 값, bar 는 0~100, spark 는 하루별 값. */
+export interface QrTableRow { label: string; cells: string[]; bar: number | null; spark: number[]; note: string }
+export interface QrTable { head: string[]; rows: QrTableRow[]; foot: string }
 /** 카드 하나의 게임판. 값은 Quant 가 계산해 적은 것만. */
 export interface QrGame {
   kind: QrGameKind;
@@ -80,6 +85,10 @@ export interface QrGame {
   stages: QrStage[];
   missions: QrMission[];
   lights: QrLamp[];
+  /** 라이브 요약 줄 (kind strip). 예전 자료에는 없다. */
+  chips?: QrChip[];
+  /** 계정별 표 (kind accounts). */
+  table?: QrTable | null;
 }
 
 export interface QuantResearchView {

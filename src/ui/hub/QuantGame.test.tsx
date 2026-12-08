@@ -48,3 +48,66 @@ describe("QUANT 게임판", () => {
     expect(countdownParts("2026-12-07T18:59:00+09:00", NOW).done).toBe(true);
   });
 });
+
+describe("QUANT 컴팩트 화면 (12/8)", () => {
+  const strip = { id: "live-strip", title: "라이브 계정 요약", status: "정상", conclusion: "요약 글", at: "2026-12-08T00:30:05+09:00",
+    metrics: [{ label: "Han 메이커 오늘", value: "+5,399원" }],
+    game: { kind: "strip", chips: [
+      { label: "Han 메이커", badge: "LIVE", tone: "ok", today: 5399, total: 113673.9, unit: "원", sub: "XRP · IOC 따로" },
+      { label: "천억 IOC", badge: "끝남", tone: "off", today: -6353, total: null, unit: "원", sub: "" }] } };
+  const acc = { id: "dwf-accounts", title: "디떱 5계정 · 12/1부터 거래량", status: "정상", conclusion: "합계 글", at: "2026-12-08T00:30:04+09:00",
+    metrics: [{ label: "빗썸1", value: "174억" }], findings: ["빗썸1: 12/01 03:00쯤 수신 29분 끊김"],
+    game: { kind: "accounts", table: { head: ["계정", "12/1부터", "매수", "매도", "체결(건)", "오늘"], foot: "출처: AWS 계정 주문 기록",
+      rows: [{ label: "빗썸1", cells: ["174억", "87.0억", "87.1억", "74,842", "22.8억"], bar: 51.2, spark: [1, 5, 3], note: "마지막 체결 12/08 17:55" },
+        { label: "합계", cells: ["853억", "426억", "427억", "367,199", "77.1억"], bar: null, spark: [], note: "" }] } } };
+  const green = { id: "aws", title: "AWS 수집", status: "정상", conclusion: "ok", at: "2026-12-08T00:30:00+09:00",
+    game: { kind: "lights", lights: [{ label: "빗썸", state: "green", main: true }, { label: "업비트", state: "green", main: true }] } };
+  const events = { id: "ev", title: "일정 카드", status: "진행 중", conclusion: "c", at: "2026-12-08T00:29:00+09:00",
+    events: [{ label: "점검", at: "2026-12-09T09:30:00+09:00" }, { label: "수집", at: "2026-12-09T03:30:00+09:00" }] };
+
+  it("parses chips and table, drops malformed rows", () => {
+    const g = qrGameOf(strip.game)!;
+    expect(g.chips).toHaveLength(2);
+    expect(g.chips![1]).toMatchObject({ tone: "off", total: null });
+    expect(qrGameOf({ kind: "accounts", table: { head: [], rows: [] } })!.table).toBeNull();
+    const t = qrGameOf(acc.game)!.table!;
+    expect(t.rows.map((r) => r.label)).toEqual(["빗썸1", "합계"]);
+    expect(t.rows[1]!.bar).toBeNull();
+  });
+
+  it("puts the live strip and Diteop accounts first, no metric boxes or conclusion for them", () => {
+    const v = researchView({ cards: [green, acc, strip] });
+    const { container } = render(<QuantResearchCards v={v} now={NOW} />);
+    const ids = [...container.querySelectorAll("[data-testid=\"quant-research-card\"]")].map((e) => e.getAttribute("data-card"));
+    expect(ids).toEqual(["live-strip", "dwf-accounts", "aws"]);
+    expect(container.querySelectorAll(".qg-chip")).toHaveLength(2);
+    expect(container.querySelector(".qg-chip b.up")?.textContent).toBe("+5,399");
+    expect(container.querySelector(".qg-chip b.down")?.textContent).toBe("−6,353");
+    expect(container.querySelector(".qg-chip[data-tone=\"off\"] .qg-chip-badge")?.textContent).toBe("끝남");
+    expect(container.querySelectorAll(".qg-acc-row:not(.head)")).toHaveLength(2);
+    expect(container.querySelector(".qg-acc-row.sum")?.textContent).toContain("853억");
+    expect(container.querySelector("[data-card=\"live-strip\"] .qr-metrics")).toBeNull();
+    expect(container.querySelector("[data-card=\"dwf-accounts\"] .qr-metrics")).toBeNull();
+    expect(container.querySelector("[data-card=\"dwf-accounts\"] .qr-conclusion")).toBeNull();
+    // 수신 끊김 안내는 자세히 안에
+    expect(container.querySelector("[data-card=\"dwf-accounts\"] .qr-findings")?.textContent).toContain("29분");
+  });
+
+  it("collapses healthy collection lights to one line and opens when something is wrong", () => {
+    const bad = { ...green, id: "aws2", game: { kind: "lights", lights: [{ label: "빗썸", state: "green", main: true }, { label: "KuCoin 선물", state: "yellow" }] } };
+    const { container } = render(<QuantResearchCards v={researchView({ cards: [green, bad] })} now={NOW} />);
+    const [a, b] = [...container.querySelectorAll("details.qg-lights")] as HTMLDetailsElement[];
+    expect(a!.open).toBe(false);
+    expect(a!.querySelector("summary")?.textContent).toContain("2곳 모두 정상");
+    expect(b!.open).toBe(true);
+    expect(b!.querySelector(".qg-lights-bad")?.textContent).toContain("KuCoin 선물");
+  });
+
+  it("folds the schedule and shows only the next item on the summary line", () => {
+    const { container } = render(<QuantResearchCards v={researchView({ cards: [events] })} now={NOW} />);
+    const d = container.querySelector("details.qr-fold") as HTMLDetailsElement;
+    expect(d.open).toBe(false);
+    expect(d.querySelector("summary")?.textContent).toContain("일정 2개");
+    expect(d.querySelector("summary")?.textContent).toContain("수집");
+  });
+});
