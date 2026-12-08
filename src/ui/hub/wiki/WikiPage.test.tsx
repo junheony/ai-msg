@@ -90,11 +90,13 @@ describe('WikiPage', () => {
     render(<WikiPage api={mkApi({ search })} now={NOW} />);
     await screen.findByTestId('wiki-recent');
     const box = screen.getByPlaceholderText('위키에서 찾기');
-    fireEvent.change(box, { target: { value: 'deploy queue' } });
+    fireEvent.change(box, { target: { value: '봇' } });
     const hits = await screen.findByTestId('wiki-hits');
-    expect([...hits.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['deploy', 'queue']);
-    expect(search).toHaveBeenCalledWith('deploy queue');
-    expect(location.hash).toBe('#wiki=q:deploy%20queue');
+    // 검색 결과에는 한국어 제목만 보인다 (본문 인용 줄은 개발자 글자가 섞여 뺐다). 검색어는 제목 안에서 표시된다.
+    expect([...hits.querySelectorAll('mark')].map((m) => m.textContent)).toEqual(['봇']);
+    expect(hits.querySelector('.wk-row-s')).toBeNull();
+    expect(search).toHaveBeenCalledWith('봇');
+    expect(location.hash).toBe('#wiki=q:' + encodeURIComponent('봇'));
     fireEvent.keyDown(box, { key: 'Escape' });
     await screen.findByTestId('wiki-recent');
     expect((box as HTMLInputElement).value).toBe('');
