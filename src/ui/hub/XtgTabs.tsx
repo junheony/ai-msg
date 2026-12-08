@@ -7,6 +7,12 @@ import { CtlConfirm } from './controls/Confirm';
 import { useCtl } from './controls/context';
 import { TabTop } from './controls/TabNext';
 import { plain } from './plain';
+import { TabHero } from './TabHero';
+import { RecentPosts } from './RecentPosts';
+import { TgMark, XMark } from './ChannelMark';
+import { audienceChange, followerSpark, lastAudience, nextPostAt, recentPosts } from './snsHero';
+import { rereadHubTabs } from './controls/TabButtons';
+import { relTime } from './time';
 import { SnsOverview, snsWhen } from './SnsPerformance';
 import { YappingAutomation } from './YappingHome';
 import { yappingTime } from './YappingSummary';
@@ -100,12 +106,24 @@ export function XNumbers({ sns }: { sns?: SnsPerformance }) {
   if (!x) return null;
   const w = x.periods['7d'];
   const figs = [
-    { label: x.audienceLabel || '팔로워', value: x.audienceNow, change: w.audience.value },
     { label: '7일 조회', value: w.views.value, change: diff(w.views) },
     { label: '7일 올린 글', value: w.total.value, change: diff(w.total), unit: '건' },
   ];
   if (figs.every((f) => f.value === null)) return null;
   return <dl className="xtg-figs" aria-label="내 계정 성과" data-testid="x-numbers">{figs.map((f) => <Fig key={f.label} {...f} />)}</dl>;
+}
+
+/** X 맨 위: 마지막 팔로워 값 40px + 「N시간 전 값」 + 7일 증감 + 7일 기록이 있을 때만 스파크라인. 값이 하나도 없을 때만 빈 상태. */
+export function XHero({ mode, now }: { mode: HubMode; now: number }) {
+  const x = mode.sns?.channels.find((c) => c.id === 'x');
+  const last = lastAudience(mode.sns, x, now);
+  const next = nextPostAt(mode);
+  const chg = audienceChange(x);
+  return <TabHero testId="x-hero" mark={<XMark />} name={x?.name ?? 'X'} handle={x && <a href={x.href} target="_blank" rel="noopener noreferrer">{x.handle}</a>}
+    label={x?.audienceLabel || '팔로워'} value={last?.value ?? null} asOf={last?.asOf ?? null} now={now}
+    delta={chg === null ? null : { value: chg }} spark={followerSpark(mode.sns)}
+    sub={next ? <>다음 게시 <time dateTime={next}>{relTime(next, now)}</time></> : undefined}
+    empty={{ icon: <XMark />, text: 'X 팔로워 수를 아직 읽지 못했어요.', onRetry: rereadHubTabs }} />;
 }
 
 export function XTab({ mode, now }: { mode: HubMode; now: number }) {
@@ -115,7 +133,9 @@ export function XTab({ mode, now }: { mode: HubMode; now: number }) {
   const hideLead = unread || lead.includes('받지 못했어요');
   return <div className="xtg-page" data-testid="x-tab">
     {!hideLead && <p className="xtg-lead" role="status" data-testid="x-headline">{lead}</p>}
+    <XHero mode={mode} now={now} />
     <XNumbers sns={mode.sns} />
+    <RecentPosts posts={recentPosts(mode.sns, ['x'])} now={now} title="최근 게시" />
     {/* 결론은 위 머리줄 — 공통 블록은 고정 카드 1장 + 접힘만. 못 읽음은 탭 머리 칩 + 다시 읽기만. */}
     <TabTop focus={{ say: '', hideError: unread }} />
     <MustKnow xtg={xtg} now={now} />
@@ -170,7 +190,8 @@ export function TelegramTab({ mode, now }: { mode: HubMode; now: number }) {
     {!hideLead && <p className="xtg-lead" role="status" data-testid="telegram-headline">{lead}</p>}
     {/* 포워딩 결정이 있으면 그 카드가 화면의 고정 카드 1장(채운 버튼 하나)이고, 추천은 모두 「나머지 할 일」로 접힌다 */}
     <TabTop focus={{ say: '', hideError: unread, pin: forward ? <ForwardDecision since={xtg!.lastForwardAt} onKeep={() => setKept(true)} /> : undefined }} />
-    <TgChannels sns={mode.sns} />
+    <TgChannels sns={mode.sns} now={now} />
+    <RecentPosts posts={recentPosts(mode.sns, (mode.sns?.channels ?? []).filter((c) => c.id !== 'x').map((c) => c.id))} now={now} title="최근 게시" channelName={(id) => mode.sns?.channels.find((c) => c.id === id)?.name ?? id} />
     {xtg?.ok ? <Aggregator xtg={xtg} now={now} /> : null}
     <YappingAutomation mode={mode} now={now} scope="telegram" />
   </div>;
@@ -210,16 +231,21 @@ export function ForwardDecision({ since, onKeep }: { since: string | null; onKee
   </section>;
 }
 
-/** 채널 성과 for the Telegram channels: per card the subscribers (18/700) and posts in 7 days (13px) only — figures not collected are left out. */
-export function TgChannels({ sns }: { sns?: SnsPerformance }) {
-  const chans = (sns?.channels ?? []).filter((c: SnsChannel) => c.id !== 'x' && (c.audienceNow !== null || c.periods['7d'].total.value !== null));
-  if (!chans.length) return null;
-  return <section className="xtg-chans" aria-label="채널 성과" data-testid="tg-channels">{chans.map((c) => {
+/** 채널 성과: 구독자가 더 많은 채널이 크게(히어로 40px), 나머지는 24px. 7일 기록·아바타는 채널별로 없어서 그리지 않는다. */
+export function TgChannels({ sns, now }: { sns?: SnsPerformance; now: number }) {
+  const chans = (sns?.channels ?? []).filter((c: SnsChannel) => c.id !== 'x' && (c.audienceNow !== null || c.periods['7d'].total.value !== null)).sort((a, b) => (b.audienceNow ?? -1) - (a.audienceNow ?? -1));
+  if (!(sns?.channels ?? []).some((c) => c.id !== 'x')) return null;
+  if (!chans.length) return <TabHero testId="tg-channels" label="구독자" value={null} asOf={null} now={now} empty={{ icon: <TgMark />, text: '텔레그램 구독자 수를 아직 읽지 못했어요.', onRetry: rereadHubTabs }} />;
+  return <section className="xtg-chans" aria-label="채널 성과" data-testid="tg-channels">{chans.map((c, i) => {
     const posts = c.periods['7d'].total.value;
-    return <article key={c.id} className="xtg-chan" aria-label={c.name}>
+    const chg = audienceChange(c);
+    if (c.audienceNow === null) return <article key={c.id} className="xtg-chan" aria-label={c.name} data-testid={`tg-chan-${c.id}`}>
       <p className="xtg-chan-name">{c.name}<a href={c.href} target="_blank" rel="noopener noreferrer">{c.handle}</a></p>
-      {c.audienceNow !== null && <p className="xtg-chan-num"><strong>{c.audienceNow.toLocaleString('ko-KR')}</strong><span>{c.audienceLabel || '구독자'}</span></p>}
       {posts !== null && <p className="xtg-chan-sub">최근 7일 올린 글 {posts.toLocaleString('ko-KR')}건</p>}
     </article>;
+    return <TabHero key={c.id} testId={`tg-chan-${c.id}`} size={i === 0 ? 'big' : 'mid'} mark={<TgMark />} name={c.name}
+      handle={<a href={c.href} target="_blank" rel="noopener noreferrer">{c.handle}</a>} label={c.audienceLabel || '구독자'} value={c.audienceNow}
+      asOf={sns?.asOf ?? null} now={now} delta={chg === null ? null : { value: chg }}
+      sub={posts !== null ? `최근 7일 올린 글 ${posts.toLocaleString('ko-KR')}건` : undefined} />;
   })}</section>;
 }

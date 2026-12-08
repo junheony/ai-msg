@@ -31,9 +31,10 @@ describe('X tab', () => {
     const { container } = render(<XTab mode={mode} now={NOW} />);
     expect(screen.getByTestId('x-headline').textContent).toBe(xHeadline(sns, xtg.news.length));
     const names = [...container.querySelectorAll('section[aria-label], details')].map((e) => e.getAttribute('aria-label') ?? 'details');
-    expect(names.slice(0, 5)).toEqual(['꼭 알아야 할 소식', '지금 작업 중', '감시 중 좋은 글', 'details', '내 계정 성과']);
-    // 내 계정 성과 is the number strip right under the headline; the full cards wait in a fold
-    expect(screen.getByTestId('x-headline').nextElementSibling).toBe(screen.getByTestId('x-numbers'));
+    expect(names.filter((n) => n !== '팔로워' && n !== '최근 게시').slice(0, 5)).toEqual(['꼭 알아야 할 소식', '지금 작업 중', '감시 중 좋은 글', 'details', '내 계정 성과']);
+    // r11: the hero (last follower value) sits right under the headline, then the number strip; the full cards wait in a fold
+    expect(screen.getByTestId('x-headline').nextElementSibling).toBe(screen.getByTestId('x-hero'));
+    expect(screen.getByTestId('x-hero').nextElementSibling).toBe(screen.getByTestId('x-numbers'));
     expect(screen.getByTestId('x-perf-more').hasAttribute('open')).toBe(false);
     expect(screen.getAllByRole('listitem').length).toBeGreaterThan(0);
     expect(within(screen.getByLabelText('꼭 알아야 할 소식')).getAllByRole('listitem')).toHaveLength(xtg.news.length);
@@ -70,10 +71,30 @@ describe('X tab', () => {
   it('shows only the X card in 내 계정 성과 and says 수집 전 honestly without records', () => {
     render(<XTab mode={{ ...mode, xtg: { ...xtg, ok: false, news: [], watch: [], work: [], tg: [] } }} now={NOW} />);
     const firstScreen = (re: RegExp) => screen.queryAllByText(re).filter((el) => !el.closest('details'));
-    expect(firstScreen(/읽지 못했어요/)).toHaveLength(0);
+    // the hero's own empty state (one line + 다시 읽기) is the single place that says 못 읽음
+    expect(firstScreen(/읽지 못했어요/)).toHaveLength(screen.queryByTestId('x-hero')?.classList.contains('th-empty') ? 1 : 0);
     expect(firstScreen(/예약 기록을 읽지 못했어요/)).toHaveLength(0);
     expect(firstScreen(/활동 기록을 아직 받지 못했어요/)).toHaveLength(0);
     expect(screen.getAllByRole('article')).toHaveLength(1);
+  });
+});
+
+describe('X hero (r11)', () => {
+  it('shows the last follower value big with its age and the recent posts, never a made-up number', () => {
+    const x = sns.channels.find((c) => c.id === 'x')!;
+    const withAud = { ...mode, sns: { ...sns, asOf: new Date(NOW - 3 * 3_600_000).toISOString(), channels: sns.channels.map((c) => (c.id === 'x' ? { ...x, audienceNow: 12345 } : c)) } } as unknown as HubMode;
+    render(<XTab mode={withAud} now={NOW} />);
+    const hero = screen.getByTestId('x-hero');
+    expect(hero.textContent).toContain('12,345');
+    expect(hero.textContent).toContain('3시간 전 값');
+    expect(screen.queryByTestId('hero-spark')).toBeNull();
+    expect(within(screen.getByTestId('recent-posts')).getAllByRole('listitem').length).toBeLessThanOrEqual(5);
+  });
+  it('falls back to one line and a 다시 읽기 button when no value exists at all', () => {
+    render(<XTab mode={mode} now={NOW} />);
+    const hero = screen.getByTestId('x-hero');
+    expect(hero.classList.contains('th-empty')).toBe(true);
+    expect(within(hero).getByRole('button', { name: '다시 읽기' })).toBeTruthy();
   });
 });
 
@@ -98,7 +119,7 @@ describe('Telegram tab', () => {
   it('shows only the Telegram cards in 채널 성과, without 수집 전 · 집계 중 rows', () => {
     render(<TelegramTab mode={mode} now={NOW} />);
     const chans = screen.getByTestId('tg-channels');
-    expect(within(chans).getAllByRole('article')).toHaveLength(2);
+    expect(chans.querySelectorAll('[data-testid^="tg-chan-"]')).toHaveLength(2);
     expect(chans.textContent).not.toMatch(/수집 전|집계 중/);
   });
   it('opens the top 3 posts, folds the rest under 「n개 더」, and keeps every row in the count', () => {
