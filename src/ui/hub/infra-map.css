@@ -827,3 +827,6 @@
 /* the head reads on one line: 인프라 · troubled names · read time (beats the older grid passes above) */
 .im .im-stage .im-say { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .im .im-stage .im-say > .im-when, .im .im-stage .im-say > .im-chipline { margin: 0; }
+
+/* 서버 상태: the one line a real problem keeps in the head (the 서버 상태 fold left the 개요) */
+.im-hot .im-prob { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--danger); font-size: var(--fs-sm); color: var(--danger); white-space: nowrap; }

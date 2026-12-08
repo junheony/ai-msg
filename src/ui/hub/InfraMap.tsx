@@ -15,7 +15,7 @@ import './infra-map.css';
 
 const HM = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false });
 
-export function InfraMap({ view, now, onRetry, attemptAt }: { view: InfraView | null | undefined; now: number; onOpenCards?: (target: string | null) => void; onRetry?: () => void; attemptAt?: number | null }) {
+export function InfraMap({ view, now, onRetry, attemptAt, problem }: { view: InfraView | null | undefined; now: number; onOpenCards?: (target: string | null) => void; problem?: string | null; onRetry?: () => void; attemptAt?: number | null }) {
   const model = useMemo(() => buildInfraMap(view, now), [view, now]);
   const [sel, setSel] = useState<string | null>(null);
   const pick = (id: string) => setSel((s) => (s === id ? null : id));
@@ -28,7 +28,7 @@ export function InfraMap({ view, now, onRetry, attemptAt }: { view: InfraView | 
   const phone = usePhoneMap();
   const [sheet, setSheet] = useState(false);
   // 5th review P0-1: no transform scaling. Desktop (≥761) draws a real 3-column reduced map; the phone sheet keeps the full board.
-  const compact = !phone;
+  const compact = false; // owner 2026-12-08: the v5c three-card map, not the reduced chips
   const detail = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { if (sel && (phone || sheet)) detail.current?.scrollIntoView?.({ block: 'nearest', behavior: motion ? 'smooth' : 'auto' }); }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
@@ -125,7 +125,7 @@ export function InfraMap({ view, now, onRetry, attemptAt }: { view: InfraView | 
 
   const diagram = (
     <div className="im-stage" ref={top} data-testid="im-top">
-      <Head model={model} now={now} onRetry={onRetry} attemptAt={attemptAt ?? null} onPick={(id) => openFromMap(id.startsWith('flow:') ? 'hdd' : id)} />
+      <Head model={model} now={now} problem={problem ?? null} onRetry={onRetry} attemptAt={attemptAt ?? null} onPick={(id) => openFromMap(id.startsWith('flow:') ? 'hdd' : id)} />
       {board}
     </div>
   );
@@ -376,7 +376,7 @@ export function useMotion(ref: RefObject<HTMLElement | null>): boolean {
 /* ───────── the one sentence ───────── */
 
 /** owner 2026-12-08: the head is the title, the troubled machines as name + one word, and the read time. No legend, no sentences. */
-function Head({ model, now, onPick, onRetry, attemptAt }: { model: InfraMapModel; now: number; onPick: (id: string) => void; onRetry: (() => void) | undefined; attemptAt: number | null }) {
+function Head({ model, now, problem, onPick, onRetry, attemptAt }: { model: InfraMapModel; now: number; problem: string | null; onPick: (id: string) => void; onRetry: (() => void) | undefined; attemptAt: number | null }) {
   const { head } = model;
   const fresh = model.read === 'ok' && !!model.liveAt && !model.stale;
   const named = [...(head.leadId && (head.tone === 'bad' || head.tone === 'warn') ? [{ id: head.leadId, tone: head.tone }] : []), ...head.rest.map((r) => ({ id: r.id, tone: r.tone }))];
@@ -390,8 +390,9 @@ function Head({ model, now, onPick, onRetry, attemptAt }: { model: InfraMapModel
     <header className="im-head">
       <div className="im-say" data-tone={head.tone} role="status">
         <h2 className="im-h">인프라</h2>
-        {named.length > 0 && (
+        {(named.length > 0 || problem) && (
           <ul className="im-hot" aria-label="주의">
+            {problem && <li><span className="im-prob" data-testid="im-problem"><i className="im-dot" data-lamp="bad" aria-hidden="true" />{problem}</span></li>}
             {named.map((r) => {
               const { name, word } = nameOfId(r.id);
               if (seen.has(name)) return null;

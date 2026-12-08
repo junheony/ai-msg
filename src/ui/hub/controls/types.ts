@@ -30,6 +30,9 @@ export const routeText = (v: RouteVerdict) => [v.project ?? '프로젝트 미정
 
 /** A pending request this old folds under 오래됨 (승인함) and leaves 정하실 일: it is still there, just not up front. */
 export const APPROVAL_OLD_MS = 24 * 3600_000;
+/** Past this a request is left out of the 개요 list altogether (it stays in its tab's 승인함). */
+export const APPROVAL_STALE_MS = 48 * 3600_000;
+export const isStaleApproval = (a: Pick<ApprovalItem, 'createdAt'>, now: number): boolean => now - Date.parse(a.createdAt) > APPROVAL_STALE_MS;
 export const isOldApproval = (a: Pick<ApprovalItem, 'createdAt'>, now: number): boolean => now - Date.parse(a.createdAt) > APPROVAL_OLD_MS;
 
 /** `doneTotal`: finished runs of this bot over every run (shared/run-hub-mode.ts) — the HUD level; absent = level hidden. */

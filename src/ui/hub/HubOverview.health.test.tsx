@@ -98,30 +98,25 @@ describe('서버 상태 (헬스 워치)', () => {
     expect(within(g).getByTestId('gl-auto-done').textContent).toBe('지난 24시간 동안 자동으로 처리한 일이 없어요');
   });
 
-  it('주의/위험: plain words on the line, every check in the 개요 fold, the raw facts only under 자세히', async () => {
+  it('주의/위험: plain words on the line; the 서버 상태 fold is gone — a real problem is one chip in the 인프라 head', async () => {
     await home(ctlApi(OWNER, { glance: { loop: null, health: latest('bad') } }));
     const line = screen.getByTestId('gl-health');
     expect(line.textContent).toContain('서버 위험');
     expect(line.textContent).toContain('열린 파일 11600개');
     expect(line.textContent).not.toMatch(/GET \/|ERR_|pid /);
-    const fold = screen.getByTestId('ov-health');
-    expect(fold.querySelectorAll('.ov-health-list li')).toHaveLength(3);
-    // worst first
-    expect(fold.querySelector('.ov-health-list li')!.className).toBe('bad');
-    expect(fold.querySelector('.ov-health-list')!.textContent).not.toMatch(/GET \/|ERR_/);
-    expect(screen.getByTestId('ov-health-raw').textContent).toContain('ERR_TIMEOUT');
-    expect(screen.getByTestId('hub-server').querySelector('summary')!.textContent).toContain('위험 · 위험 1 · 주의 1');
-    // the line's sentence is not listed again as the fold's own headline sentence
+    expect(screen.queryByTestId('hub-server')).toBeNull();
+    expect(screen.queryByTestId('ov-health')).toBeNull();
+    expect(screen.getByTestId('im-problem').textContent).toMatch(/^서버 상태 위험 \d+$/);
+    // the line's sentence is shown once
     expect(screen.getAllByText((_, el) => el?.classList.contains('gl-health-say') ?? false)).toHaveLength(1);
   });
 
-  it('배포 대기: the folded 서버 상태 line says how many and when (배포 큐 check)', async () => {
+  it('정상이면 서버 상태는 어디에도 안 나온다 (배포 대기 check 도 칩을 만들지 않는다)', async () => {
     const h = latest('ok');
     const withDeploy = { ...h!, checks: [...h!.checks, check('deploy', 'ok', '배포 큐', '배포 대기 2건 · 15:12 적용', 'pending 2')] };
     await home(ctlApi(OWNER, { glance: { loop: null, health: withDeploy } }));
-    expect(document.body.textContent).toContain('서버 상태');
-    // owner 2026-12-08: the fold line is the word and the counts only; the 배포 큐 check is listed inside the fold
-    expect(screen.getByTestId('hub-server').querySelector('summary')!.textContent).not.toMatch(/점검 \d+개|갱신/);
+    expect(screen.queryByTestId('hub-server')).toBeNull();
+    expect(screen.queryByTestId('im-problem')).toBeNull();
   });
 
   it('a watch that stopped writing is 주의, never an old 정상', async () => {

@@ -1,6 +1,7 @@
 #!/bin/sh
 # 푸시 전 검사: guard 전체 + typecheck + 디자인 테스트(colorTokens·noGray).
 # 무거운 단계는 리눅스 서버가 아니라 Mac 에서: MSG_GUARD_HEAVY_CMD 에 명령을 주면 그걸로 대신 돈다.
+#   회색 검사(번들·렌더)도 그 명령에 넣는다: ... && npx tsx scripts/dist-gray.ts --check dist/ui && node scripts/gray-audit/run.mjs --no-hover
 #   예) MSG_GUARD_HEAVY_CMD='msg-mac-build -s "ci typecheck" -c "npx vitest run src/ui/hub/colorTokens.test.ts src/ui/hub/noGray.test.ts" .'
 # 이미 Mac 에서 같은 검사를 통과했다면 MSG_GUARD_HEAVY=skip 으로 무거운 단계만 건너뛸 수 있다 (guard 는 항상 돈다).
 root="$(git rev-parse --show-toplevel)" || exit 0
@@ -12,4 +13,12 @@ case "${MSG_GUARD_HEAVY:-run}" in skip) echo "pre-push: 무거운 단계 건너�
 if [ -n "$MSG_GUARD_HEAVY_CMD" ]; then sh -c "$MSG_GUARD_HEAVY_CMD" || exit 1; exit 0; fi
 [ -d node_modules ] || { echo "pre-push: node_modules 가 없어 typecheck·디자인 테스트를 못 돌림 — Mac 에서 msg-mac-build 로 돌리고 MSG_GUARD_HEAVY=skip 으로 푸시하세요" >&2; exit 1; }
 npm run typecheck --silent || exit 1
-npx vitest run src/ui/hub/colorTokens.test.ts src/ui/hub/noGray.test.ts src/guards.test.ts --maxWorkers=2
+npx vitest run src/ui/hub/colorTokens.test.ts src/ui/hub/noGray.test.ts src/guards.test.ts src/build/noGray.test.ts --maxWorkers=2 || exit 1
+# 빌드 결과·렌더링 회색 검사 (12/8: 소스 규칙이 0 이어도 오너가 화면·번들에서 회색을 또 찾았다). dist 가 소스보다 오래됐으면 건너뛰지 않고 알린다.
+if [ -f dist/ui/index.html ] && [ -z "$(find src -newer dist/ui/index.html -type f 2>/dev/null | head -1)" ]; then
+  npx tsx scripts/dist-gray.ts --check dist/ui || exit 1
+  node scripts/gray-audit/run.mjs --if-possible --no-hover || exit 1
+else
+  echo "pre-push: dist/ui 가 없거나 소스보다 오래돼 번들·렌더 회색 검사를 건너뜀 — npm run build 뒤 npm run audit:gray (또는 Mac: msg-mac-build -c 'npx vite build && npx tsx scripts/dist-gray.ts --check dist/ui && node scripts/gray-audit/run.mjs --no-hover' .)" >&2
+  [ "${MSG_GUARD_GRAY:-}" = strict ] && exit 1
+fi

@@ -5,7 +5,7 @@
 .hd-chip { display: inline-flex; align-items: center; gap: 0; max-width: 100%; min-height: 32px; padding: 0; border: 0; border-radius: 999px; background: var(--hub-warn-soft); color: var(--hub-warn); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; overflow: hidden; }
 .hd-chip:disabled { cursor: progress; opacity: .7; }
 .hd-chip-t { padding: 0 10px 0 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hd-chip-a { align-self: stretch; display: inline-flex; align-items: center; padding: 0 14px 0 12px; border-left: 1px solid var(--line-strong); background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
+.hd-chip-a { align-self: stretch; display: inline-flex; align-items: center; padding: 0 14px 0 12px; border-left: 1px solid var(--line-strong); background: var(--accent-chip); color: var(--accent); white-space: nowrap; }
 .hd-chip:hover .hd-chip-a { background: var(--accent); color: var(--accent-fg); }
 .ph-end:has(.hd-chip) > .pill.btn { display: none; }
 .gm-tabhead:empty { display: none; }

@@ -16,6 +16,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Plugin } from 'vite';
+import { rewriteGrayColors } from './src/build/noGray.ts';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 
@@ -213,6 +214,8 @@ export function nexusCssPlugin() {
     postcssPlugin: 'nexus-native-css',
     async Once(root: PostcssRoot, { result }: { result: { opts: { from?: string } } }) {
       const from = result.opts.from ? strip(result.opts.from) : '';
+      // 대시보드·node_modules CSS 는 우리가 고칠 수 없다: 회색 값은 남색으로 (src/build/noGray.ts)
+      if (from.includes(`${path.sep}node_modules${path.sep}`) && !from.startsWith(dash + path.sep)) { root.walkDecls(/./, (d) => { d.value = rewriteGrayColors(d.value, { css: true }); }); return; }
       if (!from.startsWith(dash + path.sep)) return;
       if (from === path.join(dash, 'app/globals.css')) {
         await postcss([tailwindFor()]).process(root, { from });
@@ -227,6 +230,9 @@ export function nexusCssPlugin() {
       });
       root.walkDecls(/^font-size$/i, (d) => {
         d.value = floorFont(d.value);
+      });
+      root.walkDecls(/./, (d) => {
+        d.value = rewriteGrayColors(d.value, { css: true });
       });
     },
   };

@@ -87,19 +87,35 @@ describe('한눈에: 헤드라인 숫자와 오너 결정 목록', () => {
     expect(screen.getByTestId('gl-tally').textContent).toContain('다른 에이전트 몫 3건');
   });
 
-  it('승인함 전체: 대기 N건 · 최근 결정 M건 are the cards inside — pending + decided, nothing more', async () => {
-    const decided = Array.from({ length: 8 }, (_, i) => appr(`d${i}`, { decision: { by: 'owner', status: 'approved', at: ago(5 + i), note: '' } } as Partial<ApprovalItem>));
-    const pending = [...OWNER, ...AUTO, appr('q', { mode: 'quant', locked: 'mode quant' }), appr('old', { createdAt: ago(60 * 30) })];
-    await home(ctlApi(pending, { approvals: { pending, decided } }));
-    const fold = document.getElementById('ov-fold-inbox') as HTMLDetailsElement;
-    fold.open = true;
-    const note = fold.querySelector('summary .n')!.textContent!;
-    const n = (re: RegExp) => Number(re.exec(note)?.[1]);
-    expect(note).toBe(`대기 ${pending.length}건 · 최근 결정 6건`);
-    // the same two numbers, counted off the cards the fold renders (hub-wide inbox: no mode filter)
-    const cards = fold.querySelectorAll('article.ctl-slip');
-    expect(cards.length).toBe(n(/대기 (\d+)건/) + n(/최근 결정 (\d+)건/));
-    expect(fold.querySelectorAll('article.ctl-slip.decided').length).toBe(n(/최근 결정 (\d+)건/));
+  it('승인 대기: the 개요 lists at most 3 — newest first, a near-identical request once, nothing older than 48h, nothing it cannot decide; the rest is a number', async () => {
+    const t = (id: string, title: string, min: number, o: Partial<ApprovalItem> = {}) => appr(id, { title, createdAt: ago(min), ...o });
+    const pending = [
+      t('p1', 'PR 머지 결정 · EVAA 가드 #12', 5, { kind: 'pr-merge', mode: 'msg' }),
+      t('p2', 'PR 머지 결정 · EVAA 가드 #13', 9, { kind: 'pr-merge', mode: 'msg' }), // same request, filed again
+      t('d1', '요청 결정 · 영상 공장 새 버전', 20),
+      t('l1', '유튜브 채널 로그인 필요', 30),
+      t('l2', '썸네일 문구 다듬기', 40),
+      t('stale', '3일 묵은 요청', 60 * 50),
+      appr('q', { mode: 'quant', locked: 'mode quant', title: '트레이딩 요청', createdAt: ago(2) }),
+      t('auto', '자동 머지 대상', 3, { autopilot: 'msg-autopilot' }),
+      t('done', '이미 지난 일', 4, { settled: { by: 'later-work', reason: '그 뒤 작업이 있었어요' } }),
+    ];
+    await home(ctlApi(pending, { approvals: { pending, decided: [] } }));
+    const box = screen.getByTestId('approval-inbox');
+    expect(box.hasAttribute('data-top')).toBe(true);
+    const rows = [...box.querySelectorAll('ul.ctl-top-rows > li')].map((li) => li.getAttribute('data-testid'));
+    expect(rows).toEqual(['approval-p1', 'approval-d1', 'approval-l1']);
+    expect(box.querySelector('.sh .n')!.textContent).toBe(`외 ${pending.length - 3}건`);
+    expect(box.querySelector('.sh .cnt')!.textContent).toBe('3');
+    // no 승인함 전체 list on the 개요 any more
+    expect(document.getElementById('ov-fold-inbox')).toBe(box);
+    expect(box.querySelectorAll('article.ctl-slip').length).toBe(0);
+  });
+
+  it('승인 대기: nothing to decide here → the section is not drawn', async () => {
+    const pending = [appr('q', { mode: 'quant', locked: 'mode quant' }), appr('old', { createdAt: ago(60 * 70) })];
+    await home(ctlApi(pending, { approvals: { pending, decided: [] } }));
+    expect(screen.queryByTestId('approval-inbox')).toBeNull();
   });
 
   it('루프 건강 shows the lengths of the server\'s lists; branch names only in the fold', async () => {

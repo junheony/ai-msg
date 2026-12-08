@@ -124,7 +124,7 @@ describe('InfraMap (screen)', () => {
     expect(screen.getByTestId('im-when').textContent).toMatch(/^실측 \d/);
     for (const z of [/^집$/, /^서울 AWS$/, /^Vercel/]) expect(within(map).getByRole('heading', { name: z })).toBeTruthy();
     expect(screen.getByTestId('im-node-quanthub').getAttribute('data-lamp')).toBe('none');
-    expect(screen.getByTestId('im-node-quanthub').textContent).toContain('측정');
+    expect(screen.getByTestId('im-node-quanthub').textContent).toContain('새 시세 허브');
     expect(map.textContent).toContain('PAPER');
   });
   it('no control buttons: nothing that starts, stops or orders', () => {
@@ -371,10 +371,13 @@ describe('InfraMap v5 (Macs as compute, NAS mounts, live desk probe)', () => {
     const book = screen.getByTestId('im-node-macbook');
     const mini = screen.getByTestId('im-node-macmini');
     const linux = screen.getByTestId('im-node-linux');
-    // the desktop reduced map (no-gray r2) draws only the Linux server as a card; healthy Macs fold into name chips
-    expect(book.className).toContain('im-chip');
-    expect(mini.className).toContain('im-chip');
+    // owner 2026-12-08: the three equal compute cards (v5c), not the reduced name chips
+    expect(book.className).toContain('im-compute');
+    expect(mini.className).toContain('im-compute');
     expect(linux.className).toContain('im-compute');
+    expect(book.textContent).toContain('PAPER');
+    expect(book.textContent).toMatch(/CPU/);
+    expect(mini.textContent).toMatch(/CPU/);
     expect(linux.textContent).toMatch(/CPU/);
     expect(screen.queryByTestId('im-node-evo')).toBeNull();
   });
@@ -389,6 +392,8 @@ describe('InfraMap v5 (Macs as compute, NAS mounts, live desk probe)', () => {
     expect(m.flows.find((f) => f.def.id === 'bk-nas')!.say).toContain('2곳');
     render(<InfraMap view={view({ nas })} now={NOW} onOpenCards={() => {}} />);
     const plate = screen.getByTestId('im-node-nas').textContent ?? '';
+    expect(plate).toContain('아카이브');
+    expect(plate).toContain('백업');
     expect(plate).not.toContain('아직 연결 전');
     fireEvent.click(screen.getByTestId('im-node-nas'));
     expect(screen.getByTestId('im-nas').textContent).toMatch(/5%.*41\.9TB/);

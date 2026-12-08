@@ -104,58 +104,23 @@ describe('HubOverview (BRIEF21: three answers)', () => {
     expect(screen.getByTestId('hub-overview').textContent).not.toMatch(/기타|이름 없는 작업|해당 항목|작업 하나|알림 하나/);
   });
 
-  it('records and limits are folded, closed; the streak strip is off the 개요 (owner 2026-12-08: less is better)', () => {
+  it('records, achievements, limits and the 서버 상태 fold are not on the 개요 (owner 2026-12-08: 너무 잡다)', () => {
     show({ ...STATUS, game });
     expect(screen.queryByTestId('gm-today-row')).toBeNull();
-    const fold = screen.getByText('기록과 업적').closest('details')!;
-    expect(fold.open).toBe(false);
-    expect(fold.textContent).toMatch(/무장애 \d+일 · 해결 \d+건/);
-    expect(within(fold).getByRole('list', { name: '해결 기록' }).textContent).toContain('시세 피드 끊김');
-    expect(within(fold).getByRole('list', { name: '업적' }).querySelectorAll('li.earned')).toHaveLength(2);
-    const limits = screen.getByText('계정 한도').closest('details')!;
-    expect(limits.open).toBe(false);
-    expect(within(limits).getByRole('meter', { name: 'Claude A 주간 한도' }).getAttribute('aria-valuenow')).toBe('30');
+    const text = screen.getByTestId('hub-overview').textContent ?? '';
+    for (const w of ['기록과 업적', '계정 한도', '서버 상태', '로컬 LLM', '봇 감사', '탭 목표', '운영 고리']) expect(text, w).not.toContain(w);
+    expect(document.querySelector('#ov-fold-record, #ov-fold-limits, [data-testid="hub-server"]')).toBeNull();
   });
-  it('개요 순서: 인프라 지도 (한 번만), 한눈에, 팀 표, 기록과 업적 — 인프라 자세히·서버·기기 상태는 없어요', () => {
+  it('개요 순서: 인프라 지도 (한 번만), 한눈에 — 인프라 자세히·서버·기기 상태는 없어요', () => {
     show({ ...STATUS, game });
     const root = screen.getByTestId('hub-overview');
     const pos = (el: Element | null) => (el ? [...root.querySelectorAll('*')].indexOf(el) : -1);
     const map = screen.getByTestId('infra-map');
     const glance = screen.getByTestId('ov-glance');
-    const rec = root.querySelector('#ov-fold-record');
     expect(pos(glance)).toBeGreaterThan(pos(map));
-    if (rec) expect(pos(rec)).toBeGreaterThan(pos(glance));
     expect(screen.getAllByTestId('infra-map')).toHaveLength(1);
     expect(screen.queryByTestId('ov-fold-infra')).toBeNull();
     expect(root.textContent).not.toMatch(/서버·기기 상태|내 인프라|인프라 자세히/);
-  });
-  it('같은 제목의 해결 기록은 한 줄로 묶고, 펼치면 건별이 보여요', () => {
-    const g = {
-      ...game,
-      resolved: [
-        { ...game.resolved[0]!, text: '시세 피드 끊김', since: iso(T - 80 * MIN), resolvedAt: iso(T - 59 * MIN), tookMs: 11 * MIN },
-        { ...game.resolved[0]!, text: '시세 피드 끊김', since: iso(T - 70 * MIN), resolvedAt: iso(T - 50 * MIN), tookMs: 11 * MIN },
-        { ...game.resolved[0]!, text: '시세 피드 끊김', level: 'warn' as const, since: iso(T - 40 * MIN), resolvedAt: iso(T - 20 * MIN), tookMs: 11 * MIN },
-        { ...game.resolved[1]! },
-      ],
-    };
-    show({ ...STATUS, game: g });
-    const rec = document.querySelector('#ov-fold-record') as HTMLDetailsElement;
-    rec.open = true;
-    const list = screen.getByRole('list', { name: '해결 기록' });
-    expect(list.textContent).toMatch(/시세 피드 끊김 ×3 · 평균 11분 만에 해결 · 최근/);
-    expect(within(list).queryByText('렌더 대기열 정지')).toBeTruthy();
-    fireEvent.click(within(list).getByText(/시세 피드 끊김 ×3/));
-    expect(within(list).getAllByText(/시세 피드 끊김/)).toHaveLength(4);
-  });
-  it('잠긴 업적에 진행 막대와 Muted 아이콘이 있어요', () => {
-    show({ ...STATUS, game });
-    const rec = document.querySelector('#ov-fold-record') as HTMLDetailsElement;
-    rec.open = true;
-    const locked = document.querySelector('.gm-badges li.locked') as HTMLElement;
-    expect(locked).toBeTruthy();
-    expect(locked.querySelector('.gm-badge-bar')).toBeTruthy();
-    expect(locked.querySelector('.gm-medal')).toBeTruthy();
   });
   it('BRIEF22: a mode the owner paused is not a leak nor the headline; it says 멈춤 and since when', () => {
     const modes = STATUS.modes.map((m) => m.id === 'ops'
