@@ -1,0 +1,15 @@
+#!/bin/sh
+# 푸시 전 검사: guard 전체 + typecheck + 디자인 테스트(colorTokens·noGray).
+# 무거운 단계는 리눅스 서버가 아니라 Mac 에서: MSG_GUARD_HEAVY_CMD 에 명령을 주면 그걸로 대신 돈다.
+#   예) MSG_GUARD_HEAVY_CMD='msg-mac-build -s "ci typecheck" -c "npx vitest run src/ui/hub/colorTokens.test.ts src/ui/hub/noGray.test.ts" .'
+# 이미 Mac 에서 같은 검사를 통과했다면 MSG_GUARD_HEAVY=skip 으로 무거운 단계만 건너뛸 수 있다 (guard 는 항상 돈다).
+root="$(git rev-parse --show-toplevel)" || exit 0
+[ -f "$root/scripts/guards/run.mjs" ] || exit 0
+command -v node >/dev/null 2>&1 || { echo "pre-push: node 가 없어 건너뜀" >&2; exit 0; }
+cd "$root" || exit 0
+node scripts/guards/run.mjs || exit 1
+case "${MSG_GUARD_HEAVY:-run}" in skip) echo "pre-push: 무거운 단계 건너뜀(MSG_GUARD_HEAVY=skip)"; exit 0;; esac
+if [ -n "$MSG_GUARD_HEAVY_CMD" ]; then sh -c "$MSG_GUARD_HEAVY_CMD" || exit 1; exit 0; fi
+[ -d node_modules ] || { echo "pre-push: node_modules 가 없어 typecheck·디자인 테스트를 못 돌림 — Mac 에서 msg-mac-build 로 돌리고 MSG_GUARD_HEAVY=skip 으로 푸시하세요" >&2; exit 1; }
+npm run typecheck --silent || exit 1
+npx vitest run src/ui/hub/colorTokens.test.ts src/ui/hub/noGray.test.ts src/guards.test.ts --maxWorkers=2
