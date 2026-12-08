@@ -17,30 +17,43 @@ export function UnreadChip({ label, testId = 'gm-unread', onRetry }: { label: st
   );
 }
 
+/** The chip in the body, or (collect given) its label handed to the header chip and nothing drawn here. */
+function unread(label: string, testId: string, collect?: string[], onRetry?: () => void): ReactNode {
+  if (collect) { collect.push(label); return null; }
+  return <UnreadChip label={label} testId={testId} onRetry={onRetry} />;
+}
+
 /**
  * Tab-head rings and gauges, fed only from real HubMode fields. Rendered under the page header.
  * A missing or unreadable metric is a single named 못 읽음 chip (no ring). A real 0 is a dashed ring labelled 0건.
  */
-export function TabGameHead({ mode, view, onRetry }: { mode: HubMode; view?: 'x' | 'telegram'; onRetry?: () => void }) {
-  const body = headOf(mode, view, onRetry);
+export function TabGameHead({ mode, view, onRetry, chipInHead }: { mode: HubMode; view?: 'x' | 'telegram'; onRetry?: () => void; /** The 못 읽음 chip + 다시 읽기 live in the header row's one chip (HeadChip), not in this body. */ chipInHead?: boolean }) {
+  const body = headOf(mode, view, onRetry, chipInHead ? [] : undefined);
   if (!body) return null;
   return <div className="gm-tabhead" data-testid={`gm-tabhead-${view ?? mode.id}`}>{body}</div>;
 }
 
-function headOf(mode: HubMode, view: 'x' | 'telegram' | undefined, onRetry?: () => void): ReactNode {
-  if (mode.id === 'ops') return opsHead(mode);
+/** What the header chip says for X · Telegram · OPS · NEXUS: one label per metric the tab head could not read. */
+export function unreadLabels(mode: HubMode, view?: 'x' | 'telegram'): string[] {
+  const out: string[] = [];
+  headOf(mode, view, undefined, out);
+  return out;
+}
+
+function headOf(mode: HubMode, view: 'x' | 'telegram' | undefined, onRetry?: () => void, collect?: string[]): ReactNode {
+  if (mode.id === 'ops') return opsHead(mode, collect);
   if (mode.id === 'quant') return quantHead(mode);
-  if (mode.id === 'nexus') return nexusHead(mode, onRetry);
-  if (mode.id === 'yapping') return yappingHead(mode, view, onRetry);
+  if (mode.id === 'nexus') return nexusHead(mode, onRetry, collect);
+  if (mode.id === 'yapping') return yappingHead(mode, view, onRetry, collect);
   if (mode.id === 'video') return videoHead(mode);
   if (mode.id === 'game') return gameHead(mode);
   return null;
 }
 
-function opsHead(mode: HubMode) {
+function opsHead(mode: HubMode, collect?: string[]) {
   const k = kpiByLabel(mode.page?.kpis, '가동 프린터');
   const f = parseFraction(k?.value);
-  if (!f) return <UnreadChip label="가동 프린터 못 읽음" testId="gm-ops-printers" />;
+  if (!f) return unread('가동 프린터 못 읽음', 'gm-ops-printers', collect);
   return (
     <Ring
       value={fractionPct(f)}
@@ -62,14 +75,14 @@ function quantHead(mode: HubMode) {
   return <Gauge pct={null} label="최악 낙폭 (mid)" valueText={v} testId="gm-quant-dd" />;
 }
 
-function nexusHead(mode: HubMode, onRetry?: () => void) {
+function nexusHead(mode: HubMode, onRetry?: () => void, collect?: string[]) {
   const rows = mode.nexus?.score?.rows ?? [];
   const hit = nexusHit(rows);
   const days = mode.nexus?.week?.days ?? [];
   if (hit.pct === null && !hit.thin) {
     return (
       <>
-        <UnreadChip label="적중률 못 읽음" testId="gm-nexus-unread" onRetry={onRetry} />
+        {unread('적중률 못 읽음', 'gm-nexus-unread', collect, onRetry)}
         {days.length > 0 && <DayStrip days={days} label="최근 7일" testId="gm-nexus-week" />}
       </>
     );
@@ -99,12 +112,12 @@ function nexusHead(mode: HubMode, onRetry?: () => void) {
   );
 }
 
-function yappingHead(mode: HubMode, view: 'x' | 'telegram' | undefined, onRetry?: () => void) {
+function yappingHead(mode: HubMode, view: 'x' | 'telegram' | undefined, onRetry?: () => void, collect?: string[]) {
   if (view === 'telegram') {
     const t = mode.telegram?.today;
     const attempts = t?.attempts ?? null;
     const success = t?.success ?? null;
-    if (attempts === null || success === null) return <UnreadChip label="오늘 전송 성공 못 읽음" testId="gm-tg-success" onRetry={onRetry} />;
+    if (attempts === null || success === null) return unread('오늘 전송 성공 못 읽음', 'gm-tg-success', collect, onRetry);
     const f = attempts > 0 ? { n: success, d: attempts } : { n: 0, d: 1 };
     return (
       <Ring
@@ -129,10 +142,10 @@ function yappingHead(mode: HubMode, view: 'x' | 'telegram' | undefined, onRetry?
   const failed = tgNum(mode.xOwn?.today.failed);
   const repliesUnread = done === null || cap === null;
   const postsUnread = posted === null || xCap === null;
-  if (repliesUnread && postsUnread) return <UnreadChip label="오늘 답글·게시 못 읽음" testId="gm-x-unread" onRetry={onRetry} />;
+  if (repliesUnread && postsUnread) return unread('오늘 답글·게시 못 읽음', 'gm-x-unread', collect, onRetry);
   return (
     <>
-      {repliesUnread ? <UnreadChip label="오늘 답글 못 읽음" testId="gm-x-replies" onRetry={onRetry} /> : (
+      {repliesUnread ? unread('오늘 답글 못 읽음', 'gm-x-replies', collect, onRetry) : (
         <Ring
           value={cap === 0 ? 0 : fractionPct(rf)}
           goal={100}
@@ -144,7 +157,7 @@ function yappingHead(mode: HubMode, view: 'x' | 'telegram' | undefined, onRetry?
           testId="gm-x-replies"
         />
       )}
-      {postsUnread ? (repliesUnread ? null : <UnreadChip label="오늘 게시 못 읽음" testId="gm-x-posts" onRetry={onRetry} />) : (
+      {postsUnread ? (repliesUnread ? null : unread('오늘 게시 못 읽음', 'gm-x-posts', collect, onRetry)) : (
         <Ring
           value={xCap === 0 ? 0 : fractionPct(xf)}
           goal={100}

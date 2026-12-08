@@ -38,6 +38,7 @@ import { BinancePanel } from './binance/BinancePanel';
 import { liveRiskApi, useRiskFeed, type RiskApi } from './risk/api';
 import { RiskBar } from './risk/RiskBar';
 import { TabGameHead } from './game/TabGameHead';
+import { HeadChip } from './HeadChip';
 import { rereadHubTabs } from './controls/TabButtons';
 import { TradingGlance } from './TradingGlance';
 import { TradingLabMenu } from './TradingLabMenu';
@@ -639,6 +640,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
         {!head && !studio && !yapping && mode && mode.sources.length > 0 && <SourceStatus sources={mode.sources.map((x) => ({ name: trading ? tradingSourceName(x.name) : quantAlertsLate ? (/friends|8810|snapshot/.test(x.name) ? '디떱봇 관측 자료' : /status/.test(x.name) ? '계정 상태 자료' : quantText(x.name) || '관측 자료') : x.name, ok: x.ok, off: x.off, detail: quantAlertsLate ? (x.off ? '사용 안 함' : x.ok ? '읽음' : '확인 불가') : x.off ? (x.error ?? '꺼짐') : x.ok ? (x.ms ? `${x.ms}ms` : '') : trading ? saidError(x.error) : (x.error ?? '오류') }))} note={quantAlertsLate && mode.sourceNote ? quantText(mode.sourceNote) : mode.sourceNote} lead={trading ? `${mode.stateLabel ?? STATE_LABEL[mode.state]} · ${relTime(mode.lastActivity, now)}` : undefined} />}
         {nexus && mode?.nexus && <NexusHeadPills head={mode.nexus.head} ts={mode.nexus.ts} now={now} />}
         <span className="ph-end">
+          <HeadChip mode={mode} view={view} dataKey={modeKey} onRetry={() => { onRefresh(); rereadHubTabs(); }} busy={loading} />
           {acts ? <ModeActions mode={modeKey} place="head" /> : <span className="pill">읽기 전용</span>}
           {/* The Trading room has no order/key/live control: its feeds poll on their own (60 s). Its header keeps only the
               read-again icon (목업 2차, 2026-11-16) and a passive "loading" word while the status is being read. */}
@@ -652,7 +654,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
             : <button type="button" className="pill btn" onClick={onRefresh} disabled={loading} aria-label="지금 새로고침"><ReloadIcon /> <span className="pill-label">{loading ? '불러오는 중…' : '새로고침'}</span></button>}
         </span>
       </header>
-      {mode && <TabGameHead mode={mode} view={view} onRetry={() => { onRefresh(); rereadHubTabs(); }} />}
+      {mode && <TabGameHead mode={mode} view={view} chipInHead onRetry={() => { onRefresh(); rereadHubTabs(); }} />}
       {trading && (
         <nav ref={trTabs} className="sf-tabs tr-tabs" aria-label="트레이딩 보기" data-testid="hub-trading-tabs">
           <a className="sf-tab" href={SUMMARY_HASH} aria-current={summary ? 'page' : undefined} data-view="summary" title="내 바이낸스 · 게이트 · 페이퍼 북 · 좋은자리 · 원장">요약</a>
