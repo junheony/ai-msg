@@ -59,9 +59,9 @@ describe('NEXUS 다섯 장 판정', () => {
 });
 
 describe('NEXUS 화면', () => {
-  it('PAPER ONLY, 다섯 장, 멈춘 감시기 이름만, 빈 칸은 글자 없이', () => {
+  it('모의 거래만(PAPER ONLY), 다섯 장, 멈춘 감시기 이름만, 빈 칸은 글자 없이', () => {
     render(<NexusFourView now={NOW} raw={{ otc, watchers, ddari: { age_s: 30, sources: { gap_stream: { ok: true } }, actionable: [] }, missed: { ok: true, windows: { '24h': { legacy_caught: 1, legacy_missed: 0 } } }, hyunsun: { ts: s(10_000), rows: [{ coin: 'RITUAL', trade: {} }] } }} />);
-    expect(screen.getByTestId('nx4-line').textContent).toContain('PAPER ONLY');
+    expect(screen.getByTestId('nx4-line').textContent).toContain('모의 거래만');
     for (const id of ['nx4-otc', 'nx4-ddari', 'nx4-missed', 'nx4-watch', 'nx4-hyunsun']) expect(screen.getByTestId(id)).toBeTruthy();
     expect(screen.getByTestId('nx4-watch').textContent).toContain('4개 중 2개 멈춤');
     expect(screen.getByTestId('nx4-watch').textContent).toContain('퍼프 점화 · 팀 지갑 이동');

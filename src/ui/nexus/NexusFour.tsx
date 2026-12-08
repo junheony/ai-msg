@@ -1,6 +1,6 @@
 /**
  * NEXUS 홈 = 다섯 장만 (NEXUS 봇 명세 2026-12-08, 오너 「너무 난잡해」): OTC 매도 감시가 맨 위, 그 아래 따리 · 놓친 기회 · 감시기, 맨 아래 빗썸 입출금 막힌 코인 현선갭.
- * 읽기 전용(GET), PAPER ONLY. 게이미피케이션은 감시기 고리 하나(가동 비율, 목표 100%).
+ * 읽기 전용(GET), PAPER ONLY(화면 글자는 허브 규칙대로 「모의 거래만」). 게이미피케이션은 감시기 고리 하나(가동 비율, 목표 100%).
  */
 import { useEffect, useState, type ReactNode } from 'react';
 import { nexusApiUrl } from './shims/fetch';
@@ -59,7 +59,7 @@ export function NexusFourView({ raw, now }: { raw: Nx4Raw; now: number }) {
   return (
     <div className="nx4" data-testid="nexus-four">
       <p className="nx4-line" data-testid="nx4-line">
-        <span className="nx4-paper">PAPER ONLY</span>
+        <span className="nx4-paper">모의 거래만</span>
         <span className={alerts.length ? 'bad' : 'ok'}>{alerts.length ? `확인 ${alerts.join(' · ')}` : '모두 정상'}</span>
       </p>
       <Card tone={otc.tone} title="OTC 매도 감시" flag={otc.why} wide testId="nx4-otc">
@@ -101,6 +101,6 @@ export function NexusFourView({ raw, now }: { raw: Nx4Raw; now: number }) {
 
 export function NexusFour({ now }: { now: number }) {
   const { raw, loaded } = useNx4();
-  if (!loaded) return <div className="nx4" data-testid="nexus-four"><p className="nx4-line"><span className="nx4-paper">PAPER ONLY</span><span>불러오는 중</span></p></div>;
+  if (!loaded) return <div className="nx4" data-testid="nexus-four"><p className="nx4-line"><span className="nx4-paper">모의 거래만</span><span>불러오는 중</span></p></div>;
   return <NexusFourView raw={raw} now={now} />;
 }
