@@ -136,8 +136,8 @@
 .gm-oldest b { color: var(--fg-strong); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* 탭 머리 고리·7일 띠·3겹 고리·단계 칸 */
-.gm-tabhead { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px 24px; margin: 0; padding: 0 0 12px; min-height: 0; }
-.gm-tabhead:has(.gm-unread):not(:has(.gm-ring)):not(:has(.gm-gauge)):not(:has(.gm-days)):not(:has(.gm-tabhead-stages)) { align-items: center; gap: 8px 12px; padding: 0 0 8px; min-height: 0; }
+.gm-tabhead { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px 24px; margin: 0; padding: 0 0 12px; min-height: 0; flex-shrink: 0; }
+.gm-tabhead:has(.gm-unread):not(:has(.gm-ring)):not(:has(.gm-gauge)):not(:has(.gm-days)):not(:has(.gm-tabhead-stages)) { align-items: center; gap: 8px 12px; padding: 0 0 8px; min-height: 0; flex-shrink: 0; }
 .gm-unread-wrap { display: inline-flex; align-items: center; gap: 8px; width: fit-content; min-height: 0; }
 .gm-reread { appearance: none; margin: 0; padding: 0 10px; height: 28px; border: 0; border-radius: 8px; background: var(--accent-soft); color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .gm-reread:hover { background: var(--accent); color: var(--accent-fg); }
