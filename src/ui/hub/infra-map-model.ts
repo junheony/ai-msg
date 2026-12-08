@@ -156,13 +156,13 @@ export const MAP_NODES: readonly MapNodeDef[] = [
 /** Vercel: the 7 projects. Nothing reads their deploy state (no Vercel CLI here), so all of it is the document's. */
 export interface VercelDef { id: string; name: string; what: string; owner: string; dep: 'linux' | 'aws' | 'none' | 'unknown'; depSay: string; broken?: boolean }
 export const VERCEL: readonly VercelDef[] = [
-  { id: 'cblabs-demo', name: 'cblabs-demo', what: 'cblabs 공개 사이트', owner: '페이백', dep: 'linux', depSay: '실시간 화면이 리눅스 원장 스냅샷을 씀' },
-  { id: 'trading-research-desk', name: 'trading-research-desk', what: '리서치 데스크', owner: '트레이딩룸', dep: 'linux', depSay: '리눅스 프록시' },
-  { id: 'bbai-updown-lab', name: 'bbai-updown-lab', what: 'BBai 랩', owner: 'BBai', dep: 'aws', depSay: 'AWS DB 사용' },
-  { id: 'seoulbox-cloud', name: 'seoulbox-cloud', what: '컴퓨팅 임대', owner: '임대 봇', dep: 'none', depSay: '독립' },
-  { id: 'green-lin-forest', name: 'green-lin-forest', what: '그린린', owner: '그린린 봇', dep: 'none', depSay: '독립' },
-  { id: 'aipet-demo', name: 'aipet-demo', what: 'Aipet', owner: 'Aipet', dep: 'unknown', depSay: '의존 미확인' },
-  { id: 'laptop-watch', name: 'laptop-watch', what: '정적 페이지', owner: '미지정', dep: 'none', depSay: '배포 타이머만 리눅스 (꺼져 있음)' },
+  { id: 'cblabs-demo', name: '공개 사이트', what: 'cblabs 공개 사이트', owner: '페이백', dep: 'linux', depSay: '실시간 화면이 리눅스 원장 스냅샷을 씀' },
+  { id: 'trading-research-desk', name: '리서치 데스크', what: '리서치 데스크', owner: '트레이딩룸', dep: 'linux', depSay: '리눅스 프록시' },
+  { id: 'bbai-updown-lab', name: 'BBai 랩', what: 'BBai 랩', owner: 'BBai', dep: 'aws', depSay: 'AWS DB 사용' },
+  { id: 'seoulbox-cloud', name: '컴퓨팅 임대', what: '컴퓨팅 임대', owner: '임대 봇', dep: 'none', depSay: '독립' },
+  { id: 'green-lin-forest', name: '그린린', what: '그린린', owner: '그린린 봇', dep: 'none', depSay: '독립' },
+  { id: 'aipet-demo', name: 'Aipet', what: 'Aipet', owner: 'Aipet', dep: 'unknown', depSay: '의존 미확인' },
+  { id: 'laptop-watch', name: '정적 페이지', what: '정적 페이지', owner: '미지정', dep: 'none', depSay: '배포 타이머만 리눅스 (꺼져 있음)' },
 ];
 
 export type FlowKind = 'feed' | 'backup' | 'depends' | 'move' | 'plan';
