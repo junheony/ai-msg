@@ -1,0 +1,106 @@
+/**
+ * NEXUS 홈 = 다섯 장만 (NEXUS 봇 명세 2026-12-08, 오너 「너무 난잡해」): OTC 매도 감시가 맨 위, 그 아래 따리 · 놓친 기회 · 감시기, 맨 아래 빗썸 입출금 막힌 코인 현선갭.
+ * 읽기 전용(GET), PAPER ONLY. 게이미피케이션은 감시기 고리 하나(가동 비율, 목표 100%).
+ */
+import { useEffect, useState, type ReactNode } from 'react';
+import { nexusApiUrl } from './shims/fetch';
+import { relTime } from '../hub/time';
+import { Ring } from '../hub/game/Ring';
+import { ddariCard, hyunsunCard, missedCard, otcCard, usdShort, watchCard, watchRows, type Tone } from './nx4Model';
+import './nexus-four.css';
+
+export const NX4_APIS = { otc: '/api/obs/otc', ddari: '/api/obs/ddari', missed: '/api/obs/edge-missed', watchers: '/api/watchers', hyunsun: '/api/hyunsun' } as const;
+export type Nx4Raw = Partial<Record<keyof typeof NX4_APIS, unknown>>;
+
+async function getJson(path: string): Promise<unknown> {
+  try { const r = await fetch(nexusApiUrl(path), { cache: 'no-store' }); return r.ok ? await r.json() : null; } catch { return null; }
+}
+
+/** The four reads, again every 30 s. A failed read is `null` (the card turns into an alert), never a made-up 0. */
+export function useNx4(ms = 30_000): { raw: Nx4Raw; loaded: boolean } {
+  const [raw, setRaw] = useState<Nx4Raw>({});
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const read = async () => {
+      const ks = Object.keys(NX4_APIS) as (keyof typeof NX4_APIS)[];
+      const vs = await Promise.all(ks.map((k) => getJson(NX4_APIS[k])));
+      if (live) { setRaw(Object.fromEntries(ks.map((k, i) => [k, vs[i]]))); setLoaded(true); }
+    };
+    void read();
+    const id = setInterval(read, ms);
+    return () => { live = false; clearInterval(id); };
+  }, [ms]);
+  return { raw, loaded };
+}
+
+const n0 = (n: number | null) => (n === null ? '—' : n.toLocaleString('ko-KR'));
+const pct = (n: number | null, d = 1) => (n === null ? '' : `${n >= 0 ? '+' : '−'}${Math.abs(n).toFixed(d)}%`);
+const ago = (ms: number | null, now: number) => (ms === null ? '기록 없음' : relTime(new Date(ms).toISOString(), now));
+
+function Card({ tone, title, flag, children, wide, testId }: { tone: Tone; title: string; flag?: string | null; children: ReactNode; wide?: boolean; testId: string }) {
+  return (
+    <section className={`nx4-card ${tone}${wide ? ' wide' : ''}`} data-testid={testId} data-tone={tone}>
+      <h3 className="nx4-t">{title}{flag && <span className="nx4-flag">{flag}</span>}</h3>
+      {children}
+    </section>
+  );
+}
+
+export function NexusFourView({ raw, now }: { raw: Nx4Raw; now: number }) {
+  const rows = watchRows(raw.watchers);
+  const otc = otcCard(raw.otc, rows, now);
+  const dd = ddariCard(raw.ddari);
+  const ms = missedCard(raw.missed);
+  const wc = watchCard(rows);
+  const hs = hyunsunCard(raw.hyunsun, now);
+  const up = wc.total === null ? null : wc.total - wc.stalled.length;
+  const alerts = [otc.tone === 'bad' && 'OTC', dd.tone === 'bad' && '따리 자료', wc.stalled.length > 0 && `감시 ${wc.stalled.length}개 멈춤`, wc.total === null && '감시기', hs.tone === 'bad' && '현선갭'].filter((x): x is string => !!x);
+  return (
+    <div className="nx4" data-testid="nexus-four">
+      <p className="nx4-line" data-testid="nx4-line">
+        <span className="nx4-paper">PAPER ONLY</span>
+        <span className={alerts.length ? 'bad' : 'ok'}>{alerts.length ? `확인 ${alerts.join(' · ')}` : '모두 정상'}</span>
+      </p>
+      <Card tone={otc.tone} title="OTC 매도 감시" flag={otc.why} wide testId="nx4-otc">
+        <div className="nx4-figs">
+          <p className="nx4-fig"><b className="num">{n0(otc.n7d)}</b><small>건 · 7일</small></p>
+          <p className="nx4-fig"><b className="num nx4-mid">{ago(otc.lastAt, now)}</b><small>마지막 감지{otc.lastSym ? ` · ${otc.lastSym}${otc.lastUsd !== null ? ` ${usdShort(otc.lastUsd)}` : ''}` : ''}</small></p>
+        </div>
+      </Card>
+      <div className="nx4-row">
+        <Card tone={dd.tone} title="지금 따리" flag={dd.why} testId="nx4-ddari">
+          <p className="nx4-fig"><b className="num">{n0(dd.n)}</b><small>건</small></p>
+          {dd.top && <p className="nx4-one"><b>{dd.top.coin}</b><span className="num">{pct(dd.top.net)}</span></p>}
+        </Card>
+        <Card tone={ms.tone} title="놓친 기회 · 24시간" flag={ms.why} testId="nx4-missed">
+          <div className="nx4-figs">
+            <p className="nx4-fig"><b className="num nx4-ok">{n0(ms.caught)}</b><small>잡음</small></p>
+            <p className="nx4-fig"><b className="num nx4-warn">{n0(ms.missed)}</b><small>놓침</small></p>
+          </div>
+          {ms.worst && <p className="nx4-one"><span>최대</span><b>{ms.worst.coin}</b><span className="num">{pct(ms.worst.pct)} · {usdShort(ms.worst.usd)}</span></p>}
+        </Card>
+        <Card tone={wc.tone} title="감시기" testId="nx4-watch">
+          <Ring value={up === null || !wc.total ? null : (up / wc.total) * 100} goal={100} label={wc.total === null ? '못 읽음' : `${wc.total}개 중 ${wc.stalled.length}개 멈춤`}
+            sub={wc.stalled.length ? wc.stalled.map((r) => r.label).join(' · ') : '전부 가동'} emptyText="감시기 목록을 못 읽음" size={56} testId="nx4-watch-ring" />
+        </Card>
+      </div>
+      <Card tone={hs.tone} title="빗썸 입출금 막힌 코인 현선갭" flag={hs.why} wide testId="nx4-hyunsun">
+        {hs.rows.length > 0 && (
+          <table className="nx4-tbl">
+            <thead><tr><th scope="col">코인</th><th scope="col">진입</th><th scope="col">갭 닫히면</th></tr></thead>
+            <tbody>{hs.rows.map((r) => (
+              <tr key={r.coin}><th scope="row">{r.coin}</th><td className="num">{pct(r.entry, 2)}</td><td className={`num${r.net !== null && r.net < 0 ? ' neg' : ''}`}>{pct(r.net, 2)}</td></tr>
+            ))}</tbody>
+          </table>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+export function NexusFour({ now }: { now: number }) {
+  const { raw, loaded } = useNx4();
+  if (!loaded) return <div className="nx4" data-testid="nexus-four"><p className="nx4-line"><span className="nx4-paper">PAPER ONLY</span><span>불러오는 중</span></p></div>;
+  return <NexusFourView raw={raw} now={now} />;
+}

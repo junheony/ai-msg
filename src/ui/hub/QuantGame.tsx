@@ -80,17 +80,6 @@ function WinRing({ wins, losses }: { wins: number; losses: number }) {
   );
 }
 
-function Streak({ cur, best }: { cur: number; best: number }) {
-  const hot = cur >= 3;
-  return (
-    <div className={`qg-streak${hot ? ' hot' : ''}${cur < 0 ? ' cold' : ''}`}>
-      <span className="qg-streak-ic" aria-hidden="true">{cur > 0 ? '🔥' : cur < 0 ? '🧊' : '·'}</span>
-      <span className="qg-streak-v num">{cur > 0 ? `${cur}연승` : cur < 0 ? `${-cur}연패` : '—'}</span>
-      <span className="qg-streak-b">최고 {best}연승</span>
-    </div>
-  );
-}
-
 function Roadmap({ stages, level }: { stages: QrStage[]; level: number | null }) {
   return (
     <div className="qg-road" data-testid="qg-roadmap">
@@ -232,7 +221,7 @@ export function GameBoard({ g }: { g: QrGame }) {
   if (g.kind === 'accounts') return g.table ? <Accounts t={g.table} /> : null;
   return (
     <div className={`qg-board k-${g.kind}`} data-testid="qg-board">
-      {(pnl || g.winrate || g.streak) && (
+      {(pnl || g.winrate) && (
         <div className="qg-hero">
           {pnl && (
             <div className={`qg-pnl ${pnl.value > 0 ? 'up' : pnl.value < 0 ? 'down' : ''}`}>
@@ -244,7 +233,7 @@ export function GameBoard({ g }: { g: QrGame }) {
             </div>
           )}
           {g.winrate && <WinRing wins={g.winrate.wins} losses={g.winrate.losses} />}
-          {g.streak && <Streak cur={g.streak.cur} best={g.streak.best} />}
+          {/* 12/08: 연승 칩(🔥·🧊)은 뺐다 — 승률 고리와 같은 말, 이모지 장식 */}
         </div>
       )}
       {g.stages.length > 0 && <Roadmap stages={g.stages} level={g.level} />}

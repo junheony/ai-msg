@@ -29,8 +29,8 @@ describe('UpdownPaper', () => {
     const t = screen.getByTestId('updown-paper').textContent ?? '';
     expect(t).toContain('64.7%');
     expect(t).toContain('11승 6패');
-    expect(t).toContain('본전 승률 57% 넘음');
-    expect(t).toContain('한 번씩만 세면 11건 · 7승 4패 · +$165');
+    expect(t).toContain('본전 57%');
+    expect(t).toContain('겹친 베팅 빼면 11건 · 7승 4패 · +$165');
   });
 
   it('lists active strategies in the given order with signed, colored P&L, and folds idle and compare rows', () => {
