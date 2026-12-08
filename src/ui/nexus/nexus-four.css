@@ -10,7 +10,6 @@
 .nx4-card.bad { border-color: color-mix(in srgb, var(--danger) 55%, var(--panel)); background: color-mix(in srgb, var(--danger) 9%, var(--panel)); }
 .nx4-card.warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--panel)); }
 .nx4-t { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 14px; font-weight: 600; color: var(--muted); }
-.nx4-flag { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 700; color: var(--danger); background: color-mix(in srgb, var(--danger) 16%, var(--panel)); }
 .nx4-figs { display: flex; flex-wrap: wrap; gap: 12px 48px; align-items: flex-end; }
 .nx4-fig { display: flex; align-items: baseline; gap: 8px; margin: 0; min-width: 0; }
 .nx4-fig b { font-size: 40px; line-height: 1; font-weight: 650; color: var(--fg-strong); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -30,3 +29,11 @@
 .nx4-tbl td.neg { color: var(--danger); }
 .nx4-tbl tbody tr:last-child > * { border-bottom: 0; }
 .nx4-row .nx4-fig b { font-size: 32px; }
+
+.nx4-alert { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.nx4-alert-t { margin: 0; font-size: 16px; line-height: 1.45; font-weight: 600; color: var(--fg-strong); }
+.nx4-alert-w { margin: 0; font-size: 14px; line-height: 1.45; color: var(--muted); }
+.nx4-act { display: inline-flex; align-items: center; min-height: 36px; margin-top: 4px; padding: 0 14px; border: 1px solid var(--danger); border-radius: 8px; background: color-mix(in srgb, var(--danger) 14%, var(--panel)); color: var(--fg-strong); font: inherit; font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.nx4-card.warn .nx4-act { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, var(--panel)); }
+.nx4-act:hover { background: color-mix(in srgb, var(--danger) 26%, var(--panel)); }
+.nx4-act:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

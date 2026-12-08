@@ -72,6 +72,21 @@ describe('NEXUS 화면', () => {
   it('OTC 를 못 읽으면 맨 위가 빨간 경보', () => {
     render(<NexusFourView now={NOW} raw={{ watchers }} />);
     expect(screen.getByTestId('nx4-otc').dataset.tone).toBe('bad');
-    expect(screen.getByTestId('nx4-line').textContent).toContain('OTC');
+    expect(screen.getByTestId('nx4-line').textContent).toContain('곳에 확인할 문제');
+  });
+  it('경보는 문장 + 왜 자동이 아닌지 + 라벨 달린 행동 하나 (낱말만 금지)', () => {
+    render(<NexusFourView now={NOW} raw={{ otc: { ...otc, stale: true }, watchers, ddari: { age_s: 500, sources: { gap_stream: { ok: false } }, actionable: [] }, missed: { ok: true, windows: { '24h': { legacy_caught: 1, legacy_missed: 0 } } }, hyunsun: null }} />);
+    const boxes = screen.getAllByTestId('nx4-alert');
+    expect(boxes.length).toBe(4);
+    for (const b of boxes) {
+      expect(b.querySelectorAll('.nx4-alert-t').length).toBe(1);
+      expect(b.querySelector('.nx4-alert-t')!.textContent!.length).toBeGreaterThan(20);
+      expect(b.querySelector('.nx4-alert-w')!.textContent).toMatch(/읽기 전용|OK/);
+      const acts = b.querySelectorAll('.nx4-act');
+      expect(acts.length).toBe(1);
+      expect(acts[0]!.textContent!.length).toBeGreaterThan(3);
+    }
+    expect(screen.getByTestId('nx4-watch').textContent).toContain('퍼프 점화(18일째)');
+    expect(document.body.textContent).not.toMatch(/자료 끊김|감시 멈춤|응답 없음$/);
   });
 });
