@@ -155,17 +155,43 @@ function OvAttention({ alerts, now }: { alerts: HubAlert[]; now: number }) {
 }
 
 /** 주의 — 고장 항목(유닛 실패·고장·알람 건수)은 홈에 펼치지 않는다(2026-11-10 오너 원칙): 이름 있는 한 줄 + 시스템 탭 버튼. 다른 항목만 펼쳐 둔다. */
+/** 최근 실패한 유닛 N개 (새것부터): 홈의 운영 줄 중 고장·실패만. 이름 · 때 · 한 줄 원인. 홈 자료가 없으면 빈 목록 — 지어내지 않는다. */
+export function recentFailedUnits(ops: readonly NexusOp[] | undefined, limit = 3): NexusOp[] {
+  return (ops ?? []).filter((o) => o.cat === '고장' || /실패|failed/i.test(o.title))
+    .sort((a, b) => (Date.parse(b.ts ?? '') || 0) - (Date.parse(a.ts ?? '') || 0)).slice(0, limit);
+}
+
+function FailedUnits({ units, now }: { units: NexusOp[]; now: number }) {
+  if (!units.length) return null;
+  return (
+    <div className="nxo-failed" data-testid="nx-failed-units">
+      <p className="nxo-failed-h">최근 실패한 유닛 <span>{units.length}개</span></p>
+      <ol>{units.map((o, i) => (
+        <li key={i}>
+          <b>{plain(o.title)}</b>
+          {o.ts && <time dateTime={o.ts}>{relTime(o.ts, now)}</time>}
+          {o.detail && <span>{plain(o.detail)}</span>}
+        </li>
+      ))}</ol>
+    </div>
+  );
+}
+
 export function OvAttSec({ mode, now }: { mode: HubMode; now: number }) {
   const covered = mode.nexus ? mode.alerts.filter(coveredAlert) : [];
-  const fresh = mode.alerts.filter((a) => !covered.includes(a));
+  // 홈 자료가 없으면 맨 위 머리글이 서버 헤드라인(예: 「NEXUS 유닛 실패 9」)을 그대로 말한다 — 같은 줄을 주의에 또 쓰지 않는다 (r11).
+  const headline = mode.nexus ? null : plain(headlineOf(mode));
+  const fresh = mode.alerts.filter((a) => !covered.includes(a) && !(headline && plain(a.text) === headline));
+  const failed = recentFailedUnits(mode.nexus?.ops);
   return (
     <section className="nxo-sec nxo-att-sec" aria-label="주의" data-testid="nx-ov-att">
-      {fresh.length > 0 || covered.length === 0 ? (
+      {fresh.length > 0 || (covered.length === 0 && mode.alerts.length === 0) ? (
         <>
           <div className="nxo-sh"><span className="nxo-title">주의</span><span className="nxo-cnt">{fresh.length}</span></div>
           <OvAttention alerts={fresh} now={now} />
         </>
       ) : null}
+      <FailedUnits units={failed} now={now} />
       {covered.length > 0 && (
         <p className="nxo-att-raw" data-testid="nx-att-sys">
           <b>서버 고장 {covered.length}줄</b> <span className="nx-dim">{covered.map((a) => plainLine(a.text, a.hint).text).join(' · ')}</span> <Go href="/sys">시스템 탭에서 고치기</Go>

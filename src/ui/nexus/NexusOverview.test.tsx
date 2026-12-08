@@ -405,3 +405,13 @@ describe('NexusOverview — 오늘 볼 것 3개 (2026-11-10 무결성)', () => {
     expect(s).toContain('겹침 1 뺌');
   });
 });
+
+describe('최근 실패한 유닛 (r11)', () => {
+  it('새것부터 3개만, 고장·실패 줄만', async () => {
+    const { recentFailedUnits } = await import('./NexusOverview');
+    const op = (title: string, ts: string | null, cat = '고장') => ({ tone: 'bad', cat, title, detail: '원인', ts, href: null });
+    const got = recentFailedUnits([op('a.service 실패', '2026-12-08T01:00:00Z'), op('b.service 실패', '2026-12-08T03:00:00Z'), op('KOL 수집 느림', '2026-12-08T04:00:00Z', '수집'), op('c.service 실패', '2026-12-08T02:00:00Z'), op('d.service 실패', null)]);
+    expect(got.map((o) => o.title)).toEqual(['b.service 실패', 'c.service 실패', 'a.service 실패']);
+    expect(recentFailedUnits(undefined)).toEqual([]);
+  });
+});
