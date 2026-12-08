@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import type { HubMode } from '../../shared/hub-types';
+import { CtlLayer } from './controls/Confirm';
 import { useTab } from './controls/TabButtons';
 import { unreadLabels } from './game/TabGameHead';
 import './tabhero.css';
@@ -12,12 +14,31 @@ export function chipText(labels: readonly string[]): string {
 }
 
 export function HeadChipView({ labels, onRetry, busy }: { labels: readonly string[]; onRetry: () => void; busy?: boolean }) {
+  const [sheet, setSheet] = useState(false);
   if (!labels.length) return null;
+  const said = labels.join(' · ');
   return (
-    <button type="button" className="hd-chip" data-testid="head-chip" disabled={busy} onClick={onRetry} title={labels.join(' · ')} aria-label={`${labels.join(', ')} · 다시 읽기`}>
-      <span className="hd-chip-t">{chipText(labels)}</span>
-      <span className="hd-chip-a">다시 읽기</span>
-    </button>
+    <>
+      <button type="button" className="hd-chip" data-testid="head-chip" disabled={busy} onClick={onRetry} title={said} aria-label={`${labels.join(', ')} · 다시 읽기`}>
+        <span className="hd-chip-t">{chipText(labels)}</span>
+        <span className="hd-chip-a">다시 읽기</span>
+      </button>
+      {/* r12: 390 에서는 칩이 한 줄을 따로 차지하던 것을 40px 아이콘 버튼으로 줄여 머리 오른쪽에 넣고, 문구는 눌렀을 때 시트로 */}
+      <button type="button" className="hd-chip-ico" data-testid="head-chip-ico" aria-haspopup="dialog" aria-expanded={sheet} aria-label={`${said} · 자세히`} onClick={() => setSheet(true)}>
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 2.5 18 16.5H2L10 2.5Z" /><path d="M10 8v3.6M10 14h.01" /></svg>
+      </button>
+      {sheet && <CtlLayer>
+        <div className="hd-sheet-back" onClick={() => setSheet(false)}>
+          <div className="hd-sheet" role="dialog" aria-modal="true" aria-label="못 읽은 것" data-testid="head-chip-sheet" onClick={(e) => e.stopPropagation()}>
+            <p className="hd-sheet-t">{said}</p>
+            <div className="hd-sheet-a">
+              <button type="button" className="th-retry" disabled={busy} onClick={() => { onRetry(); setSheet(false); }}>다시 읽기</button>
+              <button type="button" className="hd-sheet-x" onClick={() => setSheet(false)}>닫기</button>
+            </div>
+          </div>
+        </div>
+      </CtlLayer>}
+    </>
   );
 }
 

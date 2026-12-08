@@ -9,7 +9,19 @@
 .hd-chip:hover .hd-chip-a { background: var(--accent); color: var(--accent-fg); }
 .ph-end:has(.hd-chip) > .pill.btn { display: none; }
 .gm-tabhead:empty { display: none; }
-@media (max-width: 719px) { .hd-chip { min-height: 44px; } }
+/* r12: 아이콘 버튼은 390(<720)에서만, 칩은 그때 숨긴다 */
+.hd-chip-ico { display: none; }
+@media (max-width: 719px) {
+  .hd-chip { display: none; }
+  .hd-chip-ico { display: inline-grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: var(--hub-warn-soft); color: var(--hub-warn); cursor: pointer; }
+  .hd-chip-ico:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .ph-end:has(.hd-chip-ico) { order: 0; flex: none; margin-left: auto; }
+  .hd-sheet-back { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-end; background: color-mix(in srgb, var(--bg) 70%, transparent); }
+  .hd-sheet { box-sizing: border-box; width: 100%; padding: 20px 16px calc(16px + env(safe-area-inset-bottom, 0px)); border-radius: 16px 16px 0 0; border: 1px solid var(--line-strong); border-bottom: 0; background: var(--bg-raised); color: var(--fg-strong); }
+  .hd-sheet-t { margin: 0 0 16px; font-size: 16px; line-height: 1.5; font-weight: 600; overflow-wrap: anywhere; }
+  .hd-sheet-a { display: flex; gap: 8px; }
+  .hd-sheet-x { appearance: none; height: 44px; padding: 0 20px; border: 1px solid var(--line-strong); border-radius: 8px; background: transparent; color: var(--fg); font: inherit; font-size: 14px; cursor: pointer; }
+}
 
 /* 히어로 */
 .th { display: flex; flex-direction: column; gap: 12px; min-width: 0; }

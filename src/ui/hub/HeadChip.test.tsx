@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { HeadChipView, chipText } from './HeadChip';
 import { Spark, TabHero, signText, sparkPoints } from './TabHero';
@@ -22,6 +22,18 @@ describe('헤더 칩 하나 (못 읽음 + 다시 읽기)', () => {
     fireEvent.click(b);
     expect(retry).toHaveBeenCalledTimes(1);
     expect(chipText(['a'])).toBe('a');
+  });
+  it('r12: 390 아이콘 버튼을 누르면 시트에 문구가 뜨고, 시트의 다시 읽기가 같은 일을 한다', () => {
+    cleanup();
+    const retry = vi.fn();
+    render(<HeadChipView labels={['오늘 답글 못 읽음', '오늘 게시 못 읽음']} onRetry={retry} />);
+    expect(screen.queryByTestId('head-chip-sheet')).toBeNull();
+    fireEvent.click(screen.getByTestId('head-chip-ico'));
+    const sheet = screen.getByTestId('head-chip-sheet');
+    expect(sheet.textContent).toContain('오늘 답글 못 읽음 · 오늘 게시 못 읽음');
+    fireEvent.click(sheet.querySelector('.th-retry')!);
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('head-chip-sheet')).toBeNull();
   });
   it('X 탭 값이 없으면 라벨은 TabGameHead 와 같은 한 줄', () => {
     expect(unreadLabels(yap, 'x')).toEqual(['오늘 답글·게시 못 읽음']);
