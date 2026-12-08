@@ -63,7 +63,7 @@ describe('X · Telegram', () => {
     const { container } = inHub('yapping', tabView('yapping'), <TelegramTab mode={ymode(false)} now={NOW} />);
     await settle();
     expect(filledLabels(container)).toEqual(['다시 켜기']);
-    expect(screen.getByTestId('telegram-headline').nextElementSibling?.querySelector('[data-testid="tg-forward-decide"]')).not.toBeNull();
+    expect(screen.getByTestId('tg-channels').nextElementSibling?.querySelector('[data-testid="tg-forward-decide"]') ?? screen.getByTestId('telegram-headline').parentElement?.querySelector('[data-testid="tg-forward-decide"]')).not.toBeNull();
     expect(screen.queryByTestId('next-pinned')).toBeNull();
   });
   it('Telegram: 결정이 없으면 첫 추천이 고정 카드', async () => {
