@@ -95,7 +95,9 @@ describe('no-dist · dist-drift', () => {
 
 describe('case-collision', () => {
   it('같은 폴더·같은 모듈 계열에서 대소문자만 다른 이름을 잡는다 (css 와 tsx 는 괜찮다)', () => {
-    expect(run('case-collision', { 'src/ui/nexus/HomeHero.tsx': '', 'src/ui/nexus/homeHero.ts': '' })).toHaveLength(1);
+    expect(run('case-collision', { 'src/ui/hub/Foo.tsx': '', 'src/ui/hub/foo.ts': '' })).toHaveLength(1);
+    expect(run('case-collision', { 'src/ui/nexus/HomeHero.tsx': '', 'src/ui/nexus/homeHero.ts': '' })).toEqual([]); // main 에 이미 있는 9건(KNOWN)
+    expect(run('case-collision', { 'src/ui/nexus/HomeHero.tsx': '', 'src/ui/nexus/homeHero.ts': '', 'src/ui/nexus/Homehero.ts': '' })).toHaveLength(1); // 새 멤버가 끼면 새 위반
     expect(run('case-collision', { 'src/ui/hub/Glance.tsx': '', 'src/ui/hub/glance.css': '' })).toEqual([]);
     expect(run('case-collision', { 'src/ui/hub/A.tsx': '', 'src/ui/hub/A.test.tsx': '' })).toEqual([]);
   });

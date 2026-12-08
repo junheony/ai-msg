@@ -1,15 +1,4 @@
 {
-  "case-collision": {
-    "src/ui/hub/glance": 1,
-    "src/ui/hub/opsmap": 1,
-    "src/ui/hub/controls/recommend": 1,
-    "src/ui/nexus/homehero": 1,
-    "src/ui/nexus/homenow": 1,
-    "src/ui/nexus/crime/crimemx": 1,
-    "src/ui/nexus/sys/awshealth.test": 1,
-    "src/ui/nexus/sys/awshealth": 1,
-    "src/ui/nexus/sys/sysoverview": 1
-  },
   "no-clip": {
     "src/ui/hub/activity.css": 4,
     "src/ui/hub/attention.css": 1,

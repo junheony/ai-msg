@@ -87,7 +87,7 @@ async function main() {
   const t0 = Date.now();
   for (const rule of rules) {
     if (staged && rule.slow) continue;
-    const viol = runRule(rule, files, read, staged && !rule.scan ? allFiles : allFiles);
+    const viol = runRule(rule, files, read, allFiles);
     if (update || init) {
       if (rule.ratchet) {
         const { counts } = applyBaseline(rule, viol, {});

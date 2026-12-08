@@ -22,7 +22,7 @@ npm run guard:dist -- <라이브 dist> <새 빌드 dist>   # 배포 직전: 손�
 | `no-clip` | 허브·NEXUS 글자 말줄임(`text-overflow: ellipsis`·`line-clamp`) 새로 추가 | 12/8 "PAPER ONL"(구조도, 오너 두 번) · 11/15·11/17·11/18·11/21·11/23 잘림 수정 반복 |
 | `hub-readonly` | 트레이딩 화면/프록시의 POST·PUT·DELETE, 제어 API import, 제어 버튼 문구, ledger/halt/KILL 쓰기 | 상시 규칙(wiki §2) — 매 브리프 반복 |
 | `no-dist` + `dist-drift` | dist/ 번들을 git 에 넣기, 소스 없이 라이브 dist 만 고친 것(배포 전 비교) | 11/26 b21f375c · 12/7 1b325eb4 |
-| `case-collision` | 같은 폴더에서 대소문자만 다른 모듈 이름 (Mac 빌드 깨짐) | 12/8 HomeHero.tsx/homeHero.ts (근거 1건 + 오너 지정) |
+| `case-collision` | 같은 폴더에서 대소문자만 다른 모듈 이름 (Mac 빌드 깨짐) | 12/8 HomeHero.tsx/homeHero.ts (근거 1건 + 오너 지정). main 에 이미 있는 9쌍은 `rules/case-collision.mjs` 의 KNOWN 목록 — 하나 고치면 목록에서도 지운다 |
 | `no-infra-ids` | UI 코드의 IPv4·AWS 인스턴스/볼륨 ID | 오너 12/7-8 구조도 "IP·인스턴스 ID 화면에 보이지 마" 반복 |
 | `no-secrets` | 토큰 모양 문자열(값은 출력 안 함), `.env`·auth.json·pem 파일 | 상시 규칙(wiki §2) |
 | `font-floor` | 글자 12px 미만 (기존 `lint-font-size.mjs` 래핑) | 11/15 6ac26c18 |
