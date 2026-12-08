@@ -10,7 +10,8 @@ import { serverTabKey } from '../../../shared/tab-key';
 import { tabName } from './tabnext';
 import { HUB_MODES, serverModeId } from '../../../ui/hub/modes';
 
-const UI_TABS = [...new Set(HUB_MODES.map((m) => serverModeId(m.id)))];
+// 위키 is a reading room onto the handoff wiki: it makes nothing, so the loop has no goal for it
+const UI_TABS = [...new Set(HUB_MODES.map((m) => serverModeId(m.id)))].filter((t) => t !== 'wiki');
 
 describe('모든 탭이 루프 안에 있다', () => {
   it('every UI tab maps to a loop tab; only stable and updown are skipped', () => {

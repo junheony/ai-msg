@@ -1,7 +1,7 @@
 import { HUB_MODES, modeLabel, serverModeId } from '../modes';
 
-/** One entry per server tab (「X」 and 「Telegram」 share one goal file; 확인 필요 is a view of the 개요, not a tab with a goal). */
-const GOAL_MODES = HUB_MODES.filter((m) => m.id !== 'telegram' && m.id !== 'attn');
+/** One entry per server tab (「X」 and 「Telegram」 share one goal file; 확인 필요 is a view of the 개요 and 위키 a reading room, neither a tab with a goal). */
+const GOAL_MODES = HUB_MODES.filter((m) => m.id !== 'telegram' && m.id !== 'attn' && m.id !== 'wiki');
 import { relTime } from '../time';
 import type { LoopStatus } from './types';
 
@@ -9,6 +9,7 @@ type GoalRow = NonNullable<LoopStatus['goals']>[number];
 
 const label = (tab: string) => modeLabel(tab);
 
+/** The 위키 tab is a reading room: no goal of its own, so it is not a tab missing one. */
 /** The fold's one line: how many tabs have a goal, how many have none (named in the list's foot). */
 export function goalsLine(goals: GoalRow[]): string {
   const missing = GOAL_MODES.filter((m) => m.id !== 'home' && !goals.some((g) => g.tab === serverModeId(m.id))).length;

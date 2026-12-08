@@ -35,7 +35,7 @@ export function parseGuestScope(raw: string | null): GuestScope {
     return { tabs, owners: owners.length ? owners : fallback.owners };
   } catch { return fallback; }
 }
-const NEVER_TABS = new Set(['msg', 'home', 'ops']);
+const NEVER_TABS = new Set(['msg', 'home', 'ops', 'wiki']);
 
 /** The scope file is re-read at most every 5 s, so an edit takes effect without a restart. */
 export function createGuestScopeReader(file: string, ttlMs = 5000): () => GuestScope {

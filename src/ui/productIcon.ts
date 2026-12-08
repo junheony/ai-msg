@@ -1,7 +1,7 @@
 import { HUB_MODES, type HubIconName } from './hub/modes';
 
 /** Rail entries that are pages, not products: a session titled "리서치 …" is not that tab. */
-const SKIP = new Set(['home', 'attn', 'research', 'design']);
+const SKIP = new Set(['home', 'attn', 'research', 'design', 'wiki']);
 /** Extra first words that name a product tab (lower case). */
 const ALIASES: Record<string, HubIconName> = { msg: 'terminal', dwf: 'bars', 영상자동화: 'clapper', game: 'gamepad', trading: 'candles', 펍덱: 'wrench', suno: 'note' };
 

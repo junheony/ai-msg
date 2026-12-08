@@ -5,7 +5,7 @@
  *   ② 계산된 색 — 글자·배경·테두리·그림자·svg fill/stroke 를 알파·opacity 까지 배경에 합성해 같은 기준으로 (모든 <details> 열고, 버튼은 hover 도)
  * 하나라도 있으면 exit 1 — 어느 요소(선택자·색·글자)인지 같이 찍는다. 사진·영상(img/video/canvas)은 내용이라 세지 않는다.
  *
- *   node scripts/gray-audit/run.mjs [--tabs home,quant] [--widths 1440,1280] [--out dir] [--no-hover] [--shots dir]
+ *   node scripts/gray-audit/run.mjs [--tabs home,quant] [--widths 1440,1280] [--out dir] [--no-hover] [--shots dir] [--hash '#wiki=doc:bots/ai-msg.md']
  *   --selftest: 회색 요소를 일부러 넣어 감사가 실제로 잡는지 확인 (잡으면 exit 1)
  * 필요: `npm run build` 의 dist/ui, playwright(chromium). 없으면 --if-possible 일 때만 조용히 통과.
  */
@@ -21,10 +21,11 @@ const argv = process.argv.slice(2);
 const opt = (n, d) => { const i = argv.indexOf(`--${n}`); return i >= 0 ? argv[i + 1] : d; };
 const flag = (n) => argv.includes(`--${n}`);
 const repo = fileURLToPath(new URL('../../', import.meta.url));
-const TABS = (opt('tabs', 'home,msg,quant,nexus,ops,trading,video,game,products,updown,x,telegram,blog,artist,stable,payback,stock,research,design')).split(',');
+const TABS = (opt('tabs', 'home,msg,quant,nexus,ops,trading,video,game,products,updown,x,telegram,blog,artist,stable,payback,stock,research,design,wiki')).split(',');
 const WIDTHS = opt('widths', '1440').split(',').map(Number);
 const outDir = opt('out', path.join(os.tmpdir(), 'msg-gray-audit'));
 const shots = opt('shots', '');
+const hash = opt('hash', '');
 const soft = flag('if-possible');
 const skip = (why) => { if (soft) { console.log(`gray-audit: 건너뜀 — ${why}`); process.exit(0); } console.error(`gray-audit: ${why}`); process.exit(2); };
 
@@ -54,7 +55,7 @@ const report = { at: new Date().toISOString(), widths: WIDTHS, tabs: {}, compute
 for (const W of WIDTHS) for (const mode of TABS) {
   const page = await browser.newPage({ viewport: { width: W, height: 900 }, deviceScaleFactor: 1 });
   await page.addInitScript((m) => { localStorage.setItem('deck.hubMode', m); }, mode);
-  await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'load', timeout: 90_000 }).catch(() => {});
+  await page.goto(`http://127.0.0.1:${port}/${hash}`, { waitUntil: 'load', timeout: 90_000 }).catch(() => {});
   await page.waitForTimeout(3500);
   await page.evaluate(() => document.querySelectorAll('details').forEach((d) => { d.open = true; }));
   await page.waitForTimeout(400);

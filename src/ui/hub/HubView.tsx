@@ -27,6 +27,7 @@ const ProductsPage = lazyNamed(() => import('./ProductsPanel').then((m) => m.Pro
 const PaybackPage = lazyNamed(() => import('./products/ProductPanel').then((m) => m.PaybackPage));
 const StockPage = lazyNamed(() => import('./products/ProductPanel').then((m) => m.StockPage));
 const DesignPage = lazyNamed(() => import('./design/DesignGallery').then((m) => m.DesignPage));
+const WikiPage = lazyNamed(() => import('./wiki/WikiPage').then((m) => m.WikiPage));
 const ResearchPage = lazyNamed(() => import('./research/ResearchPanel').then((m) => m.ResearchPage));
 const AttentionPage = lazyNamed(() => import('./AttentionPanel').then((m) => m.AttentionPage));
 
@@ -79,7 +80,7 @@ export const HubView = memo(function HubView({ mode, onChangeMode, feed, pushOn,
   const dataMode = serverModeId(mode) as HubModeId;
   // 탭마다 머리줄 바로 아래 지금 상태 · 다음 할 일 · 루프가 최근 한 일 (each page renders <TabTop/>); 개요·리서치·트레이딩 제외.
   // NEXUS 도 제외(2026-11-11 오너 "홈 맨 위가 수리 목록·점수 표") — 같은 TabNext 가 시스템 탭의 접힌 '자기수리 · 루프' 안에 있다.
-  const top = ctl && mode !== 'home' && mode !== 'attn' && mode !== 'research' && mode !== 'design' && mode !== 'trading' && mode !== 'nexus' && mode !== 'updown' ? { mode: dataMode, now } : null;
+  const top = ctl && mode !== 'home' && mode !== 'attn' && mode !== 'research' && mode !== 'design' && mode !== 'wiki' && mode !== 'trading' && mode !== 'nexus' && mode !== 'updown' ? { mode: dataMode, now } : null;
   const page = mode === 'blog' ? <BlogPage />
     : mode === 'artist' ? <ArtistPage />
       : mode === 'stable' ? <StablePage />
@@ -88,6 +89,7 @@ export const HubView = memo(function HubView({ mode, onChangeMode, feed, pushOn,
           : mode === 'stock' ? <StockPage />
         : mode === 'research' ? <ResearchPage />
           : mode === 'design' ? <DesignPage />
+          : mode === 'wiki' ? <WikiPage />
           : mode === 'attn' && attn ? <AttentionPage a={attn} now={now} onOpenMode={onChangeMode} resolvedToday={feed.status?.game?.resolvedToday} />
           : mode === 'home' || mode === 'attn'
             ? <HubOverview status={feed.status} error={feed.error} loading={feed.loading} fetchedAt={feed.fetchedAt} now={now} pushOn={pushOn} onOpenMode={onChangeMode} onRefresh={feed.refresh} />

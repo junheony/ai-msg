@@ -9,9 +9,9 @@ import { attentionOn } from '../features';
  * app, untouched). `lab` (the old 연구소 entry) is no longer in the rail: its pages live inside the Trading room as the
  * 연구소 views, and the key is kept only so old links and a kept choice land there (`legacyMode`).
  */
-export type HubModeKey = 'home' | 'attn' | 'blog' | 'artist' | 'stable' | 'payback' | 'stock' | 'products' | 'research' | 'design' | 'x' | 'telegram' | HubModeId;
+export type HubModeKey = 'home' | 'attn' | 'blog' | 'artist' | 'stable' | 'payback' | 'stock' | 'products' | 'research' | 'design' | 'wiki' | 'x' | 'telegram' | HubModeId;
 export type LegacyHubModeKey = 'lab' | 'yapping';
-export type HubIconName = 'grid' | 'terminal' | 'nodes' | 'candles' | 'clapper' | 'gamepad' | 'wrench' | 'updown' | 'bars' | 'bird' | 'growth' | 'book' | 'palette' | 'flask' | 'pen' | 'flag' | 'note' | 'coin' | 'pulse' | 'chart';
+export type HubIconName = 'grid' | 'terminal' | 'nodes' | 'candles' | 'clapper' | 'gamepad' | 'wrench' | 'updown' | 'bars' | 'bird' | 'growth' | 'book' | 'palette' | 'flask' | 'pen' | 'flag' | 'note' | 'coin' | 'pulse' | 'chart' | 'doc';
 
 export interface HubModeDef { id: HubModeKey; label: string; short: string; icon: HubIconName }
 
@@ -36,6 +36,7 @@ export const HUB_MODES: readonly HubModeDef[] = [
   { id: 'stock', label: 'Stock Terminal', short: 'Stock', icon: 'chart' },
   { id: 'research', label: '리서치', short: '리서치', icon: 'book' },
   { id: 'design', label: '디자인 갤러리', short: '디자인', icon: 'palette' },
+  { id: 'wiki', label: '위키', short: '위키', icon: 'doc' },
 ];
 
 /** Where a retired rail entry opens now: the Trading room, on its 연구소 view (the gateway's front page). */

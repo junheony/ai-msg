@@ -44,6 +44,7 @@ import { PRODUCTS_PREFIX, serveProducts, type ProductsService } from './hub/prod
 import { productTabId, serveProductTab, type ProductTabsService } from './hub/product-tabs';
 import { MEDIA_PREFIX as PRODUCTS_MEDIA_PREFIX, type ProductsMedia } from './hub/products-media';
 import { DESIGN_REFS_PREFIX, serveDesignRefs, type DesignRefsService } from './hub/designRefs';
+import { WIKI_PREFIX, serveWiki, type WikiService } from './hub/wiki';
 import { RESEARCH_PREFIX, serveResearch, type ResearchService } from './hub/research';
 import { ORG_ACT_PATH, ORG_PREFIX, serveOrg, serveOrgAct, type OrgActDeps, type OrgService } from './hub/org';
 import { GAME_PIPELINE_PATH, HUB_FILE_PREFIX, serveHubFile, serveTextDoc, type HubFileRoots } from './hub/files';
@@ -125,6 +126,8 @@ export type HttpDeps = {
   research?: ResearchService;
   /** 디자인 갤러리: `GET /api/hub/design-refs`, the reference list in the wiki. Absent = 404. */
   designRefs?: DesignRefsService;
+  /** 위키 탭: `GET /api/hub/wiki`, the team handoff wiki (~/wiki) read-only: index, one page (`?path=`), search (`?q=`). Absent = 404. */
+  wiki?: WikiService;
   /** 블로그 자동화: `GET /api/hub/blog`, read from the post folders on every request. Absent = 404. */
   blog?: BlogService;
   /** AI 아티스트 (Suno 작곡): `GET /api/hub/artist[?round=<id>]`, read from ~/artist on every request. Absent = 404. */
@@ -1149,6 +1152,11 @@ export function createRequestHandler(deps: HttpDeps) {
         if (url.pathname === DESIGN_REFS_PREFIX) {
           if (!deps.designRefs) { json(res, 404, { error: 'not found' }); return; }
           await serveDesignRefs(deps.designRefs, req.method, res);
+          return;
+        }
+        if (url.pathname === WIKI_PREFIX) {
+          if (!deps.wiki) { json(res, 404, { error: 'not found' }); return; }
+          await serveWiki(deps.wiki, req.method, url.searchParams, res);
           return;
         }
         // 운영 고리's buttons: the session cookie and same origin were checked above; CSRF + confirm + JSON in hub/org.ts.

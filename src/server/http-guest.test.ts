@@ -95,6 +95,12 @@ describe('guestMayRequest / roleOf', () => {
     expect(guestMayRequest('GET', '/api/hub/sr', { tabs: ['quant'], owners: [] })).toBe(false);
   });
 
+  it('the wiki is the owner\'s alone: no guest request reaches it, even when a scope file lists the tab', () => {
+    const wide = parseGuestScope('{"tabs":["wiki","nexus"]}');
+    expect(wide.tabs).toEqual(['nexus']);
+    for (const p of ['/api/hub/wiki', '/api/hub/wiki?path=work/decisions.md', '/api/hub/wiki?q=x']) expect(guestMayRequest('GET', p.split('?')[0]!, wide)).toBe(false);
+  });
+
   it('a scope file can never open the terminal or ops', () => {
     expect(parseGuestScope('{"tabs":["msg","ops","home","nexus"]}').tabs).toEqual(['nexus']);
     expect(parseGuestScope('not json').tabs).toEqual(['nexus', 'trading', 'quant']);
