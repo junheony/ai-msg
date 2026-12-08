@@ -322,3 +322,11 @@
   :root:root .app .chat .msg-actions :is(.msg-act, .copy-compact, button) { min-width: 44px; min-height: 44px; }
   :root:root .app .chat .code-head :is(.code-tool, .code-copy) { min-height: 44px; min-width: 44px; }
 }
+
+/* r9 P1-b: 390 bottom tab bar — 8px side padding, five equal tabs per screen ((390-16)/5 = 74.8px), labels 12px one line
+   with ellipsis */
+@media (max-width: 720px) {
+  :root:root .rail { padding-left: 8px; padding-right: 8px; scroll-padding-inline: 8px; }
+  :root:root .rail-btn { flex: 0 0 calc((100vw - 16px) / 5); }
+  :root:root .rail-label { font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
