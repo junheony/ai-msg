@@ -17,7 +17,7 @@ npm run guard:dist -- <라이브 dist> <새 빌드 dist>   # 배포 직전: 손�
 
 | 규칙 | 막는 것 | 같은 실수 근거 |
 |---|---|---|
-| `no-gray` | 회색 hex·rgb, 흰색 반투명(rgba/공백 문법/8자리 hex), hsl 0%, 이름 회색, 흰색 섞기 (CSS·TSX 전체, 새 파일 포함) | 12/7 abf59eaa → 12/8 b6372eb0(게임판 shine) → 12/8 인프라 구조도 두 번 지적 · Game Studio 흰색 rgba |
+| `no-gray` | **모든 화면 파일 전부(예외·기준치 없음)**: 회색 hex·rgb·hsl·oklch, 흰색/검정 반투명, white/black 이름 색·섞기, Tailwind gray/slate/zinc/neutral/stone, `grayscale()`, 글자를 흐리게 하는 opacity (CSS·TSX·TS·HTML·manifest·sw.js·서버 HTML 문자열, 옛 테마 파일 포함) | 12/7 abf59eaa → 12/8 b6372eb0 → 구조도 두 번 → 12/8 사용량 창 "처음부터 전체 없애라고 했는데" |
 | `raw-color` | ink.css 팔레트 밖 `#hex` (기존 파일은 기준치 이하로만, 새 파일은 0) | 11/15 37172827 · 11/18 a9ae0aae · 11/20 55800131 · 11/21 d032e231 |
 | `no-clip` | 허브·NEXUS 글자 말줄임(`text-overflow: ellipsis`·`line-clamp`) 새로 추가 | 12/8 "PAPER ONL"(구조도, 오너 두 번) · 11/15·11/17·11/18·11/21·11/23 잘림 수정 반복 |
 | `hub-readonly` | 트레이딩 화면/프록시의 POST·PUT·DELETE, 제어 API import, 제어 버튼 문구, ledger/halt/KILL 쓰기 | 상시 규칙(wiki §2) — 매 브리프 반복 |

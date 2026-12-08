@@ -301,7 +301,7 @@
 :root:root .app .panes[data-count="1"] .chat .reply-meta > .reply-name + *::before { content: none; margin: 0; }
 
 /* R3-3 · 새 메시지 is a quiet chip low over the composer, not the loudest fill on the screen */
-:root:root .app .chat .jump-bottom.unread { height: 28px; min-height: 28px; padding: 0 12px; border-radius: 999px; background: var(--bubble); color: var(--fg); font-weight: 500; font-size: calc(13px * var(--font-scale, 1)); box-shadow: inset 0 0 0 1px var(--line-strong), 0 4px 12px rgb(0 0 0 / 0.35); }
+:root:root .app .chat .jump-bottom.unread { height: 28px; min-height: 28px; padding: 0 12px; border-radius: 999px; background: var(--bubble); color: var(--fg); font-weight: 500; font-size: calc(13px * var(--font-scale, 1)); box-shadow: inset 0 0 0 1px var(--line-strong), 0 4px 12px rgba(3, 6, 14, 0.35); }
 :root:root .app .chat .jump-anchor { height: 44px; display: flex; align-items: center; justify-content: flex-end; padding: 0 24px; }
 :root:root .app .chat .jump-bottom { position: static; transform: none; }
 :root:root .app .chat .chat-body { padding-bottom: 24px; }

@@ -16,7 +16,6 @@
     "src/ui/hub/hub-sections.css": 7,
     "src/ui/hub/hub-themes.css": 2,
     "src/ui/hub/hud.css": 10,
-    "src/ui/hub/infra-map.css": 5,
     "src/ui/hub/infra.css": 3,
     "src/ui/hub/ink.css": 2,
     "src/ui/hub/opsmap.css": 2,
@@ -50,13 +49,6 @@
     "src/ui/nexus/wallets/opwallets.css": 2,
     "src/ui/nexus/workspace/workspace.css": 5
   },
-  "no-gray": {
-    "src/ui/hub/risk/risk.css": 2,
-    "src/ui/hub/terminal-chrome.css": 1,
-    "src/ui/hub/terminal-r4.css": 1,
-    "src/ui/hub/vc/vc.css": 1,
-    "src/ui/nexus/desk/desk.css": 3
-  },
   "no-infra-ids": {},
   "raw-color": {
     "src/ui/components/DeckMark.tsx": 5,
@@ -69,14 +61,14 @@
     "src/ui/hub/entry/entry.css": 1,
     "src/ui/hub/gamestudio/game-studio.css": 1,
     "src/ui/hub/hub-sections.css": 5,
-    "src/ui/hub/hub-themes.css": 89,
-    "src/ui/hub/lacquer.css": 52,
-    "src/ui/hub/opsmap.css": 11,
+    "src/ui/hub/hub-themes.css": 64,
+    "src/ui/hub/lacquer.css": 33,
+    "src/ui/hub/opsmap.css": 7,
     "src/ui/hub/quant.css": 1,
-    "src/ui/hub/research/research.css": 23,
-    "src/ui/hub/shorts.css": 5,
+    "src/ui/hub/research/research.css": 20,
+    "src/ui/hub/shorts.css": 2,
     "src/ui/hub/terminal-bubbles.css": 1,
-    "src/ui/mini/mini.css": 9,
+    "src/ui/mini/mini.css": 5,
     "src/ui/nexus/crime/crime-vis.css": 8,
     "src/ui/nexus/desk/desk.css": 1,
     "src/ui/nexus/ev-chip.css": 4,
@@ -90,7 +82,7 @@
     "src/ui/nexus/workspace/EvidenceGraph.tsx": 8,
     "src/ui/nexus/workspace/Workspace.tsx": 20,
     "src/ui/nexus/workspace/workspace.css": 13,
-    "src/ui/styles.css": 140,
+    "src/ui/styles.css": 109,
     "src/ui/trading-preview/frame.css": 2
   }
 }

@@ -87,7 +87,7 @@
 .nxr .nx-ov .hnw-v, .nxr .nx-ov .hnw-v.core { font-size: 18px; font-weight: 700; color: #F4F7FF; }
 .nxr .nx-ov .hnw-v.pos, .nxr .nx-ov .hnw-v.core.pos { color: #34D399; }
 .nxr .nx-ov .hnw-v.neg, .nxr .nx-ov .hnw-v.core.neg { color: #FF6B6B; }
-.nxr .nx-ov .nxh-ev, .nxr .nx-ov .nxh-ev.ev-ok, .nxr .nx-ov .nxh-ev.ev-est, .nxr .nx-ov .nxh-ev.ev-un { padding: 0; border: 0; border-radius: 0; background: none; color: #9DB2DE; font-size: 12px; font-weight: 500; }
+.nxr .nx-ov .nxh-ev, .nxr .nx-ov .nxh-ev.ev-ok, .nxr .nx-ov .nxh-ev.ev-est, .nxr .nx-ov .nxh-ev.ev-un { padding: 0; border: 0; border-radius: 0; background: none; color: #8FAEF2; font-size: 12px; font-weight: 500; }
 .nxr .nx-ov .hnw-so { color: #C9D6F2; font-weight: 600; }
 .nxr .nx-ov .hnw-vl { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
 .nxr .nx-ov .hnw-title { font-size: 20px; line-height: 28px; font-weight: 600; }

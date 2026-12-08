@@ -12,7 +12,7 @@
 .en-chip-link small { font-weight: 500; color: var(--faint); }
 .en-chip-link:hover { color: var(--fg-strong); border-color: var(--line-strong); }
 .en-chip-link.on { background: var(--mode-soft); border-color: transparent; color: var(--mode-ink); }
-.en-chip-link.on small { color: inherit; opacity: .8; }
+.en-chip-link.on small { color: inherit; }
 /* 2026-11-18 디자인 린트 tap-44: 390 에서 칩 얼굴은 26px 그대로, 누르는 상자만 44px (투명 테두리 + 안쪽 그림자 선) */
 @media (max-width: 720px) {
   .en-chip-link { height: 44px; border: 9px solid transparent; border-inline-width: 0; background-clip: padding-box; box-shadow: inset 0 0 0 1px var(--glass-line); margin-block: -9px; }
@@ -32,7 +32,7 @@
 .en-card > a:hover { border-color: var(--line-strong); }
 .en-card > a:focus-visible { outline: 2px solid var(--mode-ink); outline-offset: 2px; }
 .en-card > a.on { border-color: var(--mode-ink); background: var(--bg-raised); }
-.en-card.none > a, .en-card.err > a { opacity: .75; }
+.en-card.none > a, .en-card.err > a { color: var(--fg); }
 .en-card-top { display: flex; align-items: center; gap: var(--td-s2); min-width: 0; }
 .en-card-top .en-note { margin-left: auto; text-align: right; }
 .en-sym { font-family: var(--hub-font); font-size: var(--td-fs-head); font-weight: 700; color: var(--fg-strong); letter-spacing: .2px; overflow-wrap: anywhere; }
@@ -207,7 +207,7 @@
 .ep-card:hover { border-color: var(--line-strong); }
 .ep-card::before { content: ""; position: absolute; left: 0; top: var(--td-s3); bottom: var(--td-s3); width: 2px; border-radius: 0 2px 2px 0; background: var(--faint); }
 .ep-card.long::before { background: var(--hub-ok); } .ep-card.short::before { background: var(--hub-bad); }
-.ep-card.s-target, .ep-card.s-stopped, .ep-card.s-expired, .ep-card.s-invalidated { opacity: .82; }
+.ep-card.s-target, .ep-card.s-stopped, .ep-card.s-expired, .ep-card.s-invalidated { color: var(--fg); }
 .ep-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--td-s1) var(--td-s2); min-width: 0; }
 .ep-top .en-sym { font-size: var(--td-fs-head); }
 .ep-kind { font-size: var(--td-fs-label); color: var(--td-label); }
@@ -253,13 +253,13 @@
 .pb-trades, .pb-halts { list-style: none; margin: var(--td-s2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--td-s1); font-size: var(--td-fs-body); }
 .pb-trade { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--td-s3); padding: var(--td-s1) var(--td-s2); border-radius: var(--td-r-in); background: var(--td-surface); min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .pb-trade .pos { color: var(--hub-ok); } .pb-trade .neg { color: var(--hub-bad); }
-.pb-trade.s-skipped { opacity: .75; }
+.pb-trade.s-skipped { color: var(--fg); }
 .pb-halts li { overflow-wrap: anywhere; }
 .pb-replay { min-width: 0; }
 .pb-sc { display: flex; flex-direction: column; gap: var(--td-s2); min-width: 0; padding: var(--td-s2) var(--td-s3); border-radius: var(--td-r-in); background: var(--td-surface); }
 .pb-sc-verdict { margin: 0; font-size: var(--td-fs-key); font-weight: 700; line-height: 1.35; color: var(--fg-strong); overflow-wrap: anywhere; text-wrap: balance; }
 .pb-sc-grid { display: flex; flex-direction: column; gap: 2px; font-size: var(--td-fs-body); font-variant-numeric: tabular-nums; min-width: 0; }
-.pb-sc-row { display: grid; grid-template-columns: minmax(0, 2.4fr) repeat(4, minmax(0, 1fr)); gap: 2px var(--td-s3); align-items: baseline; padding: 3px 0; border-top: 1px solid var(--td-line, #1E2B4A); min-width: 0; }
+.pb-sc-row { display: grid; grid-template-columns: minmax(0, 2.4fr) repeat(4, minmax(0, 1fr)); gap: 2px var(--td-s3); align-items: baseline; padding: 3px 0; border-top: 1px solid var(--td-line, #213158); min-width: 0; }
 .pb-sc-row > span { min-width: 0; overflow-wrap: anywhere; }
 .pb-sc-row b { font-family: var(--hub-font); font-size: var(--td-fs-key); font-weight: 700; color: var(--fg-strong); }
 .pb-sc-row b.neg { color: var(--hub-bad); }
@@ -280,7 +280,7 @@
 .pb-cmp-notes { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: var(--td-s1); font-size: var(--td-fs-body); line-height: var(--td-lh-body); color: var(--td-label); overflow-wrap: anywhere; }
 /* 목표가 도달 시간 측정 줄 (2026-11-16): three ways side by side, then the N-hour rates */
 .pb-hit-pick { display: flex; flex-wrap: wrap; gap: var(--td-s1); }
-.pb-hit-pick button { font: inherit; font-size: var(--td-fs-label); padding: 2px var(--td-s2); border-radius: var(--td-r-in); border: 1px solid var(--td-line, #2A3C66); background: transparent; color: var(--td-label); cursor: pointer; overflow-wrap: anywhere; text-align: left; }
+.pb-hit-pick button { font: inherit; font-size: var(--td-fs-label); padding: 2px var(--td-s2); border-radius: var(--td-r-in); border: 1px solid var(--td-line, #2E4478); background: transparent; color: var(--td-label); cursor: pointer; overflow-wrap: anywhere; text-align: left; }
 .pb-hit-pick button[aria-pressed="true"] { border-color: var(--fg-strong); color: var(--fg-strong); font-weight: 600; }
 @media (max-width: 720px) { .pb-hit-pick button { min-height: 44px; } }
 .pb-sc-row.pb-hit-row { grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1.8fr)); }
@@ -370,7 +370,7 @@
 .ev-card { position: relative; display: flex; flex-direction: column; gap: var(--td-s2); min-width: 0; padding: var(--td-s3) var(--td-s3) var(--td-s3) var(--td-s4); border: 1px solid var(--td-line); border-radius: var(--td-r-out); background: var(--bg-raised, var(--glass)); }
 .ev-card::before { content: ""; position: absolute; left: 0; top: var(--td-s3); bottom: var(--td-s3); width: 3px; border-radius: 0 3px 3px 0; background: var(--faint); }
 .ev-card.long::before { background: var(--hub-ok); } .ev-card.short::before { background: var(--hub-bad); }
-.ev-card.failed, .ev-card.s-closed, .ev-card.s-expired, .ev-card.s-invalidated { opacity: .82; }
+.ev-card.failed, .ev-card.s-closed, .ev-card.s-expired, .ev-card.s-invalidated { color: var(--fg); }
 .ev-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--td-s1) var(--td-s2); min-width: 0; }
 .ev-fam { font-size: var(--td-fs-label); color: var(--muted); }
 .ev-rr { color: var(--fg-strong); }

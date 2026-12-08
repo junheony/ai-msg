@@ -33,11 +33,30 @@ describe('no-gray', () => {
     for (const c of ['a{color:#888888}', 'a{color:#999}', 'a{border:1px solid rgba(255,255,255,.1)}', 'a{background:rgb(255 255 255 / 12%)}', 'a{color:#ffffff1a}', 'a{color:rgb(120,120,120)}', 'a{color:hsl(0 0% 60%)}', 'a{color:gray}', 'a{background:color-mix(in srgb, var(--accent), white)}']) expect(bad(c).length, c).toBe(1);
   });
   it('토큰·남색 hex·불투명 흰색·검정 반투명·클래스 이름 gray 는 통과', () => {
-    for (const c of ['a{color:var(--muted)}', 'a{color:#9DB2DE}', 'a{color:#ffffff}', 'a{background:rgba(0,0,0,.4)}', '.gray{color:var(--fg)}', 'a{--gray-1:var(--muted)}', '/* #888888 */ a{}']) expect(bad(c), c).toEqual([]);
+    for (const c of ['a{color:var(--muted)}', 'a{color:#8FAEF2}', 'a{color:#ffffff}', 'a{background:rgba(3,6,14,.4)}', 'a:disabled{opacity:.45}', '@keyframes k{50%{opacity:.4}}', 'a::before{opacity:.5}', '.gray{color:var(--fg)}', 'a{--gray-1:var(--muted)}', '/* #888888 */ a{}']) expect(bad(c), c).toEqual([]);
+  });
+  it('검정 반투명·white/black 이름 색·grayscale·Tailwind 회색·글자 opacity·oklch 무채색도 잡는다', () => {
+    for (const c of ['a{background:rgba(0,0,0,.4)}', 'a{box-shadow:0 0 4px rgb(0 0 0 / .3)}', 'a{color:white}', 'a{background:black}', 'a{filter:grayscale(1)}', 'a{color:oklch(60% 0 0)}', 'a{color:#e5e7eb}', 'a{color:#1f2937}', 'a{color:hsl(220 5% 50%)}', '.s{color:var(--fg);opacity:.7}', '.x{opacity:.82}']) expect(bad(c).length, c).toBeGreaterThanOrEqual(1);
+    expect(run('no-gray', { 'src/ui/hub/Foo.tsx': 'const c = <p className="text-gray-500 bg-slate-100">x</p>' }).length).toBeGreaterThanOrEqual(1);
+    expect(run('no-gray', { 'src/ui/hub/Foo.tsx': 'const c = <p style={{ opacity: 0.7 }}>x</p>' })).toHaveLength(1);
+    expect(run('no-gray', { 'src/ui/hub/Foo.tsx': 'const c = <p style={{ opacity: 0 }}>x</p>' })).toEqual([]);
+  });
+  it('옛 테마 파일(lacquer · hub-themes · styles · mini)·서버 HTML 문자열·manifest·service worker 도 예외 없이 본다', () => {
+    for (const p of ['src/ui/hub/lacquer.css', 'src/ui/hub/hub-themes.css', 'src/ui/styles.css', 'src/ui/mini/mini.css', 'src/ui/nexus/desk/desk.css']) expect(run('no-gray', { [p]: 'a{color:#888888}' }), p).toHaveLength(1);
+    expect(run('no-gray', { 'src/server/hub/proxy.ts': 'const h = `<style>b{color:#9aa3ad}</style>`' })).toHaveLength(1);
+    expect(run('no-gray', { 'src/ui/public/manifest.webmanifest': '{"theme_color": "#111215"}' })).toHaveLength(1);
+    expect(run('no-gray', { 'src/ui/public/sw.js': 'const p = "<style>body{background:#1f1e1c}</style>"' })).toHaveLength(1);
+  });
+  it('기준치(baseline)에 no-gray 항목이 없다 — 래칫으로 눈감지 않는다', async () => {
+    expect(rule('no-gray').ratchet).toBe(false);
+    const { readFileSync } = await import('node:fs');
+    const base = JSON.parse(readFileSync(join(process.cwd(), 'scripts/guards/baseline.json'), 'utf8')) as Record<string, unknown>;
+    expect(base['no-gray']).toBeUndefined();
   });
   it('TSX 인라인 색과 새 파일(studio-arcade.css · quant-game.css)도 본다', () => {
     expect(run('no-gray', { 'src/ui/hub/gamestudio/studio-arcade.css': '.s{box-shadow:0 0 4px rgba(255,255,255,.3)}' })).toHaveLength(1);
     expect(run('no-gray', { 'src/ui/hub/Foo.tsx': 'const s = { color: "#8a8a8a" }; const id = "#123"' })).toHaveLength(1);
+    expect(run('no-gray', { 'src/ui/hub/Foo.tsx': "const s = { fill: '#808080' }" })).toHaveLength(1);
   });
   it('guard-ok(이유) 로 면제하고, 이유가 없으면 면제가 아니다', () => {
     expect(bad('/* guard-ok(no-gray): 사진 위 하이라이트 */\na{color:#888888}')).toEqual([]);

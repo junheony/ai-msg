@@ -12,7 +12,7 @@
 .nxr .nx-ov .nx-empty { padding: 10px 0 4px; color: var(--faint); font-size: var(--fs-sm); }
 .nxr .nx-ov .nx-ext { display: inline-flex; align-items: center; gap: 2px; color: var(--accent); font-size: var(--fs-xs); font-weight: 600; text-decoration: none; white-space: nowrap; }
 .nxr .nx-ov .nx-ext:hover { text-decoration: underline; }
-.nxr .nx-ov .nx-chev { font-weight: 700; opacity: .7; }
+.nxr .nx-ov .nx-chev { font-weight: 700; color: var(--muted); }
 .nxr .nx-ov .nx-raw { display: inline-block; margin-left: 6px; font-size: var(--fs-2xs); color: var(--faint); }
 .nxr .nx-ov .nx-raw > summary { cursor: pointer; display: inline; }
 .nxr .nx-ov .nx-raw pre { margin: 4px 0 0; padding: 6px 8px; border-radius: var(--r1); background: var(--pill-bg); font-family: var(--mono); font-size: var(--fs-2xs); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
@@ -311,7 +311,7 @@
 .nxr .nx-ov .nx-lag { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: var(--r1); background: var(--hub-warn-soft); color: var(--hub-warn); font-size: var(--fs-2xs); font-weight: 700; letter-spacing: .02em; }
 .nxr .nx-ov .nxo-tag.t-지연 { background: var(--hub-warn-soft); color: var(--hub-warn); }
 .nxr .nx-ov .nx-fr-why { flex-basis: 100%; color: var(--tx); font-size: var(--fs-xs); line-height: 1.5; word-break: keep-all; }
-.nxr .nx-ov .nx-market.stale { opacity: .55; border-style: dashed; }
+.nxr .nx-ov .nx-market.stale { color: var(--muted); border-style: dashed; }
 
 /* 오늘 요약 — 확인 / 추정 / 기록 세 묶음 */
 .nxr .nx-ov .nx-sum { display: grid; grid-template-columns: 1fr 1.3fr 1.3fr; gap: 8px; }

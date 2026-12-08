@@ -51,7 +51,7 @@
 .lab .lab-warning { color: var(--hub-warn); }
 .lab .lab-positive { color: var(--hub-ok); }
 .lab .lab-negative { color: var(--hub-bad); }
-.lab-offline .lab-books, .lab-offline .lab-evidence, .lab-offline .lab-detail, .lab-offline .lab-health { filter: grayscale(1); opacity: .72; }
+.lab-offline .lab-books, .lab-offline .lab-evidence, .lab-offline .lab-detail, .lab-offline .lab-health { color: var(--muted); }
 /* Generic future fields: scalar rows stay label-left / figure-right like the book lists; a row whose value is an object or
    list (.lab-extra-nest) breaks the two-column flex and stacks label over children across the full width, one indented
    rail per level, so deep strategy data reads as a left-aligned outline instead of a narrow right column. */

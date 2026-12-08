@@ -17,7 +17,7 @@
 .v2 button.ws-chip{font:inherit}
 .v2 .ws-chip.on{border-color:var(--v2-acc);background:color-mix(in srgb,var(--v2-acc) 18%,transparent);font-weight:700}
 .v2 .ws-chip.v-운전{color:#f0883e}.v2 .ws-chip.v-분배{color:var(--v2-bad)}.v2 .ws-chip.v-매집{color:var(--v2-ok)}.v2 .ws-chip.v-방치,.v2 .ws-chip.v-멈춤{color:var(--v2-mut)}.v2 .ws-chip.v-미측정{color:var(--v2-dim);border-style:dashed}
-.v2 .ws-chip.b-확정{color:#3fb950;border-color:#3fb950}.v2 .ws-chip.b-추정{color:#d29922;border-color:#d29922}.v2 .ws-chip.b-미확인{color:#9DB2DE;border-style:dashed}
+.v2 .ws-chip.b-확정{color:#3fb950;border-color:#3fb950}.v2 .ws-chip.b-추정{color:#d29922;border-color:#d29922}.v2 .ws-chip.b-미확인{color:#8FAEF2;border-style:dashed}
 .v2 .ws-chip.t-bad{color:var(--v2-bad)}.v2 .ws-chip.t-warn{color:var(--v2-warn)}.v2 .ws-chip.t-ok{color:var(--v2-ok)}.v2 .ws-chip.t-mut{color:var(--v2-mut)}.v2 .ws-chip.t-dim{color:var(--v2-dim);border-style:dashed}
 .v2 .ws-chip.sm{font-size:13px;padding:2px 8px}
 .v2 .ws-box{background:var(--v2-panel);border:1px solid var(--v2-line);border-radius:12px;padding:14px 16px;margin:0 0 14px}
@@ -115,7 +115,7 @@
 .v2 .ws-q{cursor:text;min-width:160px;flex:0 1 220px}
 .v2 .ws-cov{font-size:13px;color:var(--v2-mut);margin:2px 0 4px;line-height:1.45}
 .v2 .ws-tbl td.vd{min-width:190px;max-width:280px}
-.v2 .ws-tbl td.vd .sub.ev{color:var(--v2-tx);opacity:.82;max-width:280px;white-space:normal;overflow:visible}
+.v2 .ws-tbl td.vd .sub.ev{color:var(--v2-tx);max-width:280px;white-space:normal;overflow:visible}
 .v2 .ws-tbl .cf{font-style:normal;font-size:13px;margin-left:6px;padding:0 4px;border-radius:4px;border:1px solid var(--v2-line);color:var(--v2-dim)}
 .v2 .ws-tbl .cf.c-확인{color:var(--v2-ok);border-color:color-mix(in srgb,var(--v2-ok) 45%,transparent)}
 .v2 .ws-tbl .cf.c-추정{color:var(--v2-warn);border-color:color-mix(in srgb,var(--v2-warn) 45%,transparent)}

@@ -1,7 +1,7 @@
 /* 미리보기 틀: 앱의 사이드바 자리만 잡아 본문 폭을 맞춘다 (실제 앱 셸이 아님). */
 html, body { margin: 0; background: var(--bg, #0A0F1C); }
 .tp-frame { display: grid; grid-template-columns: 216px minmax(0, 1fr); min-height: 100vh; }
-.tp-rail { display: flex; flex-direction: column; gap: 4px; padding: 16px 12px; border-right: 1px solid var(--line, #1E2B4A); color: var(--muted, #8b98a8); font: 500 14px var(--hub-font, system-ui); }
+.tp-rail { display: flex; flex-direction: column; gap: 4px; padding: 16px 12px; border-right: 1px solid var(--line, #213158); color: var(--muted, #8b98a8); font: 500 14px var(--hub-font, system-ui); }
 .tp-rail span { padding: 8px 12px; border-radius: 8px; } .tp-rail span.on { background: var(--glass, #111821); color: var(--fg-strong, #C9D6F2); }
 .tp-frame .hub-page { min-width: 0; padding: 16px 20px 48px; }
 @media (max-width: 720px) { .tp-frame { grid-template-columns: 1fr; } .tp-rail { display: none; } .tp-frame .hub-page { padding: 12px 12px 48px; } }

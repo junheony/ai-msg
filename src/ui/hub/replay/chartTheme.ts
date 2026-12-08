@@ -25,10 +25,10 @@ export interface ChartTheme {
 const LIGHT_SERIES = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'] as const;
 const DARK_SERIES = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767'] as const;
 
-/** Light-chip floor from the designer r2 follow-up: #3A4B73 / #2A3C66 may be text only on this or lighter. */
+/** Light-chip floor from the designer r2 follow-up: #3A4B73 / #2E4478 may be text only on this or lighter. */
 const LIGHT_TEXT_BG = '#C9D6F2';
-const AXIS_ON_DARK = '#9DB2DE';
-const AXIS_ON_LIGHT = '#2A3C66';
+const AXIS_ON_DARK = '#8FAEF2';
+const AXIS_ON_LIGHT = '#2E4478';
 
 const lin = (c: number): number => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const lum = (r: number, g: number, b: number): number => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
@@ -83,17 +83,17 @@ export function readChartTheme(el: Element, candleColors: CandleColors): ChartTh
   // which is the brand's blue since BRIEF18 and would read as "down" next to the 국내 setting.
   const [up, down] = candleColors === 'kr' ? [series[7]!, series[0]!] : [series[2]!, danger];
   const textPx = Math.max(9, Math.round(parseFloat(v('--fs-2xs', '')) || 11 * (parseFloat(v('--font-scale', '1')) || 1)));
-  const bg = v('--bg-raised', dark ? '#16213A' : '#ececf2');
+  const bg = v('--bg-raised', dark ? '#16213A' : '#f4f7ff');
   return {
     textPx,
     fontFamily: cs.fontFamily || 'inherit',
     dark,
     bg,
-    text: v('--fg', dark ? '#efeff6' : '#1c1c24'),
+    text: v('--fg', dark ? '#f4f7ff' : '#111a2e'),
     muted: chartAxisText(bg),
-    faint: v('--faint', dark ? '#9DB2DE' : '#2A3C66'),
-    grid: dark ? 'rgba(91,157,255,.08)' : 'rgba(0,0,0,.06)',
-    border: dark ? 'rgba(91,157,255,.18)' : 'rgba(0,0,0,.14)',
+    faint: v('--faint', dark ? '#8FAEF2' : '#2E4478'),
+    grid: dark ? 'rgba(91,157,255,.08)' : 'rgba(3, 6, 14, .06)',
+    border: dark ? 'rgba(91,157,255,.18)' : 'rgba(3, 6, 14, .14)',
     accent: v('--accent', dark ? '#a78bfa' : '#5b46c7'),
     up,
     down,

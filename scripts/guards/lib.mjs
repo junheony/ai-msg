@@ -50,6 +50,8 @@ export function stripComments(text, path = '') {
 }
 
 export const isTestFile = (p) => /(^|\/)(__fixtures__|__mocks__|fixtures)\//.test(p) || /\.(test|spec)\.[cm]?[jt]sx?$/.test(p) || /(^|\/)tests?\//.test(p);
+/** 화면에 나가는 모든 소스: UI 전체(css·tsx·ts·html·js·manifest·svg) + 서버가 내보내는 HTML 문자열이 있는 server/shared. 옛 테마 파일도 예외 없음. */
+export const isSurfaceSource = (p) => /^src\/(ui|server|shared)\/.+\.(css|tsx?|html|js|mjs|webmanifest|svg)$/.test(p) && !isTestFile(p) && !p.endsWith('.d.ts');
 export const isUiSource = (p) => /^src\/ui\/.+\.(css|tsx?|html)$/.test(p) && !isTestFile(p) && !p.endsWith('.d.ts');
 
 /** [line number, line text] for every regex hit, one hit per match (regex must be global). */

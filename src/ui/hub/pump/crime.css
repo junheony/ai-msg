@@ -85,7 +85,7 @@
 button.cr-row{cursor:pointer}.cr-item.open>button.cr-row,button.cr-row:hover{background:var(--hover)}
 .cr-item+.cr-item{border-top:1px solid var(--glass-line)}
 .r{text-align:right}.num{font-variant-numeric:tabular-nums}
-.cr-item.old{opacity:.8}.coin i{font-size:var(--fs-2xs);margin-left:6px;color:var(--faint);font-style:normal}
+.cr-item.old{color: var(--fg)}.coin i{font-size:var(--fs-2xs);margin-left:6px;color:var(--faint);font-style:normal}
 .kind{font-style:normal;font-size:var(--fs-2xs);font-weight:600;padding:2px 8px;border-radius:999px;background:var(--pill-bg);color:var(--fg)}
 .kind.sustained{background:color-mix(in srgb,var(--hub-info) 16%,transparent)}.kind.spike{background:color-mix(in srgb,var(--hub-warn) 18%,transparent)}.kind.dump{background:color-mix(in srgb,var(--hub-bad) 14%,transparent)}
 .cr-spark{color:var(--accent);display:block}

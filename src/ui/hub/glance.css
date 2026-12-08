@@ -12,7 +12,7 @@
 .gl-own.pinned { padding: 10px 12px; border: 1px solid #5B9DFF; border-radius: 8px; }
 .gl-own.pinned + .gl-own { border-top: 0; }
 .gl-acts.start { justify-content: flex-start; margin-top: 4px; }
-.gl-link.quiet { font-size: 13px; color: #9DB2DE; text-decoration: none; }
+.gl-link.quiet { font-size: 13px; color: #8FAEF2; text-decoration: none; }
 .gl-link.quiet:hover { text-decoration: underline; }
 /* 1440 (2026-11-15 P0 2차): the decision's 이유 줄 is body text (14/400, 1.5) and 보류 · 다시 보기 are ghost buttons (14/600, 32px).
    390 keeps its own sizes (owner: 390 개요 글자는 그대로). --muted on --panel is 9:1, above 7:1. */

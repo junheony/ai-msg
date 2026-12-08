@@ -46,7 +46,7 @@ describe('R2 P1-4 · the ask as one mono line', () => {
 describe('R2 P1-3 / P2', () => {
   it('the session note is 13px meta; the head is cut at 760; the skeleton waits 300ms', () => {
     expect(r4).toContain(':root:root .app .permission-card .permission-session-note { font-size: calc(13px * var(--r4-s)); color: var(--r4-meta); }');
-    expect(r4).toContain('--r4-meta: #9DB2DE;');
+    expect(r4).toContain('--r4-meta: #8FAEF2;');
     expect(r4).toContain(':root:root .app .pane-head .head-chip-wrap { max-width: min(100%, 760px); }');
     expect(base).toContain('.chat-loading { animation: chat-loading-in .15s ease-out .3s both; }');
     expect(base).not.toContain('permission-session-rule');

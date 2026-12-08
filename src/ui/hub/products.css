@@ -3,7 +3,7 @@
    and (folded) source. Designer r2 (11-21): no text under 12px, ids only under 출처 보기, gold = owner decisions,
    amber/red = slow health, a 1px mark in each product's own color. */
 
-.pr { --pr-serif: var(--voice, "Hahmlet Variable", "Noto Serif KR", serif); --pr-gold: #FFB020; --pr-dim: #9DB2DE; --pr-red: #FF6B6B; display: flex; flex-direction: column; gap: 24px; margin-top: 8px; padding-bottom: 48px; }
+.pr { --pr-serif: var(--voice, "Hahmlet Variable", "Noto Serif KR", serif); --pr-gold: #FFB020; --pr-dim: #8FAEF2; --pr-red: #FF6B6B; display: flex; flex-direction: column; gap: 24px; margin-top: 8px; padding-bottom: 48px; }
 .pr a { color: var(--accent); text-decoration: none; }
 .pr a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .pr :is(a, button, summary):focus-visible { outline: none; box-shadow: var(--focus); border-radius: var(--r-row, 8px); }
@@ -20,7 +20,7 @@
 .hub-page[data-mode="products"] > .tf { margin-top: 0; }
 @media (max-width: 720px) { .hub-page[data-mode="products"] > .tf { margin-top: 10px; } } /* 390: the page gap is 22px there; 32px under the bar like the desktop (r2 P1-10, measured) */
 .hub-page[data-mode="products"] .tf-say { font-size: 20px; font-weight: 600; line-height: 28px; overflow-wrap: normal; }
-.hub-page[data-mode="products"] .tf-meta { margin: 0; font-size: 13px; line-height: 18px; color: var(--pr-dim, #9DB2DE); }
+.hub-page[data-mode="products"] .tf-meta { margin: 0; font-size: 13px; line-height: 18px; color: var(--pr-dim, #8FAEF2); }
 .hub-page[data-mode="products"] :is(.tf-k, .tf-decide > b, .tf-nums dt, .tf-cnt) { font-size: 13px; }
 .pr-hero { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
 .pr-hero-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
@@ -29,7 +29,7 @@
 .pr-prog { display: inline-flex; align-items: center; gap: 10px; }
 .pr-prog-bar { position: relative; display: block; width: 120px; height: 6px; border-radius: 3px; background: var(--line-strong); overflow: hidden; }
 .pr-prog-bar > i { position: absolute; inset: 0 auto 0 0; background: #FFB020; border-radius: 3px; }
-.pr-prog-t { color: #9DB2DE; font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.pr-prog-t { color: #8FAEF2; font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }
 .pr-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .pr-chips > li { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 13px; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pr-chips > li[data-tone="warn"] { color: #FFB020; border-color: color-mix(in srgb, #FFB020 40%, transparent); }
@@ -69,7 +69,7 @@
 .pr-inline { appearance: none; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .pr-inline:hover { text-decoration: underline; text-underline-offset: 3px; }
 /* the 기준 time: once under 「지표」, and on a line only when that line's time is another one */
-.pr-asof { color: #9DB2DE; font-size: 12px; }
+.pr-asof { color: #8FAEF2; font-size: 12px; }
 .pr-asof-all { display: block; line-height: 1.5; word-break: keep-all; }
 .pr-health { font-variant-numeric: tabular-nums; }
 .pr-ms { font-variant-numeric: tabular-nums; }
@@ -107,7 +107,7 @@
 .pr-src { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 0; }
 .pr-src dt { color: var(--muted); font-size: 13px; line-height: 1.5; }
 /* the raw ids, paths and hashes: here only, mono, wrapped at word gaps (a long token may break, it is a record) */
-.pr-src dd { margin: 0; color: #9DB2DE; font-family: var(--mono, ui-monospace, monospace); font-size: 12px; line-height: 1.6; overflow-wrap: break-word; }
+.pr-src dd { margin: 0; color: #8FAEF2; font-family: var(--mono, ui-monospace, monospace); font-size: 12px; line-height: 1.6; overflow-wrap: break-word; }
 
 /* ── narrower pages: identity on its own line, then facts beside to-dos, then one column ── */
 @container page (max-width: 1120px) {

@@ -103,7 +103,7 @@ async function main() {
     bad += failing.length;
     console.error(`\n✗ [${rule.id}] ${rule.title}`);
     console.error(`  같은 실수 근거: ${rule.evidence.slice(0, 2).join(' · ')}`);
-    const shown = failing.slice(0, 25);
+    const shown = failing.slice(0, +(process.env.GUARD_SHOW || 25));
     for (const v of shown) console.error(`  ${v.file}${v.line ? `:${v.line}` : ''}  ${v.found}`);
     if (failing.length > shown.length) console.error(`  … 외 ${failing.length - shown.length}건`);
     console.error(`  고치는 법: ${failing[0].fix}`);
