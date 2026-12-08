@@ -6,6 +6,7 @@
  * rules are in shared/infra-health.ts. A missing/broken file is reported as such (sources[].note), never as healthy.
  */
 import { promises as fs } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { ServerResponse } from 'node:http';
 import { buildInfraView, type FeedInput, type InfraView } from '../../shared/infra-health';
@@ -17,12 +18,27 @@ export const INFRA_MAX_BYTES = 1024 * 1024;
 export const DEFAULT_INFRA_OWN_FILE = (home: string): string => path.join(home, '.local', 'state', 'msg-infra', 'infra_health.json');
 export const DEFAULT_INFRA_QUANT_DIR = (home: string): string => path.join(home, 'quant-status');
 /** Quant's fixed file first (`infra_health.json`), else its newest dated sweep (`infra_health_YYYYMMDD.json`). */
+export const DEFAULT_UPBIT1_DATA_DIR = (home: string): string => path.join(home, 'quant_analyzer', 're_data_archive', 'upbit_acct1');
+const DATA_FILE = /_(\d{4}-\d{2}-\d{2})\.jsonl$/;
+
+/** The newest write in a data folder: file times only (never contents), the latest dated files only. */
+export async function newestWrite(dir: string, readdir: (p: string) => Promise<string[]>, stat: (p: string) => Promise<{ mtimeMs: number }>): Promise<string | null> {
+  let names: string[];
+  try { names = await readdir(dir); } catch { return null; }
+  const dated = names.filter((n) => DATA_FILE.test(n)).sort((a, b) => DATA_FILE.exec(b)![1]!.localeCompare(DATA_FILE.exec(a)![1]!)).slice(0, 8);
+  let best = 0;
+  for (const n of dated) { try { best = Math.max(best, (await stat(path.join(dir, n))).mtimeMs); } catch { /* gone */ } }
+  return best ? new Date(best).toISOString() : null;
+}
+
 export const QUANT_FIXED = 'infra_health.json';
 export const QUANT_DATED = /^infra_health_\d{8}[\w-]*\.json$/;
 
 export interface InfraHealthService { get(): Promise<InfraView> }
 export interface InfraHealthDeps {
   ownFile: string; quantDir: string;
+  /** 업비트1 데이터: the RE collector's output folder (only file times are read) */
+  upbitDataDir?: string;
   readdir?: (p: string) => Promise<string[]>;
   readFile?: (p: string) => Promise<Buffer | string>;
   stat?: (p: string) => Promise<{ size: number; mtimeMs: number }>;
@@ -61,7 +77,8 @@ export function createInfraHealthService(deps: InfraHealthDeps): InfraHealthServ
       if (cached && t - cached.at < INFRA_CACHE_MS) return cached.view;
       const quantFile = await pickQuantFile(deps.quantDir, readdir);
       const [own, quant] = await Promise.all([readOne(deps.ownFile, d), quantFile ? readOne(quantFile, d) : Promise.resolve<FeedInput>({ doc: null, mtimeIso: null, error: '아직 파일이 없어요' })]);
-      const view = buildInfraView(own, quant, t);
+      const upbit1 = await newestWrite(deps.upbitDataDir ?? DEFAULT_UPBIT1_DATA_DIR(os.homedir()), readdir, d.stat);
+      const view = buildInfraView(own, quant, t, { upbit1 });
       cached = { at: t, view };
       return view;
     },

@@ -64,9 +64,9 @@
 .gm-heat-col li.l0 i, .gm-heat-col li.lx i { border: 1px solid var(--chart-mute); }
 .gm-heat-col li.lx i { border-style: dashed; }
 .gm-heat-col li.l1 i, .gm-heat-col li.l2 i, .gm-heat-col li.l3 i { background: var(--ok); }
-.gm-heat-col li.l1 i { opacity: .28; }
-.gm-heat-col li.l2 i { opacity: .52; }
-.gm-heat-col li.l3 i { opacity: .78; }
+.gm-heat-col li.l1 i { background: var(--heat-1); }
+.gm-heat-col li.l2 i { background: var(--heat-2); }
+.gm-heat-col li.l3 i { background: var(--heat-3); }
 .gm-heat-col li.future { visibility: hidden; }
 .gm-heat-col li.today { outline: 2px solid var(--fg-strong); outline-offset: 1px; }
 

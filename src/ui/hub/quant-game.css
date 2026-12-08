@@ -87,3 +87,6 @@
 @keyframes qg-pop { 0% { transform: scale(.6); opacity: 0; } 70% { transform: scale(1.06); opacity: 1; } 100% { transform: scale(1); } }
 @keyframes qg-flame { 0%, 100% { transform: rotate(-6deg) scale(1); } 50% { transform: rotate(6deg) scale(1.12); } }
 @media (prefers-reduced-motion: reduce) { .qg-board *, .qr-card * { animation: none !important; transition: none !important; } }
+/* pixel pass 2026-12-08: the flame and the count no longer touch (the glyph is taller than its 1.0 line) */
+.qg-streak { gap: 8px; }
+.qg-streak-ic { line-height: 1.25; }

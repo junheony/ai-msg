@@ -215,7 +215,7 @@ export interface Figure { k: string; v: string; hot: boolean }
 export interface Meter { k: string; pct: number; v: string; hot: boolean }
 export interface LoadBar { load: number; cores: number }
 export interface ShelfDisk { mount: string; label: string; role: string; usedPct: number | null; inodePct: number | null; availGb: number | null; lamp: Lamp; say: string | null; jobs: FlowLive[] }
-export interface RackBox { id: string; name: string; lamp: Lamp; cpuPct: number | null }
+export interface RackBox { id: string; name: string; lamp: Lamp; cpuPct: number | null; /** a data-only slot: 수신 중 / 끊김 and the last write */ data?: { live: boolean; lastAt: string | null } }
 /** A backup run in one word: what the tables and the shelf show (the long sentence stays in FlowLive.say). */
 export type RunResult = 'ok' | 'code' | 'fail' | 'timeout' | 'running' | 'never' | 'late' | 'unread' | 'missing';
 export interface RunState { result: RunResult; code: number | null; last: string | null; next: string | null }
@@ -456,6 +456,7 @@ function nodeLive(def: MapNodeDef, view: InfraView | null | undefined, now: numb
   if (L.kind === 'rack') {
     const rack = L.slots.map((s): RackBox => {
       const d = view.devices.find((x) => x.id === s);
+      if (d?.data) return { id: s, name: d.name, lamp: d.data.live ? 'ok' : 'bad', cpuPct: null, data: d.data };
       const st = d ? deviceState(d) : { lamp: 'none' as const, word: '' };
       return { id: s, name: d?.name ?? s, lamp: st.lamp, cpuPct: d?.cpuPct ?? null };
     });

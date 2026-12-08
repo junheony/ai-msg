@@ -171,10 +171,7 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
   const detailOf = (d: OwnerDecide, locked: boolean) => (
     <div className="gl-detail q-sheet" data-testid="q-sheet">
       {locked && <p className="q-lock"><Ic n="lock" />{topicOf(d.share)} 터미널에서만</p>}
-      <p className="gl-why" data-testid="gl-why">{d.why}</p>
-      <p className="gl-quiet" data-testid="gl-asked">요청 · {d.text}</p>
-      {d.detail && <p className="gl-quiet">{d.detail}</p>}
-      {d.branch && <p className="gl-raw">브랜치 {d.branch}</p>}
+      {d.branch && <p className="gl-raw">{d.branch}</p>}
       {locked && onOpenMode && <span className="gl-acts start"><button type="button" className="hud-btn ghost" data-glance-act="terminal" onClick={() => onOpenMode('msg')}>터미널 열기</button></span>}
     </div>
   );
@@ -195,14 +192,11 @@ export function Glance({ st, feed, runs, now, held, onHold, onUnhold, onReport, 
         </p>
         <h2 className="q-title" title={d.text} data-testid="q-then">{c.then ?? d.text}</h2>
         <p className="q-chips">
-          <span className="chip" data-testid="q-scope">{c.scope}</span>
-          <span className={`chip${u.risk === 'high' ? ' r-high' : ''}`} data-testid="q-undo">{c.undo}</span>
-          <span className="chip waitchip" data-testid="q-wait">기다린 시간 {spanText(Math.max(0, now - Date.parse(d.item.createdAt)))}</span>
-          {locked && <span className="chip lockchip" title="직접 열어서 정하기" aria-label="승인 필요"><Ic n="lock" />승인 필요</span>}
+          <span className="chip waitchip" data-testid="q-wait">{spanText(Math.max(0, now - Date.parse(d.item.createdAt)))} 대기</span>
         </p>
         <span className="q-act">
           {locked
-            ? <button type="button" className="hud-btn primary" data-glance-act="open" aria-expanded={open === id} title="직접 열어서 정하기" onClick={() => setOpen(open === id ? null : id)}>열어서 정하기</button>
+            ? <button type="button" className="hud-btn primary" data-glance-act="open" aria-expanded={open === id} onClick={() => setOpen(open === id ? null : id)}>승인 대기 {decide?.items.length ?? 1} · 보기</button>
             : approveBtn(d)}
           {api && <button type="button" className="hud-btn text" data-glance-act="hold" onClick={() => hold(d.item.id)}>보류</button>}
         </span>

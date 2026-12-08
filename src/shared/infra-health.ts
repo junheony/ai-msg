@@ -28,6 +28,8 @@ export interface InfraDevice {
   /** ISO of the measurement; null = never measured */ measuredAt: string | null;
   source: 'msg' | 'quant' | null;
   warnings: InfraWarn[];
+  /** owner 2026-12-08: a slot with no access path to the box is shown by its DATA instead — 수신 중 / 끊김 by the last write */
+  data?: { lastAt: string | null; live: boolean };
 }
 export interface InfraTailDevice { name: string; os: string | null; online: boolean; lastSeen: string | null; /** one of the owner's own machines: an offline one is a warning */ pinned: boolean }
 export interface InfraSource { id: 'msg' | 'quant'; asOf: string | null; ageS: number | null; ok: boolean; note: string | null }
@@ -59,6 +61,10 @@ export interface InfraView {
 }
 
 /** The devices the owner named, in screen order. Placeholders keep an unmeasured server visible instead of silently missing. */
+/** 업비트1 데이터: written at least this recently = 수신 중, else 끊김 (the RE collector writes every few seconds while live). */
+export const INFRA_DATA_LIVE_S = 5 * 60;
+/** Slots read by their data, not their server: there is no access path to the box itself (upbit_bomb). */
+export const INFRA_DATA_SLOTS: Readonly<Record<string, string>> = { upbit: 'upbit1' };
 export const INFRA_SLOTS: readonly { id: string; name: string; group: InfraGroup; placeholder: boolean }[] = [
   { id: 'linux', name: '리눅스 서버', group: 'main', placeholder: false },
   { id: 'macbook', name: '맥북 M4 Max', group: 'main', placeholder: false },
@@ -67,7 +73,7 @@ export const INFRA_SLOTS: readonly { id: string; name: string; group: InfraGroup
   { id: 'bithumb2', name: '빗썸2', group: 'watch', placeholder: true },
   { id: 'will', name: 'WILL', group: 'watch', placeholder: true },
   { id: 'bs3', name: '범수동생계정3', group: 'watch', placeholder: true },
-  { id: 'upbit', name: '업비트', group: 'watch', placeholder: true },
+  { id: 'upbit', name: '업비트1 데이터 수신', group: 'watch', placeholder: true },
   { id: 'han', name: '빗썸 한 서버 (감시)', group: 'watch', placeholder: false },
   { id: 'bswife', name: '빗썸 천억 서버 (감시)', group: 'watch', placeholder: false },
   { id: 'obcollector', name: '오더북 수집 AWS', group: 'collector', placeholder: false },
@@ -308,7 +314,8 @@ export function warningsOf(d: Pick<InfraDevice, 'id' | 'online' | 'disks' | 'mem
 
 export interface FeedInput { doc: unknown; mtimeIso: string | null; error: string | null }
 /** The merge. `own` is MSG's collector file, `quant` Quant's sweep. Pure: the clock comes in. */
-export function buildInfraView(own: FeedInput, quant: FeedInput, nowMs: number): InfraView {
+export type InfraDataLast = Readonly<Record<string, string | null>>;
+export function buildInfraView(own: FeedInput, quant: FeedInput, nowMs: number, dataLast: InfraDataLast = {}): InfraView {
   const feeds = { msg: readFeed(own.doc, own.mtimeIso), quant: readFeed(quant.doc, quant.mtimeIso) };
   const ageOf = (asOf: string | null): number | null => (asOf ? Math.max(0, Math.round((nowMs - Date.parse(asOf)) / 1000)) : null);
   const sources: InfraSource[] = (['msg', 'quant'] as const).map((id) => {
@@ -345,6 +352,13 @@ export function buildInfraView(own: FeedInput, quant: FeedInput, nowMs: number):
     };
     if (dev.online === null && pickd) dev.online = true; // a measurement came back, so it is on
     dev.warnings = warningsOf(dev, nowMs);
+    const feed = INFRA_DATA_SLOTS[slot.id];
+    if (feed && feed in dataLast) {
+      const lastAt = dataLast[feed] ?? null;
+      const live = !!lastAt && nowMs - Date.parse(lastAt) <= INFRA_DATA_LIVE_S * 1000;
+      Object.assign(dev, { online: null, cpuPct: null, load1: null, cores: null, memTotalGb: null, memAvailGb: null, swapPct: null, disks: [], memo: null, measuredAt: lastAt, source: null, data: { lastAt, live } });
+      dev.warnings = live ? [] : [{ kind: 'offline', say: '업비트1 데이터 끊김' }];
+    }
     devices.push(dev);
   }
   // Quant-only devices that are not one of our slots are not shown: the board is the owner's list.

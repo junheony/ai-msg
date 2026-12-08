@@ -174,7 +174,7 @@ describe('한눈에: 버튼', () => {
     expect(row.getAttribute('data-locked')).toBe('1');
     expect(row.querySelector('.chip')!.textContent).toContain('실거래');
     expect(within(row).queryByRole('button', { name: '승인' })).toBeNull();
-    fireEvent.click(within(row).getByRole('button', { name: '열어서 정하기' }));
+    fireEvent.click(within(row).getByRole('button', { name: /^승인 대기 \d+ · 보기$/ }));
     expect(row.querySelector('.q-lock')!.textContent).toBe('실거래는 터미널에서만');
     expect(within(row).queryByRole('button', { name: '승인' })).toBeNull();
     expect(decide).not.toHaveBeenCalled();
@@ -290,8 +290,10 @@ describe('한눈에: 승인 카드는 결과를 보여 준다 (X 팁 2026-11-16)
     await home(ctlApi(REAL));
     const q = screen.getByTestId('hud-quest');
     expect(within(q).getByTestId('q-then').textContent).toBe('Unity Hub 로그인을 승인하면 터미널의 기다리던 작업이 이어져요');
-    expect(within(q).getByTestId('q-scope').textContent).toBe('이 요청 1건만');
-    expect(within(q).getByTestId('q-undo').textContent).toBe('되돌릴 것 없음');
+    // owner 2026-12-08: the card is the title, the wait and one action — no scope/undo chips
+    expect(within(q).queryByTestId('q-scope')).toBeNull();
+    expect(within(q).queryByTestId('q-undo')).toBeNull();
+    expect(within(q).getByTestId('q-wait').textContent).toMatch(/대기$/);
   });
 
   it('the other rows read the result, this card\'s scope and undo too, and no path, branch, id or status code shows outside the folded detail', async () => {

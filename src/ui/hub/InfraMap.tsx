@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { InfraView } from '../../shared/infra-health';
-import { MOTION_SAY, MOVING_SAY, buildInfraMap, runWord, specShort, stamp, type FlowLive, type FlowMotion, type InfraMapModel, type Lamp, type LoadBar, type Meter, type NodeLive, type NodeShape, type VercelDef } from './infra-map-model';
+import { MOVING_SAY, buildInfraMap, runWord, stamp, type FlowLive, type FlowMotion, type InfraMapModel, type Lamp, type LoadBar, type Meter, type NodeLive, type NodeShape, type VercelDef } from './infra-map-model';
 import { relTime } from './time';
 import './infra-map.css';
 
@@ -13,11 +13,9 @@ import './infra-map.css';
  * numbers come from, with a way down to the detail cards (InfraStrip, folded at the bottom as 인프라 자세히).
  */
 
-const KIND_SAY: Record<FlowLive['def']['kind'], string> = { feed: '데이터', backup: '백업', depends: '기대는 곳', move: '옮기는 중', plan: '계획' };
-
 const HM = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false });
 
-export function InfraMap({ view, now, onOpenCards, onRetry, attemptAt }: { view: InfraView | null | undefined; now: number; onOpenCards: (target: string | null) => void; onRetry?: () => void; attemptAt?: number | null }) {
+export function InfraMap({ view, now, onRetry, attemptAt }: { view: InfraView | null | undefined; now: number; onOpenCards?: (target: string | null) => void; onRetry?: () => void; attemptAt?: number | null }) {
   const model = useMemo(() => buildInfraMap(view, now), [view, now]);
   const [sel, setSel] = useState<string | null>(null);
   const pick = (id: string) => setSel((s) => (s === id ? null : id));
@@ -47,9 +45,6 @@ export function InfraMap({ view, now, onOpenCards, onRetry, attemptAt }: { view:
 
   const openFromMap = (id: string) => {
     pick(id);
-    if (id.startsWith('vercel:') || id.startsWith('flow:')) return;
-    const n = model.nodes.find((x) => x.def.id === id);
-    onOpenCards(n ? cardTargetOf(n) : null);
   };
   const P = { sel, onPick: openFromMap, now };
 
@@ -71,12 +66,11 @@ export function InfraMap({ view, now, onOpenCards, onRetry, attemptAt }: { view:
                 x={p.label.anchor === 'end' ? p.label.x - 220 : p.label.anchor === 'middle' ? p.label.x - 110 : p.label.x}
                 y={p.label.y - 12}
                 width={220}
-                height={p.label.sub ? 48 : 24}
+                height={24}
                 overflow="visible"
               >
                 <div className="im-wl-box" data-anchor={p.label.anchor}>
                   <span className="im-wl-pill">{p.label.text}</span>
-                  {p.label.sub && <span className="im-wl-pill sub">{p.label.sub}</span>}
                 </div>
               </foreignObject>
             </g>
@@ -86,11 +80,11 @@ export function InfraMap({ view, now, onOpenCards, onRetry, attemptAt }: { view:
 
   const fullCols = (
     <>
-        <h3 className="im-zh im-zh-home">집<span>리눅스와 맥이 집의 계산을 나눠요</span></h3>
-        <h3 className="im-zh im-zh-aws">서울 AWS<span>수집·감시, 옮겨 가는 서버</span></h3>
+        <h3 className="im-zh im-zh-home">집</h3>
+        <h3 className="im-zh im-zh-aws">서울 AWS</h3>
         <div className="im-col im-col-l">
           <div className="im-web" aria-label="Vercel">
-            <h4 className="im-sh">Vercel<span>웹 7개 · 배포 상태 측정 안 함</span></h4>
+            <h4 className="im-sh">Vercel</h4>
             <ul className="im-vl">
               {model.vercel.map((v) => <VercelRow key={v.id} v={v} sel={sel} onPick={pick} />)}
             </ul>
@@ -138,26 +132,19 @@ export function InfraMap({ view, now, onOpenCards, onRetry, attemptAt }: { view:
 
   const extras = (
     <>
-      <FlowList model={model} />
       <div ref={detail} className="im-dwrap">
-        {selNode && <Detail n={selNode} model={model} now={now} onClose={() => setSel(null)} onOpenCards={onOpenCards} />}
+        {selNode && <Detail n={selNode} model={model} now={now} onClose={() => setSel(null)} />}
         {selVercel && <VercelDetail v={selVercel} onClose={() => setSel(null)} />}
       </div>
-      <Ledger flows={model.flows} model={model} sel={sel} onPick={(id) => setSel(id)} />
     </>
   );
 
-  const [extrasHost, setExtrasHost] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    setExtrasHost(sheet ? null : document.getElementById('ov-infra-extras'));
-  }, [sheet]);
-  const extrasView = extrasHost ? createPortal(extras, extrasHost) : (phone && !sheet ? null : extras);
+  const extrasView = phone && !sheet ? null : extras;
 
   if (phone && !sheet) {
     return (
       <section className="im im-sum" ref={root} data-testid="infra-map" data-read={model.read} data-motion={motion ? 'on' : 'off'} data-compact="1" aria-label="인프라 구조도">
         <h2 className="im-h">인프라 구조도</h2>
-        <p className="im-lead">{model.head.lead}</p>
         {chips.length > 0 && (
           <ul className="im-sum-chips" aria-label="주의 장비">
             {chips.map((c) => (
@@ -209,7 +196,6 @@ function NodeChip({ n, sel, onPick }: { n: NodeLive; sel: string | null; onPick:
         <span className="im-chip-n">{n.def.name}</span>
         {isTrouble(n.lamp) && n.word && <span className="im-w" data-lamp={n.lamp}>{n.word}</span>}
         {n.lamp === 'none' && !n.rack?.length && <span className="sr-only">측정 안 됨</span>}
-        {n.def.spec && <span className="sr-only"><SpecLine n={n} /></span>}
         {n.llm && n.llm.length > 0 && (
           <span className="im-mrows sr-only">
             {n.llm.map((r) => (
@@ -229,10 +215,9 @@ function NodeChip({ n, sel, onPick }: { n: NodeLive; sel: string | null; onPick:
           <span className="im-slots sr-only">
             {n.rack.map((r) => {
               const name = rackSlotName(r);
-              const lost = r.lamp === 'none' || r.lamp === 'bad';
               return (
-                <span key={r.id} data-lamp={r.lamp} data-testid={`im-slot-${r.id}`} title={lost ? `${name} · 연결 안 됨` : r.name}>
-                  {lost ? <span className={`im-slot-chip ${r.lamp === 'bad' ? 'loss' : 'warn'}`}>연결 안 됨</span> : <Lampd lamp={r.lamp} />}
+                <span key={r.id} data-lamp={r.lamp} data-testid={`im-slot-${r.id}`} title={name}>
+                  <Lampd lamp={r.lamp} />
                   {name}
                 </span>
               );
@@ -283,7 +268,7 @@ function CompactCols({ model, node, linked, P, sel, onPickVercel }: {
 }) {
   // the conclusion's own devices count as warnings too (a failing backup names 백업 HDD through its flow)
   const named = new Set<string>([model.head.leadId ?? '', ...model.head.rest.map((r) => r.id)].map((id) => (id.startsWith('flow:') ? 'hdd' : id)));
-  const big = (id: string) => id === 'linux' || isTrouble(node(id).lamp) || named.has(id);
+  const big = (id: string) => id === 'linux' || id === 'watch' || isTrouble(node(id).lamp) || named.has(id);
   const home = ['macbook', 'macmini'];
   const mid = ['linux', 'hdd', 'nas'];
   const aws = ['quanthub', 'ttari', 'obcollector', 's3', 'obxcollector', 'han', 'bswife', 'watch'];
@@ -307,9 +292,9 @@ function CompactCols({ model, node, linked, P, sel, onPickVercel }: {
   };
   return (
     <>
-      <h3 className="im-zh im-zh-home">집<span>맥북·맥미니·Vercel</span></h3>
-      <h3 className="im-zh im-zh-linux">리눅스<span>리눅스와 맥이 집의 계산을 나눠요</span></h3>
-      <h3 className="im-zh im-zh-aws">서울 AWS<span>수집·감시, 옮겨 가는 서버</span></h3>
+      <h3 className="im-zh im-zh-home">집</h3>
+      <h3 className="im-zh im-zh-linux">리눅스</h3>
+      <h3 className="im-zh im-zh-aws">서울 AWS</h3>
       <div className="im-col im-col-l">
         {home.filter(big).map(card)}
         {chips(home, true)}
@@ -390,55 +375,45 @@ export function useMotion(ref: RefObject<HTMLElement | null>): boolean {
 
 /* ───────── the one sentence ───────── */
 
+/** owner 2026-12-08: the head is the title, the troubled machines as name + one word, and the read time. No legend, no sentences. */
 function Head({ model, now, onPick, onRetry, attemptAt }: { model: InfraMapModel; now: number; onPick: (id: string) => void; onRetry: (() => void) | undefined; attemptAt: number | null }) {
   const { head } = model;
-  const top = head.tone === 'bad' || head.tone === 'warn';
   const fresh = model.read === 'ok' && !!model.liveAt && !model.stale;
-  const count = (m: FlowMotion[]) => model.flows.filter((f) => m.includes(f.motion)).length;
-  const keys: { m: FlowMotion; say: string; n: number }[] = [
-    { m: 'live', say: '흐르는 중', n: count(['live', 'run']) },
-    { m: 'warn', say: '확인', n: count(['warn', 'bad']) },
-    { m: 'idle', say: '조용', n: count(['idle']) },
-    { m: 'off', say: '계획·기록 없음', n: count(['off']) },
-  ];
+  const named = [...(head.leadId && (head.tone === 'bad' || head.tone === 'warn') ? [{ id: head.leadId, tone: head.tone }] : []), ...head.rest.map((r) => ({ id: r.id, tone: r.tone }))];
+  const nameOfId = (id: string) => {
+    const nid = id.startsWith('flow:') ? 'hdd' : id;
+    const n = model.nodes.find((x) => x.def.id === nid);
+    return { name: n?.def.name ?? nid, word: n && n.lamp !== 'ok' ? n.word : null };
+  };
+  const seen = new Set<string>();
   return (
     <header className="im-head">
       <div className="im-say" data-tone={head.tone} role="status">
-        <h2 className="im-h">인프라 구조도</h2>
-        <p className="im-lead">
-          {top ? <button type="button" className="im-lead-b" onClick={() => onPick(head.leadId ?? 'linux')}>{head.lead}</button> : head.lead}
-        </p>
-        {head.rest.length > 0 && (
-          <p className="im-rest">그리고 {head.rest.map((r, i) => (
-            <span key={r.id}>{i ? ', ' : ''}<button type="button" data-tone={r.tone} onClick={() => onPick(r.id)}>{r.name}</button></span>
-          ))}</p>
+        <h2 className="im-h">인프라</h2>
+        {named.length > 0 && (
+          <ul className="im-hot" aria-label="주의">
+            {named.map((r) => {
+              const { name, word } = nameOfId(r.id);
+              if (seen.has(name)) return null;
+              seen.add(name);
+              return <li key={r.id}><button type="button" data-tone={r.tone} onClick={() => onPick(r.id)}><i className="im-dot" data-lamp={r.tone === 'bad' ? 'bad' : 'warn'} aria-hidden="true" />{name}{word && <b>{word}</b>}</button></li>;
+            })}
+          </ul>
         )}
-        {/* r8 P1-2: the 업적 toast owns the top-right (top 72 / right 24) — the 실측 chip sits on the second line, left of it */}
-        {model.stale && <p className="im-chipline" data-tone="warn" role="status"><span>마지막 실측이 {relTime(model.liveAt, now)} 값이에요 · 수집기가 멈췄을 수 있어요</span></p>}
         {model.read === 'error' ? (
           <p className="im-chipline" data-tone="warn" data-testid="im-unread" role="status">
-            <span>실측 못 읽음 · <time className="num" dateTime={new Date(attemptAt ?? now).toISOString()}>{HM.format(attemptAt ?? now)}</time> 시도</span>
+            <span>실측 못 읽음 · <time className="num" dateTime={new Date(attemptAt ?? now).toISOString()}>{HM.format(attemptAt ?? now)}</time></span>
             {onRetry && <button type="button" className="im-retry" onClick={onRetry}>다시 읽기</button>}
           </p>
         ) : (
-        <p className="im-when" data-testid="im-when" data-fresh={fresh ? '1' : '0'}>
-          <i className="im-beat" aria-hidden="true" />
-          <span>
-            {model.read === 'loading' && '실측 읽는 중'}
-                      {model.read === 'ok' && (model.liveAt ? <>실측 <time className="num" dateTime={model.liveAt}>{stamp(model.liveAt)}</time> · {relTime(model.liveAt, now)} · 3분마다</> : '수집기 기록 없음')}
-          </span>
-        </p>
+          <p className="im-when" data-testid="im-when" data-fresh={fresh ? '1' : '0'} data-stale={model.stale ? '1' : '0'}>
+            <i className="im-beat" aria-hidden="true" />
+            <span>
+              {model.read === 'loading' && '읽는 중'}
+              {model.read === 'ok' && (model.liveAt ? <>실측 <time className="num" dateTime={model.liveAt}>{stamp(model.liveAt)}</time>{model.stale && <> · 멈춤 {relTime(model.liveAt, now)}</>}</> : '기록 없음')}
+            </span>
+          </p>
         )}
-      </div>
-      <div className="im-keys">
-        <ul className="im-fkeys" aria-label="선 읽는 법" data-testid="im-fkeys">
-          {keys.map((k) => <li key={k.m} data-motion={k.m}><svg viewBox="0 0 28 8" aria-hidden="true" data-motion={k.m}><path className="im-wt" d="M2 4H26" />{k.m === 'live' && <path className="im-wf" d="M2 4H26" />}</svg>{k.say}<b className="num">{k.n}</b></li>)}
-        </ul>
-        <ul className="im-tkeys" aria-label="값의 종류">
-          <li><i data-t="live" aria-hidden="true" />실측</li>
-          <li><i data-t="spec" aria-hidden="true" />사양 (문서)</li>
-          <li><i data-t="none" aria-hidden="true" />측정 안 됨</li>
-        </ul>
       </div>
     </header>
   );
@@ -509,27 +484,6 @@ function Meters({ ms, lamp }: { ms: Meter[]; lamp: Lamp }) {
   return ms.length ? <span className="im-meters">{ms.map((m) => <SegMeter key={m.k} m={m} lamp={lamp} />)}</span> : null;
 }
 
-/** 사양 on the map: the model and a part or two, muted, behind a 「사양」 key — the full plate is in the opened panel. */
-function SpecLine({ n, keys = ['메모리'] }: { n: NodeLive; keys?: string[] }) {
-  const s = n.def.spec;
-  if (!s) return null;
-  const { known, pending } = specShort(s);
-  const picked = [s.model, ...keys.map((k) => s.parts.find((p) => p.k === k)?.v)].filter((v): v is string => !!v);
-  const shown = picked.length ? picked : known.slice(0, 2);
-  return (
-    <span className="im-spec" data-testid={`im-spec-${n.def.id}`}>
-      <span className="im-sk">사양</span>
-      <span className="im-sv">{shown.join(' · ')}</span>
-      {pending && <span className="im-sv" data-pending="1">{pending}</span>}
-    </span>
-  );
-}
-
-/** No figures: why (측정 안 됨) — or the plain reading line while loading. */
-function Why({ n }: { n: NodeLive }) {
-  return !n.at && n.why ? <span className="im-why">{n.why}</span> : null;
-}
-
 /** One quiet line of live figures; a figure in trouble becomes a meter instead. */
 function Vital({ n }: { n: NodeLive }) {
   const hot = n.meters.filter((m) => m.hot);
@@ -548,9 +502,6 @@ function Node({ n, sel, onPick, now, tag, quiet }: PlateP & { tag?: string; quie
       <span className="im-nb">
         <Top n={n} now={now} tag={tag} />
         <Vital n={n} />
-        <Why n={n} />
-        {n.issues[0] && !n.meters.some((m) => m.hot) && <span className="im-iss" data-tone={n.issues[0].tone}>{n.issues[0].say}</span>}
-        {!quiet && <SpecLine n={n} />}
       </span>
     </button>
   );
@@ -568,7 +519,7 @@ function Load({ l, lamp }: { l: LoadBar; lamp: Lamp }) {
     <span className="im-load" data-over={over ? (lamp === 'bad' ? '2' : '1') : '0'}>
       <span className="im-lx">
         <b className="num">{x.toFixed(1)}<small>배</small></b>
-        <span className="im-ll num">코어 {l.cores}개에 일 {fmt(l.load)}개{over ? ', 감당할 수 있는 양을 넘었어요' : ', 여유 있어요'}</span>
+        <span className="im-ll num">코어 {l.cores} · 일 {fmt(l.load)}</span>
       </span>
       <span className="im-lt" aria-hidden="true">
         <i className="im-lb" style={{ width: `${bar}%` }} />
@@ -602,34 +553,15 @@ function Compute(p: PlateP) {
       <Face {...p} className="im-compute">
         {n.load ? <Load l={n.load} lamp={n.lamp} /> : null}
         <Meters ms={n.meters} lamp={n.lamp} />
-        <Why n={n} />
         <span className="im-runs">
           {bots.map((r) => <span key={r.bot}>{r.bot}{r.paper && <em className="im-paper">PAPER</em>}</span>)}
         </span>
-        <SpecLine n={n} />
       </Face>
     </button>
   );
 }
 
 /** The backup HDDs as a row of drive sleds, filled to how full each one is; the lamp on top is the disk, the word under it its backup. */
-
-/** One status line per drive: the same word is not repeated, and two different jobs share the line with a middle dot. */
-function tubeStatus(jobs: FlowLive[]) {
-  const seen = new Set<string>();
-  const words: { text: string; lamp: Lamp; motion: FlowMotion }[] = [];
-  for (const j of jobs) {
-    if (!j.run) continue;
-    const text = runWord(j.run);
-    if (seen.has(text)) continue;
-    seen.add(text);
-    words.push({ text, lamp: j.lamp, motion: j.motion });
-  }
-  if (!words.length) return null;
-  const lamp = words.some((w) => w.lamp === 'bad') ? 'bad' : words.some((w) => w.lamp === 'warn') ? 'warn' : words[0]!.lamp;
-  const motion = words.find((w) => w.motion === 'live' || w.motion === 'run')?.motion ?? words[0]!.motion;
-  return <span className="im-tj" data-lamp={lamp} data-motion={motion}>{words.map((w) => w.text).join(' · ')}</span>;
-}
 
 function Shelf(p: PlateP) {
   const { n, sel, onPick } = p;
@@ -646,15 +578,6 @@ function Shelf(p: PlateP) {
             </span>
           ))}
         </span>
-        {shelf.some((k) => k.jobs.some((j) => j.run)) && (
-          <span className="im-tstat">
-            {shelf.map((k) => {
-              const st = tubeStatus(k.jobs);
-              return st ? <span key={k.mount} className="im-tstat-row"><span className="im-tstat-k">{k.label}</span>{st}</span> : null;
-            })}
-          </span>
-        )}
-        <Why n={n} />
       </Face>
     </button>
   );
@@ -681,9 +604,7 @@ function NasPlate(p: PlateP) {
               </span>
             ))}
           </span>
-        ) : <Why n={{ ...n, at: null }} />}
-        {n.issues[0] && n.lamp === 'bad' && <span className="im-iss" data-tone="bad">{n.issues[0].say}</span>}
-        <SpecLine n={n} keys={['RAID', '풀']} />
+        ) : null}
       </Face>
     </button>
   );
@@ -708,18 +629,14 @@ function Rack({ n, sel, onPick, now }: PlateP) {
         <span className="im-slots">
           {(n.rack ?? []).map((r) => {
             const name = rackSlotName(r);
-            const lost = r.lamp === 'none' || r.lamp === 'bad';
             return (
-              <span key={r.id} data-lamp={r.lamp} data-testid={`im-slot-${r.id}`} title={lost ? `${name} · 연결 안 됨` : r.name}>
-                {lost
-                  ? <span className={`im-slot-chip ${r.lamp === 'bad' ? 'loss' : 'warn'}`}>연결 안 됨</span>
-                  : <Lampd lamp={r.lamp} />}
-                {name}
+              <span key={r.id} data-lamp={r.lamp} data-testid={`im-slot-${r.id}`} title={name} data-data={r.data ? '1' : undefined}>
+                <Lampd lamp={r.lamp} />
+                {r.data || r.id === 'upbit' ? <>{name.replace(/ 수신$/, '')} <b className="im-dw" data-lamp={r.lamp}>{r.data ? (r.data.live ? '수신 중' : '끊김') : '—'}</b></> : name}
               </span>
             );
           })}
         </span>
-        {n.why && <span className="im-why">{n.why}</span>}
       </span>
     </button>
   );
@@ -739,33 +656,8 @@ function VercelRow({ v, sel, onPick }: { v: VercelDef; sel: string | null; onPic
 
 /** On a phone the lines are not drawn: the moving and the troubled ones, then the plans, as a short list with their own
  * line sample and the words the map writes on the line. */
-function FlowList({ model }: { model: InfraMapModel }) {
-  const order: FlowMotion[] = ['bad', 'warn', 'run', 'live'];
-  const now = model.flows.filter((f) => order.includes(f.motion)).sort((a, b) => order.indexOf(a.motion) - order.indexOf(b.motion));
-  // then what is changing: the line moving away, and the plans
-  const plans = model.flows.filter((f) => !now.includes(f) && (f.def.movingTo || f.def.kind === 'plan'));
-  const fs = [...now, ...plans];
-  if (!fs.length) return null;
-  return (
-    <ul className="im-flist" data-testid="im-flist" aria-label="지금 흐르는 선과 계획">
-      {fs.map((f) => (
-        <li key={f.def.id} data-motion={f.motion} data-kind={f.def.kind} data-moving={f.def.movingTo ? '1' : '0'}>
-          <svg className="im-fs-line" viewBox="0 0 40 8" aria-hidden="true" data-motion={f.motion} data-kind={f.def.kind} data-moving={f.def.movingTo ? '1' : '0'}><path className="im-wt" d="M2 4H38" />{(f.motion === 'live' || f.motion === 'run') && <path className="im-wf" d="M2 4H38" />}</svg>
-          <span className="im-fr"><b>{f.def.short}</b> {nameOf(model, f.def.from)} → {nameOf(model, f.def.to)}{f.def.movingTo && <small> · {MOVING_SAY}</small>}</span>
-          <span className="im-fm">{f.def.kind === 'plan' ? '계획' : f.run ? runWord(f.run) : MOTION_SAY[f.motion]}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 /* ───────── the opened machine ───────── */
 
-const CARD_OF: Record<string, string | null> = { hdd: 'ib-backup', nas: 'ib-tailnet', s3: null, watch: 'ib-sec-aws' };
-
-function cardTargetOf(n: NodeLive): string | null {
-  return n.def.id in CARD_OF ? CARD_OF[n.def.id]! : n.def.live.kind === 'device' ? `ib-card-${n.def.live.slot}` : null;
-}
 
 
 /** 「오늘 04:00」 · 「내일 03:23」 · 「12/13 01:00」 — short enough for a table cell (Seoul time). */
@@ -784,227 +676,117 @@ export function when(iso: string | null, now: number): string {
   return `${Number(m)}/${Number(dd)} ${hm}`;
 }
 
-function DHead({ n, onClose, sub }: { n: NodeLive; onClose: () => void; sub?: string }) {
+function DHead({ n, onClose }: { n: NodeLive; onClose: () => void }) {
   return (
     <div className="im-dh">
-      <h3><Lampd lamp={n.lamp} />{n.def.name}</h3>
-      <p>{sub ?? n.def.role}</p>
+      <h3><Lampd lamp={n.lamp} />{n.def.name}{n.lamp !== 'ok' && n.word && <span className="im-w" data-lamp={n.lamp}>{n.word}</span>}</h3>
       <button type="button" className="im-x" onClick={onClose} aria-label="닫기">닫기</button>
     </div>
   );
 }
 
-function Detail(p: { n: NodeLive; model: InfraMapModel; now: number; onClose: () => void; onOpenCards: (target: string | null) => void }) {
-  const { n, onOpenCards } = p;
-  const card = cardTargetOf(n);
+/** owner 2026-12-08: the opened machine shows key numbers only — no sentences, no sources, no second copy of the map */
+function Detail(p: { n: NodeLive; model: InfraMapModel; now: number; onClose: () => void }) {
+  const { n } = p;
   const body = n.def.id === 'hdd' ? <HddBody {...p} /> : n.def.live.kind === 'llm' ? <LlmBody {...p} /> : n.def.live.kind === 'nas' ? <NasBody {...p} /> : <DeviceBody {...p} />;
   return (
     <div className="im-detail" data-testid="im-detail" data-lamp={n.lamp} role="region" aria-label={`${n.def.name} 자세히`}>
       <DHead n={n} onClose={p.onClose} />
       {body}
-      <SpecBlock n={n} />
-      {card !== null && <button type="button" className="im-cards" data-testid="im-open-cards" onClick={() => onOpenCards(card)}>상세 카드에서 보기</button>}
     </div>
   );
 }
 
-/** 사양 in full: what the box is, from a document — set apart from the measured values above it. */
-function SpecBlock({ n }: { n: NodeLive }) {
-  const s = n.def.spec;
-  if (!s) return null;
-  return (
-    <section className="im-dspec" data-testid="im-dspec">
-      <h4>사양 <small>{s.src.doc} {s.src.at} 기준 · 실측 아님</small></h4>
-      <dl>
-        {s.model && <div><dt>모델</dt><dd>{s.model}</dd></div>}
-        {s.parts.map((p) => <div key={p.k} data-pending={p.v ? '0' : '1'}><dt>{p.k}</dt><dd>{p.v ?? '확인 중'}</dd></div>)}
-      </dl>
-    </section>
-  );
-}
+const pctCell = (v: number | null) => (v === null ? '—' : <span className="im-use"><span className="im-mbar" aria-hidden="true"><i style={{ width: `${Math.max(1, Math.min(100, v))}%` }} /></span><b className="num">{Math.round(v)}%</b></span>);
 
-function Measured({ n, now }: { n: NodeLive; now: number }) {
-  return n.at ? <p className="im-src">실측 <time className="num" dateTime={n.at}>{stamp(n.at)}</time> ({relTime(n.at, now)})</p> : <p className="im-src" data-none="1">{n.why ?? '측정 안 됨'}</p>;
-}
-
-function DeviceBody({ n, model, now }: { n: NodeLive; model: InfraMapModel; now: number }) {
-  const flows = model.flows.filter((f) => f.def.from === n.def.id || f.def.to === n.def.id);
+function DeviceBody({ n, now }: { n: NodeLive; model: InfraMapModel; now: number }) {
   return (
-    <div className="im-dcols">
-      <div>
-        <h4>지금 재 본 값</h4>
-        <Measured n={n} now={now} />
-        {n.load && <Load l={n.load} lamp={n.lamp} />}
-        {n.figures.length > 0 && <dl className="im-dl">{n.figures.map((f) => <div key={f.k} data-hot={f.hot ? '1' : '0'}><dt>{f.k}</dt><dd className="num">{f.v}</dd></div>)}</dl>}
-        {n.rack && <dl className="im-dl">{n.rack.map((r) => <div key={r.id}><dt><Lampd lamp={r.lamp} />{r.name}</dt><dd className="num">{r.cpuPct === null ? '측정 안 됨' : `CPU ${Math.round(r.cpuPct)}%`}</dd></div>)}</dl>}
-        {n.issues.length > 0 && <ul className="im-dis">{n.issues.map((i) => <li key={i.say} data-tone={i.tone}>{i.say}</li>)}</ul>}
-      </div>
-      <div>
-        <h4>돌리는 것</h4>
-        <Runs n={n} />
-      </div>
-      <div>
-        <h4>오가는 흐름</h4>
-        {flows.length ? <ul className="im-dflows">{flows.map((f) => <FlowItem key={f.def.id} f={f} model={model} />)}</ul> : <p className="im-quiet">문서에 적힌 흐름이 없어요</p>}
-      </div>
+    <div className="im-dnums">
+      {n.load && <Load l={n.load} lamp={n.lamp} />}
+      {n.figures.length > 0 && <dl className="im-dl">{n.figures.map((f) => <div key={f.k} data-hot={f.hot ? '1' : '0'}><dt>{f.k}</dt><dd className="num">{f.v}</dd></div>)}</dl>}
+      {n.rack && <dl className="im-dl">{n.rack.map((r) => <div key={r.id}><dt><Lampd lamp={r.lamp} />{rackSlotName(r)}</dt><dd className="num">{r.data ? `${r.data.live ? '수신 중' : '끊김'} · ${when(r.data.lastAt, now)}` : r.cpuPct === null ? '—' : `CPU ${Math.round(r.cpuPct)}%`}</dd></div>)}</dl>}
+      {!n.load && !n.figures.length && !n.rack && <p className="im-src" data-none="1">—</p>}
     </div>
   );
 }
 
-function Runs({ n }: { n: NodeLive }) {
-  return (
-    <>
-      {n.def.runs.length ? (
-        <ul className="im-druns">{n.def.runs.map((r) => <li key={r.bot + r.what}><b>{r.bot}</b> {r.what}{r.paper && <em className="im-paper">PAPER ONLY</em>}</li>)}</ul>
-      ) : <p className="im-quiet">{n.def.id === 'han' || n.def.id === 'bswife' ? '실거래 엔진 — 허브는 상태만 읽고 손대지 않아요' : '이 장비에서 도는 봇 기록은 문서에 없어요'}</p>}
-      {n.def.note && <p className="im-quiet">{n.def.note}</p>}
-      <p className="im-quiet">담당 {n.def.owner.join(', ')} · 구성: {n.def.src.doc} {n.def.src.at}</p>
-    </>
-  );
-}
-
-/** The backup panel: two tables you can read down — each disk, each backup job — one fact per cell. The why sits folded. */
 function HddBody({ n, model, now }: { n: NodeLive; model: InfraMapModel; now: number }) {
   const jobs = model.flows.filter((f) => f.def.kind === 'backup' && f.run);
-  const flagged = jobs.filter((f) => f.lamp === 'warn' || f.lamp === 'bad');
-  const dest = (f: FlowLive) => (f.def.disk ? f.def.disk.replace('/mnt/', '').replace(/^t7$/, 'T7') : nameOf(model, f.def.to).replace(/ M4 Max$/, ''));
   return (
-    <>
-      <div className="im-hdd">
-        <section>
-          <h4>디스크 {n.at && <small>실측 {relTime(n.at, now)}</small>}</h4>
-          <table className="im-t" data-testid="im-disks">
-            <thead><tr><th>디스크</th><th data-c="opt">맡은 것</th><th>사용</th><th className="r">남음</th><th className="r" data-c="opt">파일 수</th><th>상태</th></tr></thead>
-            <tbody>
-              {(n.shelf ?? []).map((k) => (
-                <tr key={k.mount} data-lamp={k.lamp}>
-                  <td className="im-tn"><Lampd lamp={k.lamp} />{k.label}</td>
-                  <td data-c="opt" className="m">{k.role}</td>
-                  <td>{k.usedPct === null ? '—' : <span className="im-use"><span className="im-mbar" aria-hidden="true"><i style={{ width: `${Math.max(1, Math.min(100, k.usedPct))}%` }} /></span><b className="num">{Math.round(k.usedPct)}%</b></span>}</td>
-                  <td className="r num">{k.availGb === null ? '—' : gbs(k.availGb)}</td>
-                  <td className="r num" data-c="opt">{k.inodePct === null ? '—' : `${Math.round(k.inodePct)}%`}</td>
-                  <td className="im-st" data-lamp={k.lamp}>{k.lamp === 'ok' ? '정상' : k.say ?? (k.lamp === 'none' ? '측정 안 됨' : '확인')}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-        <section>
-          <h4>백업 작업 <small>시스템 실행 기록</small></h4>
-          <table className="im-t" data-testid="im-jobs">
-            <thead><tr><th>작업</th><th data-c="opt">어디로</th><th>마지막</th><th>결과</th><th>다음</th></tr></thead>
-            <tbody>
-              {jobs.map((f) => (
-                <tr key={f.def.id} data-lamp={f.lamp}>
-                  <td className="im-tn"><Lampd lamp={f.lamp} />{f.def.name}</td>
-                  <td data-c="opt" className="m">{dest(f)}</td>
-                  <td className="num">{when(f.run!.last, now)}</td>
-                  <td className="im-st" data-lamp={f.lamp}>{runWord(f.run!)}</td>
-                  <td className="num m">{when(f.run!.next, now)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      </div>
-      {flagged.length > 0 && (
-        <details className="im-more" data-testid="im-why-more">
-          <summary>확인할 것 {flagged.length}개 이유 보기</summary>
-          <ul>{flagged.map((f) => <li key={f.def.id}><b>{f.def.name}</b> {f.say}</li>)}</ul>
-          <p className="im-quiet">「코드 N」은 백업 스크립트가 0이 아닌 값으로 끝났다는 뜻이에요. 시스템이 성공으로 기록했어도 일부 파일이 빠졌을 수 있어요.</p>
-        </details>
+    <div className="im-hdd">
+      <table className="im-t" data-testid="im-disks">
+        <thead><tr><th>디스크</th><th>사용</th><th className="r">남음</th></tr></thead>
+        <tbody>
+          {(n.shelf ?? []).map((k) => (
+            <tr key={k.mount} data-lamp={k.lamp}>
+              <td className="im-tn"><Lampd lamp={k.lamp} />{k.label}</td>
+              <td>{pctCell(k.usedPct)}</td>
+              <td className="r num">{k.availGb === null ? '—' : gbs(k.availGb)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {jobs.length > 0 && (
+        <table className="im-t" data-testid="im-jobs">
+          <thead><tr><th>백업</th><th>마지막</th><th>결과</th></tr></thead>
+          <tbody>
+            {jobs.map((f) => (
+              <tr key={f.def.id} data-lamp={f.lamp}>
+                <td className="im-tn"><Lampd lamp={f.lamp} />{f.def.name}</td>
+                <td className="num">{when(f.run!.last, now)}</td>
+                <td className="im-st" data-lamp={f.lamp}>{runWord(f.run!)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
-      <p className="im-quiet">디스크 용량·실행 기록은 실측 · 디스크가 맡은 것은 {n.def.src.doc} {n.def.src.at} · 담당 {n.def.owner.join(', ')}</p>
-    </>
+    </div>
   );
 }
 
-const ctxText = (n: number | null) => (n === null ? '—' : `${Math.round(n / 1024)}K`);
-const countText = (n: number | null) => (n === null ? '—' : n >= 1e8 ? `${(n / 1e8).toFixed(1)}억` : n >= 1e4 ? `${(n / 1e4).toFixed(1)}만` : String(Math.round(n)));
-
-function Blind({ n }: { n: NodeLive }) {
-  return n.blind ? <p className="im-src" data-none="1">{n.blind}</p> : null;
-}
-
-/** EVO: the two model servers side by side in one table, the honest speed, and what this server cannot see. */
-function LlmBody({ n, now }: { n: NodeLive; model: InfraMapModel; now: number }) {
+function LlmBody({ n }: { n: NodeLive; model: InfraMapModel; now: number }) {
   const rows = n.llm ?? [];
-  return (
-    <>
-      <Measured n={n} now={now} />
-      {rows.length > 0 && (
-        <table className="im-t" data-testid="im-llm">
-          <thead><tr><th>모델</th><th>상태</th><th className="r">슬롯 (생성 중/전체)</th><th className="r" data-c="opt">컨텍스트</th><th className="r">속도 (토큰/초)</th><th className="r" data-c="opt">지금까지 만든 토큰</th></tr></thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.name} data-lamp={r.lamp}>
-                <td className="im-tn"><Lampd lamp={r.lamp} />{r.name}</td>
-                <td className="im-st" data-lamp={r.lamp}>{r.up ? '응답' : r.error ?? '응답 없음'}</td>
-                <td className="r num">{r.up && r.slots !== null ? slotText(r) : '—'}{r.deferred ? <small> 대기 {r.deferred}</small> : null}</td>
-                <td className="r num" data-c="opt">{r.up ? ctxText(r.ctx) : '—'}</td>
-                <td className="r num">{!r.up ? '—' : r.busy && r.nowPerS !== null ? <><b>{perS(r.nowPerS)}</b> <small>지금</small></> : r.avgPerS !== null ? <><b>{perS(r.avgPerS)}</b> <small>누적 평균</small></> : '—'}</td>
-                <td className="r num" data-c="opt">{r.up ? countText(r.outTotal) : '—'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {rows.length > 0 && <p className="im-quiet">누적 평균 = 서버가 켜진 뒤 만든 토큰 ÷ 생성에 쓴 시간. 지금 속도는 생성 중일 때만 보여요. 모델에 일을 시키지 않고 상태만 읽어요.</p>}
-      <Blind n={n} />
-      <Runs n={n} />
-    </>
-  );
+  return rows.length ? (
+    <table className="im-t" data-testid="im-llm">
+      <thead><tr><th>모델</th><th className="r">슬롯</th><th className="r">토큰/초</th></tr></thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.name} data-lamp={r.lamp}>
+            <td className="im-tn"><Lampd lamp={r.lamp} />{r.name}</td>
+            <td className="r num">{r.up && r.slots !== null ? `${r.busy ?? 0}/${r.slots}` : '—'}</td>
+            <td className="r num">{!r.up ? '—' : r.busy && r.nowPerS !== null ? perS(r.nowPerS) : r.avgPerS !== null ? perS(r.avgPerS) : '—'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  ) : <p className="im-src" data-none="1">—</p>;
 }
 
-/** NAS: each mounted share as a table row; nothing mounted = the calm 연결 전 state. */
-function NasBody({ n, model, now }: { n: NodeLive; model: InfraMapModel; now: number }) {
+function NasBody({ n }: { n: NodeLive; model: InfraMapModel; now: number }) {
   const rows = n.nas ?? [];
-  const plans = model.flows.filter((f) => f.def.to === n.def.id && f.def.kind === 'plan');
-  return (
-    <>
-      <Measured n={n} now={now} />
-      {rows.length > 0 ? (
-        <table className="im-t" data-testid="im-nas">
-          <thead><tr><th>공유</th><th className="r" data-c="opt">용량</th><th>사용</th><th className="r">남음</th><th className="r" data-c="opt">파일 수</th><th>상태</th></tr></thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.name} data-lamp={r.lamp}>
-                <td className="im-tn"><Lampd lamp={r.lamp} />{r.label}</td>
-                <td className="r num" data-c="opt">{r.sizeGb === null ? '—' : gbs(r.sizeGb)}</td>
-                <td>{r.usedPct === null ? '—' : <span className="im-use"><span className="im-mbar" aria-hidden="true"><i style={{ width: `${Math.max(1, Math.min(100, r.usedPct))}%` }} /></span><b className="num">{Math.round(r.usedPct)}%</b></span>}</td>
-                <td className="r num">{r.availGb === null ? '—' : gbs(r.availGb)}</td>
-                <td className="r num" data-c="opt">{r.inodePct === null ? '—' : `${Math.round(r.inodePct)}%`}</td>
-                <td className="im-st" data-lamp={r.lamp}>{r.lamp === 'ok' ? '정상' : r.say}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : n.nas ? <p className="im-quiet">리눅스에 NAS 공유를 연결하면 공유마다 용량·사용률·남은 양이 여기에 자동으로 나타나요.</p> : null}
-      <Blind n={n} />
-      {plans.length > 0 && (
-        <section className="im-plans" data-testid="im-nas-plans">
-          <h4>이 NAS로 올 것 <small>계획</small></h4>
-          <ul>{plans.map((f) => <li key={f.def.id} data-flow={f.def.id}><b>{f.def.short}</b> {f.def.say} <small>{f.def.src.doc} {f.def.src.at}</small></li>)}</ul>
-        </section>
-      )}
-      <Runs n={n} />
-    </>
-  );
+  return rows.length ? (
+    <table className="im-t" data-testid="im-nas">
+      <thead><tr><th>공유</th><th>사용</th><th className="r">남음</th></tr></thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.name} data-lamp={r.lamp}>
+            <td className="im-tn"><Lampd lamp={r.lamp} />{r.label}</td>
+            <td>{pctCell(r.usedPct)}</td>
+            <td className="r num">{r.availGb === null ? '—' : gbs(r.availGb)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  ) : <p className="im-src" data-none="1">—</p>;
 }
 
 function VercelDetail({ v, onClose }: { v: VercelDef; onClose: () => void }) {
   return (
     <div className="im-detail" data-testid="im-detail" data-lamp="none" role="region" aria-label={`${v.name} 자세히`}>
       <div className="im-dh">
-        <h3><Lampd lamp="none" />{v.name}</h3>
-        <p>{v.what} · 담당 {v.owner}</p>
+        <h3><Lampd lamp={v.broken ? 'warn' : 'none'} />{v.name}{v.broken && <span className="im-w" data-lamp="warn">끊김?</span>}</h3>
         <button type="button" className="im-x" onClick={onClose} aria-label="닫기">닫기</button>
       </div>
-      <p className="im-src" data-none={v.id === 'trading-research-desk' && !v.broken && v.depSay.includes('정상') ? undefined : '1'}>
-        {v.id === 'trading-research-desk' ? v.depSay : '배포 상태는 측정 안 됨 — 허브에 Vercel 연결이 없어요'}
-      </p>
-      {v.id !== 'trading-research-desk' && <p className="im-quiet">{v.depSay} (구성: 인프라 정리안 12/7 08:45)</p>}
-      {v.id === 'trading-research-desk' && <p className="im-quiet">Vercel 배포 상태는 측정 안 함 — 리눅스 프록시만 실측해요 (구성: 인프라 정리안 12/7 08:45)</p>}
     </div>
   );
 }
@@ -1012,42 +794,6 @@ function VercelDetail({ v, onClose }: { v: VercelDef; onClose: () => void }) {
 function nameOf(model: InfraMapModel, id: string): string {
   if (id.startsWith('vercel:')) return id.slice(7);
   return model.nodes.find((n) => n.def.id === id)?.def.name ?? id;
-}
-
-function FlowItem({ f, model }: { f: FlowLive; model: InfraMapModel }) {
-  return (
-    <li data-lamp={f.lamp} data-kind={f.def.kind}>
-      <span className="im-fk"><i data-k={f.def.kind} aria-hidden="true" />{KIND_SAY[f.def.kind]}</span>
-      <span className="im-fr">{nameOf(model, f.def.from)} → {nameOf(model, f.def.to)}</span>
-      <span className="im-fs">{f.def.say}{f.def.movingTo && <em className="im-moving"> {MOVING_SAY}</em>}</span>
-      <span className="im-fl" data-lamp={f.lamp}>{f.say}<small>{f.basis === 'live' ? ' · 실측' : ` · ${f.def.src.doc} ${f.def.src.at}`}</small></span>
-    </li>
-  );
-}
-
-/** Every line on the map as a sentence — the whole map on a phone, where the lines are not drawn. Folded: the headline and
- * the plates already say what is wrong. */
-function Ledger({ flows, model, sel, onPick }: { flows: FlowLive[]; model: InfraMapModel; sel: string | null; onPick: (id: string) => void }) {
-  const groups: [string, FlowLive[]][] = [
-    ['데이터·의존', flows.filter((f) => f.def.kind === 'feed' || f.def.kind === 'depends' || f.def.kind === 'move')],
-    ['백업', flows.filter((f) => f.def.kind === 'backup' || f.def.kind === 'plan')],
-  ];
-  const hot = flows.filter((f) => f.lamp === 'warn' || f.lamp === 'bad').length;
-  return (
-    <details className="im-ledger" data-testid="im-ledger">
-      <summary>데이터·백업 흐름 {flows.length}개{hot ? <b> · 확인할 것 {hot}개</b> : ''}</summary>
-      <div className="im-lg">
-        {groups.map(([t, fs]) => (
-          <div key={t}>
-            <h4>{t}</h4>
-            <ul className="im-dflows">{fs.map((f) => <FlowItem key={f.def.id} f={f} model={model} />)}</ul>
-          </div>
-        ))}
-      </div>
-      {sel === null && <p className="im-quiet">장비를 누르면 그 장비로 오가는 흐름만 굵게 보여요.</p>}
-      {sel !== null && <p className="im-quiet"><button type="button" className="im-link" onClick={() => onPick(sel)}>선택 해제</button></p>}
-    </details>
-  );
 }
 
 /* ───────── the wires ───────── */

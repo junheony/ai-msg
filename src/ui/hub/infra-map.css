@@ -800,3 +800,30 @@
 .im-tstat-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .im-tstat-k { flex: none; color: var(--fg); }
 .im-tstat .im-tj { text-align: left; white-space: nowrap; }
+
+/* owner 2026-12-08 (overview-clean): the head is a title + troubled names + read time; the rack slots are one dot + name each */
+.im-hot { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 8px; }
+.im-hot button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line-strong); font-size: var(--fs-sm); color: var(--fg-strong); white-space: nowrap; }
+.im-hot button b { font-weight: 600; }
+.im-hot button[data-tone="warn"] b { color: var(--warn); }
+.im-hot button[data-tone="bad"] b { color: var(--danger); }
+.im-hot button:focus-visible { box-shadow: var(--focus); }
+.im-slots > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.im-dw { font-weight: 600; }
+.im-dw[data-lamp="ok"] { color: var(--ok); }
+.im-dw[data-lamp="bad"] { color: var(--danger); }
+.im-dnums { display: grid; gap: 10px; }
+.im-hdd { display: grid; gap: 14px; }
+/* owner 2026-12-08 pixel pass: the map's box grows with what it holds (the old 560px cap let the Vercel row and the shelf
+   spill over the border onto the next section); one section gap below it like every other overview block */
+.im-stage, .im-in-sheet .im-stage { max-height: none; }
+@media (min-width: 1280px) { .im-stage { max-height: none; } }
+.im { margin: 0; }
+.im-board-c { padding-bottom: 16px; }
+.im-board-c .im-vgroup { padding: 8px 12px 10px; }
+.im-head { align-items: center; }
+.im-say { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.im-say .im-h { margin: 0; }
+/* the head reads on one line: 인프라 · troubled names · read time (beats the older grid passes above) */
+.im .im-stage .im-say { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.im .im-stage .im-say > .im-when, .im .im-stage .im-say > .im-chipline { margin: 0; }

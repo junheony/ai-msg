@@ -114,7 +114,7 @@ describe('MSG hub shell', () => {
     expect(overview.querySelectorAll('.om-bot button').length).toBe(9);
     expect(overview.querySelector('[data-leak="alert:ops"]')).toBeTruthy();
     expect(hubFetches()).toBe(0);
-    expect(screen.getByText(/변화가 있을 때마다 바로/)).toBeTruthy();
+    expect(screen.getByTestId('hub-overview').getAttribute('data-refresh')).toBe('push');
     const sum = screen.getByRole('status', { name: '상태 요약' });
     expect(sum.textContent).toContain('정상 5');
     expect(sum.textContent).toContain('주의 1');
@@ -145,7 +145,7 @@ describe('MSG hub shell', () => {
     await waitFor(() => expect(hubFetches()).toBe(1));
     await waitFor(() => expect(overview.querySelector('[data-leak="alert:ops"]')).toBeTruthy());
     expect(overview.querySelectorAll('.om-bot button').length).toBe(9);
-    expect(screen.getByText('15초마다 확인')).toBeTruthy();
+    expect(screen.getByTestId('hub-overview').getAttribute('data-refresh')).toBe('poll');
     expect(sock.frames.some((f) => f.type === 'hub_watch')).toBe(false);
   });
 

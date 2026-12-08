@@ -20,6 +20,10 @@
   --chart-line: #4A5F8F; /* 지도 연결선·고리 보조선: 글자에는 쓰지 않는 차트 중립색 */
   --chart-mute: #5A6E9C; /* 기록 없는 칸 외곽선·여유 게이지 */
   --gauge-track: #263C70; --gauge-ok: #34D399; --gauge-warn: #FFC247; --gauge-warn-soft: color-mix(in srgb, var(--gauge-warn) 18%, transparent); --gauge-warn-fill: #4A3811; --gauge-bad: #FF6B6B;
+  /* 기록 잔디 세 단계 (game.css): 회색 대신 초록을 패널에 섞은 단계색 */
+  --heat-1: color-mix(in srgb, var(--ok) 28%, var(--panel));
+  --heat-2: color-mix(in srgb, var(--ok) 52%, var(--panel));
+  --heat-3: color-mix(in srgb, var(--ok) 78%, var(--panel));
   --hub-ok: var(--ok); --hub-warn: var(--warn); --hub-bad: var(--danger); --hub-info: var(--link);
   --hub-ok-soft: rgba(52, 211, 153, .14); --hub-warn-soft: rgba(255, 176, 32, .14); --hub-bad-soft: rgba(255, 107, 107, .14); --hub-info-soft: rgba(91, 157, 255, .14);
   /* 사용량 창 (오너 12/8 "회색 쓰지 말라니깐" · 색감): 막대는 신호등이 아니라 브랜드 파랑 → 청록, 주황 호박, 산호 순으로 한 계열 */
