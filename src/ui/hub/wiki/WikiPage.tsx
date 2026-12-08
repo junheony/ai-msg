@@ -198,7 +198,11 @@ function DocView({ api, path, index, now, go }: { api: WikiApi; path: string; in
   );
 }
 
-function SearchView({ api, q, go, now }: { api: WikiApi; q: string; go: (r: WikiRoute) => void; now: number }) {
+function SearchView({ api, q, go, now, docs }: { api: WikiApi; q: string; go: (r: WikiRoute) => void; now: number; docs: WikiDocMeta[] }) {
+  const whenOf = (path: string): string => {
+    const d = docs.find((x) => x.path === path);
+    return d ? (d.updated ? agoLabel(`${d.updated}T12:00:00+09:00`, now) : agoLabel(d.mtime, now)) : '';
+  };
   const [res, setRes] = useState<WikiSearch | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -214,7 +218,7 @@ function SearchView({ api, q, go, now }: { api: WikiApi; q: string; go: (r: Wiki
     <>
       <p className="wk-count" role="status">{res.total > res.hits.length ? `맞는 문서가 ${res.total}건이에요. 위쪽 ${res.hits.length}건만 보여주니, 더 좁히려면 검색어를 늘려 주세요.` : `맞는 문서가 ${res.total}건이에요.`}</p>
       <ul className="wk-list" data-testid="wiki-hits">
-        {res.hits.map((h) => <DocRow key={h.path} d={h} q={q} at={agoLabel(h.mtime, now)} folder={folderLabel(viewOf(h.path))} onOpen={(p) => go({ k: 'doc', path: p })} />)}
+        {res.hits.map((h) => <DocRow key={h.path} d={h} q={q} at={whenOf(h.path)} folder={folderLabel(viewOf(h.path))} onOpen={(p) => go({ k: 'doc', path: p })} />)}
       </ul>
     </>
   );
@@ -250,7 +254,7 @@ function WikiBody({ api, now }: { api: WikiApi; now: number }) {
             </>
           );
         })()}
-        {route.k === 'q' && <><h2 className="wk-h">검색 결과</h2><SearchView api={api} q={route.q} go={go} now={now} /></>}
+        {route.k === 'q' && <><h2 className="wk-h">검색 결과</h2><SearchView api={api} q={route.q} go={go} now={now} docs={index.docs} /></>}
         {inDoc && <DocView api={api} path={route.path} index={index} now={now} go={go} />}
       </main>
     </div>
