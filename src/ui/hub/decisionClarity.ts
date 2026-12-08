@@ -120,12 +120,36 @@ function firstSentences(s: string, n = 2, max = 170): string {
 }
 
 /** 제목에서 "정하실 일:" 같은 앞머리와 끝의 "승인" 을 뗀 것. */
+/** 에이전트 영어 제목 「Merge hitrun-20261115」 은 날짜가 지워지면 「Merge」 한 낱말만 남는다 → 한국어 문장으로 */
+function engTitleWords(t: string): string {
+  const m = /^(Merge|Deploy|Restart)\s+(.+)$/i.exec(t.trim());
+  if (!m) return t;
+  const what = branchWords(m[2]!.trim()).replace(/ 브랜치$/, '');
+  const verb = m[1]!.toLowerCase();
+  if (verb === 'merge') return `${what} 변경 머지`;
+  if (verb === 'deploy') return `${what} 배포`;
+  return `${what} 재시작`;
+}
+
 function bareTitle(a: ApprovalItem): string {
-  const t = clean(a.humanTitle || a.title)
+  const t = engTitleWords(clean(a.humanTitle || a.title))
     .replace(/^(?:확인 필요|정하실 일|승인 요청)\s*[:：]\s*/, '')
     .replace(/\s*[—–-]\s*어떻게 할지 정해 주세요\s*$/, '')
     .replace(/\s*승인\s*$/, '');
   return t;
+}
+
+/** 브랜치 이름을 사람이 읽는 낱말로: fix/entry-cards-1115 → entry cards (오너 화면 글자 검사가 슬러그·날짜를 지운다) */
+function branchWords(b: string): string {
+  const tail = b.split('/').filter(Boolean).pop() ?? b;
+  const w = jobWords(tail).replace(/\b[0-9a-f]{7,}\b/g, '').replace(/\s+/g, ' ').trim();
+  return w ? `${w} 브랜치` : '이 변경';
+}
+
+/** 「머지 승인 필요: fix/entry-cards-1115」 처럼 제목에만 있는 브랜치 이름 */
+function branchInTitle(t: string): string | null {
+  const m = /(?:^|[\s:：(\[])((?:feat|fix|chore|grok|codex|claude|hotfix|release|refactor|docs|test)\/[A-Za-z0-9._\-/]+)/.exec(t);
+  return m ? m[1]!.replace(/[.,)\]]+$/, '') : null;
 }
 
 export function clarityOf(a: ApprovalItem): DecisionLine {
@@ -135,7 +159,7 @@ export function clarityOf(a: ApprovalItem): DecisionLine {
   const tab = modeLabel(a.mode) || a.mode;
   const loop = loopItemsOf(detail);
   const stalled = stalledJobsOf(detail);
-  const branch = a.git?.head ?? b.branch ?? null;
+  const branch = a.git?.head ?? b.branch ?? branchInTitle(a.humanTitle || a.title);
 
   // ── 무슨 일인지
   let what: string;
@@ -218,7 +242,7 @@ export function clarityOf(a: ApprovalItem): DecisionLine {
   } else {
     kind = 'approve';
     if (loop.length) label = `다음 작업 ${loop.length}건 진행 승인`;
-    else if (branch && (share === '머지' || a.kind === 'pr-merge')) label = `${clip(branch, 34)} 머지 승인`;
+    else if (branch && (share === '머지' || a.kind === 'pr-merge')) label = `${clip(branchWords(branch), 34)} 머지 승인`;
     else if (subject) label = `${clip(subject, 30)} ${share === '머지' || a.kind === 'pr-merge' ? '머지 승인' : share === '배포' || a.kind === 'deploy' ? '배포 승인' : '승인'}`;
     else label = `${clip(bareTitle(a), 30)} 승인`;
   }

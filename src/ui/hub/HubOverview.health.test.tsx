@@ -61,8 +61,10 @@ describe('서버 상태 (헬스 워치)', () => {
     const line = within(g).getByTestId('gl-health');
     expect(line.textContent).toContain('서버 정상');
     expect(line.textContent).not.toContain('모두 정상이에요');
-    const rows = within(g).getByTestId('gl-decide').querySelectorAll('[data-decide]');
-    expect(within(g).getByTestId('gl-health-tally').textContent).toBe(`자동 처리(24시간) 1건 · 남은 승인 ${rows.length}건 · 오래 기다린 것 1건`);
+    // 오너 12/8 22:12: 결정 목록은 하나, 위에 급한 3건만 — 전체 수는 목록 머리에
+    const list = within(g).getByTestId('decision-list');
+    expect(list.querySelectorAll('li.dl-item').length).toBeLessThanOrEqual(3);
+    expect(within(g).getByTestId('gl-health-tally').textContent).toMatch(/^자동 처리\(24시간\) 1건 · 남은 승인 \d+건 · 오래 기다린 것 1건$/);
     // the decisions stay right under the headline; the server line comes after them
     expect(screen.getByTestId('gl-say').parentElement!.nextElementSibling).toBe(screen.getByTestId('gl-decide'));
     expect(within(g).getByTestId('gl-decide').compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
