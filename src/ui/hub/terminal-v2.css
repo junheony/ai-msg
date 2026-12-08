@@ -1,0 +1,143 @@
+/* MSG 터미널: 최근 대화가 보이는 목록과 넓은 읽기 면. 기존 잉크 토큰/R4 기능을 유지한다. */
+:root:root .app[data-terminal] { --terminal-read: 960px; }
+
+:root:root .app[data-terminal] .sidebar-head { min-height: 52px; padding: 4px 4px 8px; }
+:root:root .app[data-terminal] .sidebar-brand { color: var(--fg-strong); font-size: max(15px, calc(16px * var(--r4-s))); }
+:root:root .app[data-terminal] .sidebar .project-head { padding: 16px 12px 8px; }
+:root:root .app[data-terminal] .sidebar .project-name { font-size: max(12px, calc(13px * var(--r4-s))); font-weight: 500; color: var(--muted); }
+:root:root .app[data-terminal] .sidebar .session-title { font-size: max(14px, calc(15px * var(--r4-s))); line-height: 1.45; font-weight: 500; letter-spacing: 0; }
+:root:root .app[data-terminal] .sidebar .session-meta { font-size: max(12px, calc(13px * var(--r4-s))); line-height: 1.5; }
+:root:root .app[data-terminal] .sidebar .row-text { gap: 4px; }
+:root:root .app[data-terminal] .sidebar li.session-item { min-height: 64px; border-radius: 8px; }
+:root:root .app[data-terminal] .sidebar li.session-item .row-open { min-height: 64px; padding: 10px 12px; }
+:root:root .app[data-terminal] .sidebar li.session-item.active { background: var(--selected); box-shadow: inset 3px 0 var(--accent); }
+:root:root .app[data-terminal] .sidebar li.session-item.active .session-title { font-weight: 600; }
+:root:root .app[data-terminal] .sidebar li.session-item .row-side { bottom: 12px; }
+:root:root .app[data-terminal] .sidebar li.session-item:not(:has(.session-meta)) .session-title { padding-right: 64px; }
+:root:root .app[data-terminal] .sidebar li.session-item:not(:has(.session-meta)) .row-side { top: 50%; bottom: auto; transform: translateY(-50%); }
+:root:root .app[data-terminal] .sidebar .pinned-toggle {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: calc(100% - 16px); min-height: 36px; margin: 4px 8px 8px; padding: 8px 12px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--accent); font: inherit; font-size: max(12px, calc(13px * var(--r4-s))); text-align: left; cursor: pointer;
+}
+:root:root .app[data-terminal] .sidebar .pinned-toggle:hover { background: var(--hover); color: var(--fg-strong); }
+:root:root .app[data-terminal] .sidebar .pinned-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* The header has its own breathing room; the transcript starts below it. */
+:root:root .app[data-terminal] .pane-head:not(.in-topbar) { min-height: 64px; padding: 12px 24px; border-bottom: 1px solid var(--line); }
+:root:root .app[data-terminal] .pane-head .head-chip { min-height: 36px; padding: 4px 12px; font-size: max(16px, calc(18px * var(--r4-s))); }
+:root:root .app[data-terminal] .pane-head .head-chip-wrap { max-width: min(100%, var(--terminal-read)); }
+:root:root .app[data-terminal] .chat .chat-body { padding: 24px 32px 40px; mask-image: none; }
+:root:root .app[data-terminal] .chat .chat-body > :is(.msg, .msg-time, .session-link, .retry, .permission-card, .question-card, .task-cards, .chat-empty, .chat-loading) { max-width: var(--terminal-read); }
+:root:root .app[data-terminal] .chat .chat-body > .msg.user { width: auto; max-width: min(80%, 672px); margin-right: max(0px, calc((100% - var(--terminal-read)) / 2)); }
+:root:root .app[data-terminal] .chat .msg.user pre { max-width: 100%; }
+:root:root .app[data-terminal] .chat .msg.assistant { max-width: var(--terminal-read); }
+:root:root .app[data-terminal] .chat .msg.assistant > .markdown { font-size: max(16px, calc(17px * var(--r4-s))); line-height: 1.75; overflow-wrap: anywhere; }
+:root:root .app[data-terminal] .chat .msg.assistant > .markdown > * + * { margin-top: 16px; }
+:root:root .app[data-terminal] .chat .msg.assistant > .markdown > :is(p, ul, ol) + :is(p, ul, ol) { margin-top: 16px; }
+:root:root .app[data-terminal] .chat .msg.assistant > .markdown :is(h1, h2, h3, h4) { margin: 24px 0 12px; line-height: 1.4; font-weight: 600; color: var(--fg-strong); }
+:root:root .app[data-terminal] .chat .msg.assistant > .markdown :is(h1, h2, h3, h4):first-child { margin-top: 0; }
+:root:root .app[data-terminal] .chat .markdown h1 { font-size: max(22px, calc(24px * var(--r4-s))); }
+:root:root .app[data-terminal] .chat .markdown h2 { font-size: max(20px, calc(22px * var(--r4-s))); }
+:root:root .app[data-terminal] .chat .markdown :is(h3, h4) { font-size: max(18px, calc(19px * var(--r4-s))); }
+:root:root .app[data-terminal] .chat .markdown li + li { margin-top: 8px; }
+:root:root .app[data-terminal] .chat .markdown :is(th, td) { padding: 12px 16px; font-size: max(14px, calc(15px * var(--r4-s))); line-height: 1.6; }
+:root:root .app[data-terminal] .chat .markdown th { background: var(--panel); font-weight: 600; color: var(--fg-strong); }
+:root:root .app[data-terminal] .chat .markdown .md-table { max-width: 100%; }
+:root:root .app[data-terminal] .chat .code-block pre { font-size: max(13px, calc(14px * var(--r4-s))); line-height: 1.65; }
+:root:root .app[data-terminal] .chat .composer-wrap { padding: 12px 32px 16px; }
+:root:root .app[data-terminal] .chat .composer-wrap > * { max-width: var(--terminal-read); }
+:root:root .app[data-terminal] .chat .composer-wrap::before { content: none; }
+:root:root .app[data-terminal] :is(.chat, .newchat) .composer { border-radius: 16px; border-color: var(--line-strong); }
+:root:root .app[data-terminal] .newchat-inner { max-width: var(--terminal-read); }
+
+@media (min-width: 721px) and (max-width: 1100px) {
+  :root:root .app[data-terminal] .shell-main:has(> .drawer-show) .pane-head { padding-left: 56px; }
+  :root:root .app[data-terminal] .drawer-show { top: 16px; }
+}
+@media (max-width: 720px) {
+  :root:root .app[data-terminal] .chat .chat-body { padding: 20px 16px 32px; gap: 28px; }
+  :root:root .app[data-terminal] .chat .msg.assistant > .markdown { font-size: max(16px, calc(16px * var(--r4-s))); line-height: 1.7; }
+  :root:root .app[data-terminal] .chat .chat-body > .msg.user { max-width: 88%; margin-right: 0; }
+  :root:root .app[data-terminal] .chat .composer-wrap { padding: 8px 12px 12px; }
+  :root:root .app[data-terminal] .pane-head.in-topbar .head-chip { padding-inline: 4px; font-size: 16px; }
+  :root:root .app[data-terminal] .sidebar .pinned-toggle { min-height: 44px; }
+  :root:root .app[data-terminal] .chat .markdown :is(th, td) { padding: 10px 12px; }
+}
+
+/* The search input must shrink inside the session column instead of giving it a horizontal scroll range. */
+:root:root .app[data-terminal] .sidebar-search-row .sidebar-search { min-width: 0; }
+:root:root .app[data-terminal] .sidebar-search input { width: 0; }
+
+/* Round 3: keep the hub's ink palette. The raised transcript separates reading from the session index. */
+:root:root .app[data-terminal] :is(.chat, .newchat, .pane-head) {
+  color-scheme: dark;
+  background: var(--panel); color: var(--fg);
+}
+:root:root .app[data-terminal] .pane-head:not(.in-topbar) { min-height: 76px; padding-inline: 32px; }
+:root:root .app[data-terminal] .pane-head .head-chip { border: 0; padding-left: 0; font-size: max(20px, calc(22px * var(--r4-s))); }
+:root:root .app[data-terminal] .chat .chat-body { padding-top: 28px; }
+:root:root .app[data-terminal] .chat .markdown :is(strong, th) { color: var(--fg-strong); }
+:root:root .app[data-terminal] .chat .markdown th { background: var(--bg-raised); }
+:root:root .app[data-terminal] .chat .markdown :is(td, th) { border-color: var(--line); }
+:root:root .app[data-terminal] .chat .markdown a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+:root:root .app[data-terminal] .chat .code-block:not(.prose-block) { background: var(--code-bg); color: var(--code-fg); }
+:root:root .app[data-terminal] .chat .code-block:not(.prose-block) :is(.code-lang, .code-copy) { color: var(--code-fg); }
+:root:root .app[data-terminal] :is(.chat, .newchat) .composer { background: var(--bg-raised); border-color: var(--line); border-radius: 12px; box-shadow: none; }
+:root:root .app[data-terminal] :is(.chat, .newchat) .composer textarea { color: var(--fg); }
+:root:root .app[data-terminal] :is(.chat, .newchat) .composer textarea::placeholder { color: var(--muted); opacity: 1; }
+:root:root .app[data-terminal] .chat .auto-approve-toggle { color: var(--accent); border-color: var(--accent); }
+:root:root .app[data-terminal] .chat .composer-wrap { padding-top: 16px; background: var(--panel); border-top: 1px solid var(--line); }
+:root:root .app[data-terminal] .newchat { padding: 32px; }
+:root:root .app[data-terminal] .newchat-inner { width: 100%; max-width: 800px; gap: 24px; }
+:root:root .app[data-terminal] .newchat .newchat-greeting { justify-content: flex-start; font-size: max(24px, calc(28px * var(--r4-s))); }
+:root:root .app[data-terminal] .newchat .newchat-quick { justify-content: flex-start; }
+:root:root .app[data-terminal] .newchat .newchat-quick-btn { border-color: var(--line); border-radius: 6px; }
+:root:root .app[data-terminal] .sidebar-head { padding: 8px 8px 16px; }
+:root:root .app[data-terminal] .sidebar .project-head { padding-top: 20px; }
+:root:root .app[data-terminal] .sidebar .session-title {
+  display: block;
+  white-space: normal; overflow-wrap: anywhere; padding-right: 0;
+}
+:root:root .app[data-terminal] .sidebar li.session-item { margin-block: 4px; }
+:root:root .app[data-terminal] .sidebar li.session-item .row-open { padding: 12px 12px 32px; align-items: flex-start; min-height: 76px; }
+:root:root .app[data-terminal] .sidebar li.session-item:not(:has(.session-meta)) .session-title { padding-right: 0; }
+:root:root .app[data-terminal] .sidebar li.session-item .row-side,
+:root:root .app[data-terminal] .sidebar li.session-item:not(:has(.session-meta)) .row-side { top: auto; bottom: 10px; transform: none; }
+:root:root .app[data-terminal] .sidebar .row-time { color: var(--fg); font-size: 12px; }
+:root:root .app[data-terminal] .sidebar .session-meta { color: var(--fg); font-size: 12px; }
+:root:root .app[data-terminal] .sidebar li.session-item:has(.row-side) .session-meta { padding-right: 0; }
+:root:root .app[data-terminal] .sidebar .session-item:not(:has(.row-avatar)) .row-avatar-pick { left: auto; right: 44px; top: auto; bottom: 4px; transform: none; }
+:root:root .app[data-terminal] .sidebar .session-item:not(:has(.row-avatar)) .row-avatar-pick::after { content: '+'; color: var(--fg); font-size: 16px; }
+:root:root .app[data-terminal] .sidebar .session-item:not(:hover):not(:focus-within):not([data-revealed]) .row-avatar-pick { opacity: 0; pointer-events: none; }
+:root:root .app[data-terminal] .sidebar .pinned-toggle { color: var(--fg); border: 1px solid var(--line-strong); margin-top: 8px; }
+:root:root .app[data-terminal] .sidebar-search-row { display: grid; grid-template-columns: minmax(0, 1fr) 52px; gap: 8px; padding: 0 4px; }
+:root:root .app[data-terminal] .sidebar-search-row .sidebar-search { width: 100%; box-sizing: border-box; }
+:root:root .app[data-terminal] .sidebar-search-row > .icon-btn { width: 52px; min-width: 52px; padding: 0 8px; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; }
+@media (min-width: 1101px) {
+  :root:root .app[data-terminal] .sidebar-wrap:not(.drawer):not(.hidden) .sidebar { width: 304px; }
+}
+@media (max-width: 720px) {
+  :root:root .app[data-terminal] .newchat { padding: 24px 16px; }
+  :root:root .app[data-terminal] .newchat .newchat-greeting { font-size: 24px; }
+  :root:root .app[data-terminal] .pane-head.in-topbar { border-radius: 6px; padding-inline: 8px; }
+  :root:root .app[data-terminal] .chat .composer-wrap { padding-top: 8px; }
+}
+
+:root:root .app[data-terminal] :is(.chat, .newchat) .composer .send:not(:disabled) { color: var(--accent-fg); }
+:root:root .app[data-terminal] :is(.chat, .newchat) .session-sheet .pick { color: var(--fg); }
+
+/* Search metadata owns a line: a long title must not squeeze its author and time offscreen. */
+:root:root .app[data-terminal] .sidebar .search-hit .session-row { flex-direction: column; align-items: flex-start; gap: 4px; }
+:root:root .app[data-terminal] .sidebar .search-hit .session-meta { white-space: normal; overflow: visible; }
+:root:root .app[data-terminal] .sidebar .search-hit .row-open { gap: 8px; padding-block: 12px; }
+:root:root .app[data-terminal] .drawer-show { color: var(--accent); }
+
+/* Solid dark surfaces also cover floating navigation and the owner's message. */
+:root:root .app[data-terminal] .chat .jump-bottom { background: var(--bg-raised); color: var(--fg-strong); border: 1px solid var(--line-strong); box-shadow: none; }
+:root:root .app[data-terminal] .chat .msg.user pre { background: var(--line); color: var(--fg-strong); }
+
+/* Give navigation its own space so neither the button nor a fade obscures the answer. */
+:root:root .app[data-terminal] .chat .jump-anchor { height: 48px; min-height: 48px; background: var(--panel); }
+:root:root .app[data-terminal] .chat .jump-anchor:has(> .jump-bottom)::before { content: none; }
+:root:root .app[data-terminal] .chat .jump-bottom { bottom: 6px; }
+:root:root .app[data-terminal] .chat .jump-anchor + .composer-wrap { padding-top: 0; border-top: 0; }

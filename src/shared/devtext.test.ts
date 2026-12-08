@@ -80,6 +80,12 @@ describe('names', () => {
     expect(hasDevText(sessionName('StandX_volume'))).toBe(false);
     expect(sessionName('맥 정리')).toBe('맥 정리');
   });
+  it('uses the exact owner-facing alias for the agent work project', () => {
+    expect(sessionName('agentic-harness')).toBe('에이전트 작업');
+    expect(sessionName('agentic-harness review')).toBe('agentic-harness review');
+    expect(sessionName('my-agentic-harness')).toBe('my-agentic-harness');
+    expect(sessionName('Agentic Harness')).toBe('Agentic Harness');
+  });
 });
 
 describe('quoted labels', () => {

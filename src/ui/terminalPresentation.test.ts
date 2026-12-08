@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isFiller, leftoverProcesses, presentTranscript, replyRuns, replyStatus, sessionPreview, type AssistantItem } from './terminalPresentation';
+import { isFiller, leftoverProcesses, presentTranscript, previewRepeatsTitle, replyRuns, replyStatus, sessionDisplayTitle, sessionPreview, type AssistantItem } from './terminalPresentation';
 import type { ChatItem } from './state';
 
 const a = (text = '', extra: Partial<AssistantItem> = {}): AssistantItem => ({ kind: 'assistant', turnId: null, text, toolCalls: [], badge: null, streaming: false, error: null, notes: [], attempts: [], model: 'opus', ...extra });
@@ -78,6 +78,69 @@ describe('terminal presentation', () => {
 });
 
 describe('report markers and session previews', () => {
+  it('recognizes repeated instruction headings across title and preview truncation limits', () => {
+    const headline = '# 작업 지시 — Reverse-engineer the existing session layout and improve the reading space with preserved controls';
+    expect(previewRepeatsTitle(`✦ ${headline.slice(2)}`, headline.slice(0, 80))).toBe(true);
+    expect(previewRepeatsTitle(`✦ ${headline.slice(2, 82)}…`, headline)).toBe(true);
+    expect(previewRepeatsTitle('검색 개선: 결과를 최신순으로 정리했어요.', '검색 개선')).toBe(false);
+    expect(previewRepeatsTitle('검색 개선\n결과를 최신순으로 정리했어요.', '검색 개선')).toBe(false);
+  });
+  it('cleans instruction headings for display without shortening meaningful titles', () => {
+    expect(sessionDisplayTitle('# 작업 지시 — 터미널 읽기 폭 개선\n상세 내용')).toBe('터미널 읽기 폭 개선');
+    expect(sessionDisplayTitle('## **작업 지시: 검색 유지**')).toBe('검색 유지');
+    expect(sessionDisplayTitle('작업 지시')).toBe('작업 지시');
+    expect(sessionDisplayTitle('문서 없는 상황의 대응')).toBe('문서 없는 상황의 대응');
+  });
+  it.each([
+    ['Read /home/max/jobs/20261208-quant-g1-g2-g3/BRIEF.md and carry it out completely', 'QUANT 작업 · 12월 8일'],
+    ['Read /home/max/jobs/20261207-quant-g1-g2-g3-2/BRIEF.md and carry it out complete', 'QUANT 작업 · 12월 7일 · 2차'],
+    ['Read /home/max/jobs/20261207-quant-g1-g2-g3/BRIEF.md and carry it out completely', 'QUANT 작업 · 12월 7일'],
+    ['Read /home/max/jobs/20261207-feat-studios-sha-stale-main/BRIEF.md and carry it o', '자동 작업 · 12월 7일'],
+  ])('names an automated task without exposing its source path: %s', (title, expected) => {
+    expect(sessionDisplayTitle(title)).toBe(expected);
+  });
+  it('does not mistake an ordinary file-reading request for the automated wrapper', () => {
+    expect(sessionDisplayTitle('Read /home/max/jobs/20261208-quant-g1-g2-g3/BRIEF.md and summarize it')).not.toBe('QUANT 작업 · 12월 8일');
+  });
+  it('omits boundary-cut English words and unfinished parentheses at the 80-character prompt title limit', () => {
+    const phrase = "# 작업 지시 — Reverse-engineer friend's LIVE TurboFlow rules from 26 live trades, ";
+    const partial = `${phrase}based on evidence`.slice(0, 80);
+    expect(partial).toHaveLength(80);
+    expect(sessionDisplayTitle(partial)).toBe("Reverse-engineer friend's LIVE TurboFlow rules from 26 live trades,…");
+    const long = 'Improve the session title readability and preserve the original task information';
+    expect(sessionDisplayTitle(`${long} for search`.slice(0, 80))).not.toMatch(/informati…$/);
+    const withParen = 'A useful task title '.padEnd(79, ' ') + '(';
+    expect(sessionDisplayTitle(withParen)).toBe('A useful task title…');
+    expect(sessionDisplayTitle('Read a book')).toBe('Read a book');
+    const sentence = 'An exact eighty-character custom title ends with a full sentence'.padEnd(79, ' ') + '.';
+    expect(sessionDisplayTitle(sentence)).toBe(sentence);
+  });
+  it('shows the task after an automated execution wrapper without rewriting ordinary titles', () => {
+    expect(sessionDisplayTitle('Read and carry it out completely. # 작업 지시 — 검색 경험 개선')).toBe('검색 경험 개선');
+    expect(sessionDisplayTitle('Read and carry it out completely:\n## 세션 목록 정리')).toBe('세션 목록 정리');
+    expect(sessionDisplayTitle('Read and carry it out completely — 모바일 읽기 폭 개선')).toBe('모바일 읽기 폭 개선');
+    expect(sessionDisplayTitle('Read and carry it out completely')).toBe('Read and carry it out completely');
+    expect(sessionDisplayTitle('How to read and carry it out completely')).toBe('How to read and carry it out completely');
+  });
+  it.each(['문서는 없어서 확인하지 못했어요.', '(단, 문서는 없음...)', '문서는 없어서...', 'SUCCESS (일부만 확인): `~/wiki/a.md` 는 없어서(`~/wiki/b.md` 없음) `~/wiki/c.md` 만 읽었어요.'])('omits filler preview %s', (text) => {
+    expect(sessionPreview(text).text).toBe('');
+  });
+  it('keeps the next meaningful sentence after filler and retains important blocker status', () => {
+    expect(sessionPreview('문서는 없어서 확인하지 못했어요. 검색 속도를 개선했어요.').text).toBe('검색 속도를 개선했어요.');
+    expect(sessionPreview('(단, 문서는 없음...)\n모바일 목록을 정리했어요.').text).toBe('모바일 목록을 정리했어요.');
+    expect(sessionPreview('문서는 없어서...\n목록을 넓혔어요.').text).toBe('목록을 넓혔어요.');
+    expect(sessionPreview('BLOCKED — 문서는 없어서 확인하지 못했어요. 권한 승인이 필요해요.')).toEqual({ status: 'BLOCKED', text: '권한 승인이 필요해요.' });
+    expect(sessionPreview('문서 검색을 고쳤어요.').text).toBe('문서 검색을 고쳤어요.');
+    expect(sessionPreview('결과가 없어서 검색 범위를 넓혔어요.').text).toBe('결과가 없어서 검색 범위를 넓혔어요.');
+    expect(sessionPreview('(다음 주) 검색 화면 검토').text).toBe('(다음 주) 검색 화면 검토');
+  });
+  it('drops truncated document-absence asides while preserving a later concrete result', () => {
+    expect(sessionPreview('(단, 문서는 없음. 문서가 대…').text).toBe('');
+    expect(sessionPreview('(단, 문서는 없음. 문서가 따로 없어서 확인은 못 했고…').text).toBe('');
+    expect(sessionPreview('(단, 문서는 없음. 문서가 따로 없습니다. 검색 화면을 고쳤어요.').text).toBe('검색 화면을 고쳤어요.');
+    expect(sessionPreview('(단, 문서는 없음.\n목록을 넓혔어요.').text).toBe('목록을 넓혔어요.');
+    expect(sessionPreview('문서가 대시보드에서 열려요.').text).toBe('문서가 대시보드에서 열려요.');
+  });
   it.each(['PARTIAL. 수정 중', '**PARTIAL:** 수정 중', '**PARTIAL**: 수정 중', 'PARTIAL 수정 중', 'PARTIAL — 수정 중', '**PARTIAL** — 수정 중'])('extracts explicit marker %s', (text) => {
     expect(replyStatus(text)).toEqual({ status: 'PARTIAL', text: '수정 중' });
   });

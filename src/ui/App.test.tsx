@@ -924,6 +924,7 @@ describe('App 고정됨 reorder', () => {
     render(<App />);
     await waitFor(() => expect(sock.onMessage).not.toBeNull());
     server({ type: 'hello', usage, projects: [{ cwd: '/w', name: 'w', pinned: true, sessions: [entry('s1', 'one'), entry('s2', 'two')] }], pins: ['s1', 's2'], running: [], codex: { available: false } } as unknown as ServerMessage);
+    fireEvent.click(screen.getByRole('button', { name: '전체 고정 2개' }));
   };
   const moveFirstDown = () => fireEvent.keyDown(screen.getByTestId('pinned-group').querySelector('li button')!, { key: 'ArrowDown', altKey: true });
 
@@ -994,6 +995,9 @@ describe('App ⌘1 … ⌘9 (고정됨)', () => {
     await bootPinned();
     expect(press(1)).toBe(false);
     expect(opened()).toEqual(['s2']);
+    // Shortcuts work while pins are folded; expanding reveals the active row in saved order.
+    expect(screen.getByTestId('pinned-group').querySelectorAll('li')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: '전체 고정 2개' }));
     expect(document.querySelector('.sidebar li.active .session-title')?.textContent).toBe('two');
     expect(press(2, {}, within(lastPane()).getByLabelText('메시지'))).toBe(false);
     expect(opened()).toEqual(['s2', 's1']);

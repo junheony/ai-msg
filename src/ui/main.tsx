@@ -36,6 +36,7 @@ import './hub/ink.css';
 import './hub/terminal-r2.css';
 import './hub/terminal-r4.css';
 import './hub/nogray.css';
+import './hub/terminal-v2.css';
 import { applyPrefs, loadPrefs } from './prefs';
 import { pinShell, relaxViewport, watchShell } from './shellFit';
 import { watchShortScreen } from './shortScreen';

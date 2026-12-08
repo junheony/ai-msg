@@ -51,7 +51,8 @@ describe('session list: no key, no path, no broken sentence (P0-1, P0-6)', () =>
     expectOwnerScreen(container);
     // the readable part of the title stays, the key and the command around it are gone
     expect(getByText('서버접속해보자')).toBeTruthy();
-    expect(container.textContent).toContain('문서는 없어서');
+    expect(container.textContent).not.toContain('문서는 없어서');
+    expect(getByText('보고서 정리').closest('li')!.querySelector('.session-meta')).toBeNull();
     expect(container.textContent).toContain('opentape 에 artists, tracks 두 페이지');
   });
 

@@ -18,6 +18,14 @@ const startRename = () => {
 };
 
 describe('SessionChipHead · clean identity', () => {
+  it('shows the readable instruction title while rename keeps the original text', () => {
+    const title = '# 작업 지시 — 세션 검색 개선';
+    render(<SessionChipHead title={title} sessionKey="s1" onRename={() => {}} groups={(ctl) => [[<HeadItem key="rename" label="이름 바꾸기" run={ctl.rename} ctl={ctl} />]]} />);
+    const chip = screen.getByTestId('session-chip-head');
+    expect(chip.querySelector('.head-chip-title')?.textContent).toBe('세션 검색 개선');
+    fireEvent.doubleClick(chip);
+    expect((screen.getByLabelText('채팅 이름') as HTMLInputElement).value).toBe(title);
+  });
   it('R2: the session name only — engine and model in its tooltip; equivalent folder slugs do not repeat the title', () => {
     const { rerender, container } = render(<SessionChipHead title="Agentic Harness" sessionKey="s1" engine="hermes" model="gpt-6-astra" cwd="/work/agentic-harness" groups={() => []} />);
     const chip = screen.getByTestId('session-chip-head');
@@ -32,7 +40,7 @@ describe('SessionChipHead · clean identity', () => {
     rerender(<SessionChipHead title="다음 배포 준비" sessionKey="s1" engine="hermes" model="gpt-6-astra" cwd="/work/agentic-harness" groups={() => []} />);
     expect(screen.getByTestId('session-chip-head').getAttribute('title')).toContain('/work/agentic-harness');
     fireEvent.click(screen.getByTestId('session-chip-head'));
-    expect(screen.getByRole('menuitem', { name: /폴더: agentic-harness/ })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: /폴더: 에이전트 작업/ })).toBeTruthy();
   });
   it('R2: a chosen avatar is not drawn in the head (the session list row keeps it and its picker)', () => {
     publishSessionAvatars(new Map([['s1', { color: 3, mono: 'Al', icon: 'glyph:anchor', iconId: 's1' }]]), { s1: 'glyph:anchor' }, vi.fn());

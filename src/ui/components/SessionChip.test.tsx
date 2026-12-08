@@ -57,14 +57,16 @@ describe('SessionChip', () => {
     expect(chip.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('a new session names folder · engine · default permission; the model is in the label and title, on the chip only when not 자동', () => {
+  it('a new session shows folder and model; engine and permission remain in accessible settings', () => {
     const { rerender } = render(<SessionChip {...base({ isNew: true, folder: 'repo', account: null, perm: null, defaultPerm: 'default', model: 'auto', effort: null })} />);
     const chip = screen.getByTestId('session-chip');
     expect(chip.getAttribute('aria-label')).toBe('세션 설정: repo · Claude · 모델 자동 · 묻기');
     expect(chip.getAttribute('title')).toContain('모델: 자동');
     expect(chip.textContent).not.toContain('자동');
     rerender(<SessionChip {...base({ isNew: true, folder: 'repo', account: null, perm: null, defaultPerm: 'default', model: 'opus', effort: null, engine: 'auto' })} />);
-    expect(chip.textContent).toContain('엔진 자동');
+    expect(chip.textContent).not.toContain('엔진 자동');
+    expect(chip.getAttribute('aria-label')).toContain('엔진 자동');
+    expect(chip.textContent).not.toContain('묻기');
     expect(chip.textContent).toContain('Opus 5.5');
     rerender(<SessionChip {...base({ isNew: true, folder: 'repo', account: null, perm: null, defaultPerm: null })} />);
     expect(chip.getAttribute('aria-label')).not.toContain('묻기');

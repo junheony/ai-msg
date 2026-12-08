@@ -15,7 +15,7 @@ import { PinIcon } from './icons';
 import { AvatarFace, monogram, sessionAvatarIndex } from './SessionIcon';
 import { isAutomatedSession } from '../sessionFilters';
 import { sessionName } from '../../shared/devtext';
-import { sessionPreview } from '../terminalPresentation';
+import { sessionDisplayTitle, sessionPreview } from '../terminalPresentation';
 import { useAutoGrow } from '../useAutoGrow';
 import { clearDraft, loadDraft, saveDraft } from '../drafts';
 import { isMacPlatform } from '../shortcuts';
@@ -31,6 +31,13 @@ function cardPreview(raw: string | undefined): string {
   if (!raw) return '';
   const t = sessionPreview(raw).text;
   return t.length > 96 ? `${t.slice(0, 95)}…` : t;
+}
+
+/** Job directory identifiers stay internal; the picker still selects the original cwd. */
+function projectLabel(project: ProjectEntry): string {
+  if (!/^\d{8}-|-\d{8}$/.test(project.name)) return sessionName(project.name);
+  const title = project.sessions.find((session) => /[가-힣]/.test(session.title))?.title;
+  return title ? sessionDisplayTitle(title) : '작업 폴더';
 }
 
 /** Fills the composer. The first message still starts the session the same way. */
@@ -172,7 +179,7 @@ export function NewChat({ projects, pins = NO_PINS, sessionIcons = {}, defaultCw
   });
   const replace = (old: UploadedAttachment, f: File) =>
     replaceAttachment(old, f, uploadOne, () => unsent.current, (a) => setAttachments((all) => all.map((x) => (x.id === old.id ? a : x))));
-  const option = (p: ProjectEntry) => <option key={p.cwd} value={p.cwd}>{sessionName(p.name)}</option>;
+  const option = (p: ProjectEntry) => <option key={p.cwd} value={p.cwd}>{projectLabel(p)}</option>;
   const card = ({ s, name }: (typeof recent)[number], open: NonNullable<typeof onOpenSession>, pin: boolean) => {
     const color = sessionAvatarIndex(s.sessionId);
     const preview = cardPreview(s.preview);
@@ -195,7 +202,7 @@ export function NewChat({ projects, pins = NO_PINS, sessionIcons = {}, defaultCw
     <div className="newchat" data-engine={engine}>
       <div className="newchat-inner">
         {/* R4 P2: one greeting line that still says where a new session would start (or that it cannot yet). */}
-        <h1 className="newchat-greeting"><EngineMark engine={engine === 'auto' ? 'claude' : engine} decorative /><span className="newchat-greeting-text">{projects.length === 0 ? '작업할 폴더가 아직 없어요' : `${sessionName(project?.name ?? '이 폴더')}에서 무엇부터 할까요?`}</span></h1>
+        <h1 className="newchat-greeting"><span className="newchat-greeting-text">{projects.length === 0 ? '작업할 폴더가 아직 없어요' : '새 대화'}</span></h1>
         <p className="newchat-invitation">{projects.length === 0 ? '왼쪽 + 메뉴의 폴더 열기로 폴더를 고르면 여기서 바로 시작해요.' : '엔진을 고르고 할 일을 적으면 이 폴더에서 시작해요.'}</p>
         {projects.length === 0 ? null : (
           <form className="newchat-box" onSubmit={(e) => { e.preventDefault(); start(); }}
@@ -207,9 +214,9 @@ export function NewChat({ projects, pins = NO_PINS, sessionIcons = {}, defaultCw
                 <SessionChip
                   isNew
                   defaultPerm={defaultPerm}
-                  folder={project?.name ?? null}
+                  folder={project ? projectLabel(project) : null}
                   folderPicker={(
-                    <label className="ss-project" title={project ? sessionName(project.name) : undefined}>
+                    <label className="ss-project" title={project ? projectLabel(project) : undefined}>
                       <span className="sr-only">프로젝트</span>
                       <select value={cwd ?? ''} onChange={(e) => setPicked(e.target.value)} onKeyDown={(e) => startKey(e, !e.shiftKey && !e.altKey)} aria-label="프로젝트">
                         {pinned.length > 0 && <optgroup label="고정">{pinned.map(option)}</optgroup>}
@@ -231,7 +238,7 @@ export function NewChat({ projects, pins = NO_PINS, sessionIcons = {}, defaultCw
               onText={edit}
               action={<button type="submit" className="send" disabled={!canStart} title={sendLabel} aria-label={sendLabel}><span aria-hidden="true">↑</span></button>}
             >
-              <textarea ref={taRef} value={text} onChange={(e) => edit(e.target.value)} rows={2} placeholder="무엇을 도와드릴까요?" aria-label="첫 메시지"
+              <textarea ref={taRef} value={text} onChange={(e) => edit(e.target.value)} rows={2} placeholder="할 일을 적어 주세요" aria-label="첫 메시지"
                 name="deck-message" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} data-1p-ignore="" data-lpignore="true"
                 onPaste={onPaste}
                 onKeyDown={(e) => startKey(e, !e.shiftKey && !e.altKey && !touchEnterIsNewline())} />

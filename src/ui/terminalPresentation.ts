@@ -1,6 +1,6 @@
 import type { ChatItem } from './state';
 import { parseUserText } from './injected';
-import { ownerText } from '../shared/devtext';
+import { ownerText, sessionName } from '../shared/devtext';
 
 export type AssistantItem = Extract<ChatItem, { kind: 'assistant' }>;
 export type ReplyStatus = 'SUCCESS' | 'PARTIAL' | 'BLOCKED';
@@ -37,13 +37,84 @@ export function leftoverProcesses(text: string): { text: string; left: string | 
 /** Korean report leads a preview drops: "완료 ·", "일부만 끝남 —", then a short "(일부만 확인):" aside. */
 const PREVIEW_LEAD = /^(?:(?:완료|일부 완료|일부만 끝남|일부만 끝났어요|일부만 끝났습니다|막힘|실패|결론|요약)\s*[·:：—–-]\s*)+(?:\([^()\n]{1,16}\)\s*[:：]?\s*)?/;
 
+/** Presentation only; the original title remains available to search, rename and open callbacks. */
+export function sessionDisplayTitle(title: string): string {
+  const jobTitle = automatedJobTitle(title);
+  if (jobTitle) return jobTitle;
+  // Prompt-derived titles stop at 80 characters. A final word at that boundary may be half a word;
+  // keep the preceding phrase and indicate the omitted tail. Ordinary sentence endings remain intact.
+  const bounded = title.length === 80 && /[A-Za-z]/.test(title)
+    ? title.replace(/\([^)]*$/, '').replace(/\s+[A-Za-z]+$/, '').trimEnd()
+    : title;
+  // Harness wrappers carry no task identity. Strip only their exact lead, before sanitizing paths or filenames.
+  const task = bounded.replace(/^\s*Read and carry it out completely(?:[.!:]|\s*[—–-])?\s*/i, '');
+  const line = sessionName(task || bounded).split('\n').find((part) => part.trim())?.trim() ?? '';
+  const heading = cleanSessionHeading(line);
+  return bounded !== title ? `${heading}…` : heading;
+}
+
+/** Exact harness command: extract only a known task family and a calendar date, never expose its path or job id. */
+function automatedJobTitle(title: string): string | null {
+  const command = /^Read\s+\S*\/jobs\/(\d{4})(\d{2})(\d{2})-([^/\s]+)\/BRIEF\.md\s+(.+?)\.?$/i.exec(title.trim());
+  if (!command) return null;
+  const tail = command[5]!.toLowerCase();
+  const expected = 'and carry it out completely';
+  if (tail !== expected && !(title.length === 80 && expected.startsWith(tail))) return null;
+  const month = Number(command[2]), day = Number(command[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return '자동 작업';
+  const quant = /^quant(?:-g\d+)+(?:-(\d+))?$/i.exec(command[4]!);
+  const task = quant ? 'QUANT 작업' : '자동 작업';
+  return `${task} · ${month}월 ${day}일${quant?.[1] ? ` · ${Number(quant[1])}차` : ''}`;
+}
+
+function cleanSessionHeading(text: string): string {
+  const clean = text.replace(/\*\*|__/g, '').replace(/^[#✦✧\s]+/, '').trim();
+  return clean.replace(/^작업\s*지시\s*[—–:：-]\s*/, '').trim() || clean;
+}
+
+/** Compare the whole preview so a useful following sentence is never mistaken for a repeated heading. */
+export function previewRepeatsTitle(preview: string | undefined, title: string): boolean {
+  const normalize = (value: string) => cleanSessionHeading(sessionName(value)).normalize('NFKC').replace(/\s+/g, ' ').trim();
+  const text = normalize(preview ?? '');
+  if (!text) return false;
+  const heading = normalize(sessionDisplayTitle(title));
+  if ([title, heading].some((candidate) => normalize(candidate) === text)) return true;
+  // Prompt-derived titles stop at 80 characters, while the preview may contain more of the same instruction heading.
+  const instruction = /^[#✦✧\s*]*작업\s*지시\s*[—–:：-]/.test(preview ?? '');
+  if (instruction && title.trim().length === 80 && heading.length >= 24 && text.startsWith(heading.replace(/(?:…|\.{3})$/, ''))) return true;
+  // Transcript previews explicitly end in … when cut; a longer custom title can contain that whole fragment.
+  const fragment = /(?:…|\.{3})$/.test(text) ? text.replace(/(?:…|\.{3})$/, '').trimEnd() : '';
+  return fragment.length >= 24 && heading.startsWith(fragment);
+}
+
+/** Drop only document-absence boilerplate; real results and blockers after it remain readable. */
+function usefulPreview(text: string): string {
+  const parts = text
+    .replace(/\((?:단[,，]?\s*)?문서(?:는|가|도)?\s*(?:없|누락)[^()]*\)\s*[,，:：]?\s*/g, '')
+    .split(/\n+|(?<=[.!?。])\s+/)
+    .map((part) => part.trim().replace(/^\((?:일부만? 확인|일부 확인)\)\s*[:：]?\s*/, ''));
+  const useful: string[] = [];
+  let documentAside = false;
+  for (const part of parts) {
+    // The server may cut a preview before the closing parenthesis. Skip its document-only continuation as well.
+    if (/^\(?(?:단[,，]?\s*)?문서(?:는|가|도)?\s*(?:없|누락)/.test(part)) {
+      documentAside = part.startsWith('(') || documentAside;
+      continue;
+    }
+    if (documentAside && /^문서(?:는|가|도)?\s/.test(part)) continue;
+    documentAside = false;
+    useful.push(part);
+  }
+  return useful.join(' ').replace(/\s+/g, ' ').trim();
+}
+
 /** Display text only: retain the useful words of links/emphasis, never raw markdown chrome. */
 export function sessionPreview(text: string | undefined): { status: ReplyStatus | null; text: string } {
   const parsed = replyStatus(text?.trim() ?? '');
   return {
     status: parsed.status,
     // 개발자 글자 (2026-11-15): paths, ids, names and status codes in a reply's first line are said or dropped (ownerText)
-    text: ownerText(parsed.text.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, ' ')
+    text: usefulPreview(ownerText(parsed.text.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, ' ')
       // a table is no sentence: its rows ("| 계정 | 주간 사용 |") leave the one-line preview (R2)
       .replace(/(^|\n)[ \t]*\|[^\n]*/g, '$1')
       // inline code keeps its words (ownerText says "a.md 는" as "문서는"); a blank left "는 없어서" behind (P0-6)
@@ -52,7 +123,7 @@ export function sessionPreview(text: string | undefined): { status: ReplyStatus 
       .replace(/(^|\n)\s*(?:#{1,6}\s+|>\s*|[-*+]\s+)/g, '$1')
       .replace(/\*\*|__|~~/g, '')
       .replace(/(^|\s)[*_]([^*_\n]+)[*_](?=\s|[.,!?]|$)/g, '$1$2')
-      .replace(/\s+/g, ' ').trim()).replace(PREVIEW_LEAD, ''),
+      .replace(/[ \t]+/g, ' ').trim()).replace(PREVIEW_LEAD, '')),
   };
 }
 

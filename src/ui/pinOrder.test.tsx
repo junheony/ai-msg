@@ -64,6 +64,7 @@ describe('Sidebar 고정됨 reorder', () => {
     const onOpen = vi.fn();
     const ui = (p: string[]) => <Sidebar projects={projects} currentSessionId={null} onOpen={onOpen} onNew={() => {}} onRefresh={() => {}} pins={p} onTogglePin={() => {}} onReorderPins={onReorderPins} />;
     const { rerender } = render(ui(pins));
+    fireEvent.click(screen.getByRole('button', { name: `전체 고정 ${pins.length}개` }));
     return { onReorderPins, onOpen, rerender: (p: string[]) => rerender(ui(p)) };
   };
 

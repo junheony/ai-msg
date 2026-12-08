@@ -71,6 +71,7 @@
 
 /* P0-3 · the head is the session's name, nothing else */
 :root .app .pane-head .head-chip { font-size: calc(15px * var(--font-scale, 1)); font-weight: 600; }
+/* guard-ok(no-clip): 한 줄 세션 헤더의 메뉴·조작 영역을 보존하며 SessionChipHead 부모 title={headTitle}로 전체 제목을 제공한다. */
 .head-chip-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* P0-4 · composer: 56 tall, r14, a blue edge and ring when focused */

@@ -6,6 +6,7 @@ import { FolderChip } from './FileMenu';
 import { MenuList } from './SessionMenu';
 import { AvatarFace, avatarIndex, monogram, useSessionAvatar, useSessionIconStore } from './SessionIcon';
 import { SessionIconButton } from './SessionIconPicker';
+import { sessionDisplayTitle } from '../terminalPresentation';
 
 /** The same face the sidebar row shows: chosen icon, else the title's leading emoji, else its letters. */
 export function HeadAvatar({ sessionKey, cwd, title }: { sessionKey: string; cwd?: string; title: string }) {
@@ -144,10 +145,11 @@ export function SessionChipHead({ title, sessionKey, engine, model, cwd, slot, p
   // The full folder remains accessible in the menu; distinct paths also appear in the title tooltip.
   const normalized = (value: string) => value.normalize('NFKC').toLocaleLowerCase().replace(/[\s_\-./]+/g, '');
   const pathTitle = cwd && folder && normalized(folder) !== normalized(title) ? cwd : null;
-  const headTitle = [title, pathTitle, gripTitle].filter(Boolean).join('\n');
+  const displayTitle = sessionDisplayTitle(title);
+  const headTitle = [displayTitle, pathTitle, gripTitle].filter(Boolean).join('\n');
   const engineName = engine ? ({ claude: 'Claude', codex: 'Codex', hermes: 'Hermes', gemini: 'Gemini', grok: 'Grok' })[engine] : null;
   const modelName = model && model !== 'auto' ? (engine === 'hermes' ? model : modelLabelOf(model)) : null;
-  const folderRow = folder && cwd ? <FolderChip key="folder" cwd={cwd} name={folder} asMenuItem /> : null;
+  const folderRow = folder && cwd ? <FolderChip key="folder" cwd={cwd} name={sessionDisplayTitle(folder)} asMenuItem /> : null;
   const built = groups(ctl).map((g) => g.filter(Boolean)).filter((g) => g.length > 0);
   if (folderRow) {
     if (built[0]) built[0] = [folderRow, ...built[0]];
@@ -159,7 +161,7 @@ export function SessionChipHead({ title, sessionKey, engine, model, cwd, slot, p
   const label = <>
     {/* The head is the session's name only: engine and model are said once, on the composer's chip (tooltip keeps them). */}
     {/* The head is cut at 760 (R2): the chip's tooltip starts with the whole title; with engine · model to add, this one repeats it first. */}
-    <span className="head-chip-title" title={headMeta ? `${title}\n${headMeta}` : undefined}>{title}</span>
+    <span className="head-chip-title" title={headMeta ? `${displayTitle}\n${headMeta}` : undefined}>{displayTitle}</span>
     {hasMenu && <span className="caret" aria-hidden="true">⌄</span>}
   </>;
 

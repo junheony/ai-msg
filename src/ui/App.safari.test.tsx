@@ -56,6 +56,7 @@ describe('App in Safari on a Mac: ⌃1 … ⌃9 next to ⌘1 … ⌘9', () => {
 
   it('holding ⌃ shows ⌃1 on the 고정됨 rows; the cheat sheet lists ⌃1–9 first, ⌘1–9 too', async () => {
     await bootPinned();
+    fireEvent.click(screen.getByRole('button', { name: '전체 고정 2개' }));
     fireEvent.keyDown(window, { key: 'Control', code: 'ControlLeft', ctrlKey: true });
     expect([...document.querySelectorAll('.pin-key')].map((k) => k.textContent)).toEqual(['⌃1', '⌃2']);
     fireEvent.keyUp(window, { key: 'Control', code: 'ControlLeft' });

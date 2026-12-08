@@ -38,9 +38,11 @@ describe('R4 P2 · draft card', () => {
 
 describe('R4 P2 · new session', () => {
   const projects = [{ cwd: '/w', name: 'ai-msg', pinned: true, sessions: [{ sessionId: 's', account: 'a', cwd: '/w', projectDir: '/p', file: '/f', title: 'old', lastModified: 1, sizeBytes: 1 }] }] as unknown as ProjectEntry[];
-  it('one greeting line that names the folder, and three suggestion chips', () => {
+  it('one short heading and input invitation, with folder settings and three suggestion chips', () => {
     const { container } = render(<NewChat projects={projects} onStart={vi.fn()} onOpenSession={vi.fn()} now={10} />);
-    expect(container.querySelector('.newchat-greeting-text')?.textContent).toBe('ai-msg에서 무엇부터 할까요?');
+    expect(container.querySelector('.newchat-greeting-text')?.textContent).toBe('새 대화');
+    expect(container.querySelector('textarea')?.getAttribute('placeholder')).toBe('할 일을 적어 주세요');
+    expect(container.querySelector('.sc-folder')?.textContent).toBe('ai-msg');
     expect(container.querySelectorAll('.newchat-quick-btn')).toHaveLength(3);
   });
   it('in the terminal: 20/600 greeting, 36px chips, no invitation line or recent cards (the list beside it has them)', () => {

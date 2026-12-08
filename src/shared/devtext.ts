@@ -339,8 +339,12 @@ export function ownerLine(line: string | null | undefined): { text: string; raw:
 /** A name written as an identifier ("StandX_volume", "quant-analyzer"), read as words: "StandX volume". */
 export const nameText = (name: string): string => (nameWord(name) ?? name.replace(/(?<=[A-Za-z0-9])[_-]+(?=[A-Za-z0-9])/g, ' '));
 
+/** Exact project names with an owner-facing label; do not rewrite ordinary sentences containing these names. */
+const SESSION_NAME_ALIASES: Readonly<Record<string, string>> = { 'agentic-harness': '에이전트 작업' };
+
 /** A session or folder name on a row: the readable words of it (ownerText), else the identifier read as words. */
 export const sessionName = (name: string): string => {
+  if (Object.hasOwn(SESSION_NAME_ALIASES, name)) return SESSION_NAME_ALIASES[name]!;
   if (!hasDevText(name)) return name;
   const said = ownerText(name);
   return said && /[\p{L}]{2,}/u.test(said) ? said : nameText(name);

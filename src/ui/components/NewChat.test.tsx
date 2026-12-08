@@ -12,6 +12,20 @@ describe('NewChat', () => {
   afterEach(cleanup);
   beforeEach(() => localStorage.clear());
 
+  it.each([
+    ['20261208-1-2-merge-grok-stack-q1113-r21-head-586a', '터미널 정리'],
+    ['agentic-harness', '에이전트 작업'],
+  ])('내부 폴더 %s는 %s로 표시하고 실제 작업 폴더는 유지한다', (name, label) => {
+    const onStart = vi.fn();
+    const project = { ...projects[0]!, name, sessions: [{ title: '# 작업 지시 — 터미널 정리', sessionId: 'job', lastModified: 1 }] } as ProjectEntry;
+    const { container } = render(<NewChat projects={[project]} onStart={onStart} />);
+    expect(container.querySelector('.newchat-greeting-text')?.textContent).toBe('새 대화');
+    expect(container.querySelector('.sc-folder')?.textContent).toBe(label);
+    expect(container.textContent).not.toContain(name);
+    fireEvent.click(screen.getByLabelText('빈 새 대화 열기'));
+    expect(onStart).toHaveBeenCalledWith('/w', name, '', [], { engine: 'claude', sandbox: 'workspace-write' });
+  });
+
   it('최근 대화 cards carry the engine mark before the title', () => {
     const sessions = [
       { sessionId: 'c', account: 'a', cwd: '/w', projectDir: '/p', file: '/f', title: 'claude one', lastModified: 2, sizeBytes: 1 },

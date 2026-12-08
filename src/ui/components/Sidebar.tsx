@@ -1,4 +1,4 @@
-import { REPLY_STATUS_KO, sessionPreview, type ReplyStatus } from '../terminalPresentation';
+import { REPLY_STATUS_KO, previewRepeatsTitle, sessionDisplayTitle, sessionPreview, type ReplyStatus } from '../terminalPresentation';
 import { createPortal } from 'react-dom';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import type { EngineKind } from '../../shared/models';
@@ -17,7 +17,7 @@ import { openInNewTab } from './ShareMenu';
 import { isMacPlatform, isPinMod, isSafariBrowser, pinKeyLabel } from '../shortcuts';
 import { hasOpenModal } from '../autoReload';
 import { useLongPress } from './FileMenu';
-import { AvatarFace, assignMonograms, monogram, sessionAvatarIndex, publishSessionAvatars, type MonoRow, type SessionAvatar } from './SessionIcon';
+import { AvatarFace, leadingEmoji, assignMonograms, monogram, sessionAvatarIndex, publishSessionAvatars, type MonoRow, type SessionAvatar } from './SessionIcon';
 import { SessionIconButton } from './SessionIconPicker';
 import { HubIcon } from '../hub/HubIcons';
 import { productIcon } from '../productIcon';
@@ -29,6 +29,7 @@ export const SEARCH_MIN_CHARS = 2;
 const SEARCH_DEBOUNCE_MS = 300;
 /** 최근 view: newest sessions across all projects, split by day. Automated runs do not take these slots. */
 const MAX_RECENT = 150;
+const COLLAPSED_PINS = 0;
 /** Codex `exec` and Grok headless runs: folded under 자동 실행 unless the owner pinned them (a deck title or continue-link already dropped the flag). */
 export { isAutomatedSession } from '../sessionFilters';
 /** How often the rows' "N분 전" (their tooltip, the 갈래 menu line, search hits) is recomputed. */
@@ -191,6 +192,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
   // A search shows its 보관됨 matches unfolded (they belong to the results); a press folds them for this search only.
   const [archFoldedInSearch, setArchFoldedInSearch] = useState(false);
   const [autoOpen, setAutoOpen] = useState(false);
+  const [pinsExpanded, setPinsExpanded] = useState(false);
   // 더 보기: the next offset per folded group (undefined = not fetched yet, null = the server has no more).
   const [pageNext, setPageNext] = useState<Partial<Record<SessionGroup, number | null>>>({});
   const [paging, setPaging] = useState<SessionGroup | null>(null);
@@ -313,8 +315,9 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
   });
   // 고정됨 rows reorder by drag (touch: long-press) or Alt+↑/↓; hidden pins (filtered out) keep their place.
   const reorderKeys = (group: string) => (group === 'pinned' && onReorderPins ? 'Alt+ArrowUp Alt+ArrowDown' : undefined);
-  const pinDrag = usePinReorder(pinned.map((it) => (it.kind === 'session' ? it.s.sessionId : it.d.sessionId)), pins, onReorderPins);
-  // ⌘1 … ⌘9 reads the very list the 고정됨 section renders (filters included), so a number is always the row showing it.
+  const visiblePins = q || pinsExpanded ? pinned : pinned.slice(0, COLLAPSED_PINS);
+  const pinDrag = usePinReorder(visiblePins.map((it) => (it.kind === 'session' ? it.s.sessionId : it.d.sessionId)), pins, onReorderPins);
+  // Shortcuts retain the full saved order even when the tail is collapsed; search still narrows the order.
   if (pinShortcut) {
     pinShortcut.current = (index, peek) => {
       const it = pinned[index];
@@ -373,18 +376,15 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
   // Filled in after the lists below are built. A closure here must not close over a later `const` (TS: used before declaration).
   let monos = new Map<string, string>();
   let iconKey = (id: string): string => id;
-  /**
-   * The row's avatar (§3.2): a product tab's rail icon when the title names one (productIcon), else project colour + the title's first letter (two when another listed row of the project would
-   * show the same one: assignMonograms), or the icon the user chose. Nothing on its edge — status, engine and open marks
-   * live at the row's end and on the second line.
-   */
-  const avatarOf = (slug: string, sessionId: string, title: string) => {
-    // A product's own session wears that tab's rail icon (the same mark everywhere); a picked icon or the monogram otherwise.
+  /** Only meaningful icons occupy list space; plain titles do not need an initials avatar. */
+  const avatarOf = (_slug: string, sessionId: string, title: string) => {
     const picked = sessionIcons[iconKey(sessionId)] ?? null;
-    const product = productIcon(sessionName(title));
+    const displayedTitle = sessionDisplayTitle(title);
+    const product = picked ? null : productIcon(displayedTitle);
+    if (!picked && !product && !leadingEmoji(displayedTitle)) return null;
     return (
       <span className={product ? 'row-avatar product' : 'row-avatar'} data-avatar={sessionAvatarIndex(iconKey(sessionId))} style={{ '--av': `var(--avatar-${sessionAvatarIndex(iconKey(sessionId))})` } as CSSProperties} aria-hidden="true">
-        {product ? <HubIcon name={product} size={16} /> : <AvatarFace mono={monos.get(sessionId) ?? monogram(title, slug)} icon={picked} title={sessionName(title)} />}
+        {product ? <HubIcon name={product} size={16} /> : <AvatarFace mono="" icon={picked} title={displayedTitle} />}
       </span>
     );
   };
@@ -393,7 +393,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
     <SessionIconButton className="row-avatar-pick" current={sessionIcons[iconKey(sessionId)] ?? null} onPick={(icon) => onSetSessionIcon(iconKey(sessionId), icon)} />
   );
   /**
-   * Line 2: the last reply's preview when there is one, else the project folder. Only a non-Claude engine gets a mark (a
+   * Line 2: a useful last reply, with engine and read-only cues retained. Desktop-only rows may name their folder. Only a non-Claude engine gets a mark (a
    * 12px muted glyph up front); a row deck cannot continue gets a one-word tag. Statuses are the row end's job.
    */
   const metaLine = (p: { engine: EngineKind; tag?: string | null; text: string; title?: string; tipUser?: string; status?: ReplyStatus | null }) => (
@@ -436,10 +436,11 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
     const engine = engineOf(target);
     // A 갈래 row shows its newest version (`target`): title and preview both come from it.
     const parsedPreview = sessionPreview(target.preview);
-    // a reply that only repeats the title ("say 정상" under "say 정상") says nothing: the folder line instead (R3)
-    const sameAsTitle = (t: string) => !!t && [target.title ?? '', sessionName(target.title)].some((x) => x.trim() === t);
-    const preview = sameAsTitle(parsedPreview.text.trim()) || sameAsTitle((target.preview ?? '').trim()) ? '' : parsedPreview.text;
-    const meta = metaLine({ engine, tag: rowTag(s), status: parsedPreview.status, text: preview || folderLine(shownSlug), ...(s.imported ? { title: importTitle(s), ...(s.preview ? { tipUser: s.preview } : {}) } : {}) });
+    // Repeated instruction headings add no context, even when markdown and a decorative mark differ.
+    const repeatsTitle = previewRepeatsTitle(parsedPreview.text, target.title) || previewRepeatsTitle(target.preview, target.title);
+    const preview = repeatsTitle ? '' : parsedPreview.text;
+    const tag = rowTag(s);
+    const meta = !preview && !tag ? null : metaLine({ engine, tag, status: parsedPreview.status, text: preview, ...(s.imported ? { title: importTitle(s), ...(s.preview ? { tipUser: s.preview } : {}) } : {}) });
     const avatarEl = avatarOf(slug, s.sessionId, target.title);
     // The row's tooltip keeps what the row stopped showing: folder, engine, run kind, 갈래, the time.
     const facts = [shownSlug, engine !== 'claude' ? ENGINE_NAME[engine] ?? engine : null, s.codexExec || s.autoRun ? '자동 실행' : null, ...grokBotTags(s).filter((t) => !t.startsWith('안 읽음')), s.codexArchived ? 'Codex 보관' : null, s.aged ? '60일 지남' : null, s.cwdMissing ? '폴더 없음' : null, members.length > 1 ? `갈래 ${members.length}` : null, ago(target.lastModified, now)];
@@ -447,7 +448,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
     // the folder when line 2 shows it, the tag, and the statuses the end mark's label names.
     const spoken = facts.filter((f): f is string => !!f && !(f === slug && !preview) && f !== rowTag(s) && f !== '답장 대기');
     return (
-      <li key={s.sessionId} {...rowProps(key)} className={rowClass(current)} data-engine={engine} title={`${sessionName(target.title)}\n${facts.filter(Boolean).join(' · ')}`}
+      <li key={s.sessionId} {...rowProps(key)} className={rowClass(current)} data-engine={engine} title={`${sessionDisplayTitle(target.title)}\n${facts.filter(Boolean).join(' · ')}`}
         onContextMenu={canEdit ? (e) => { e.preventDefault(); setMenu(key); } : undefined}>
         {edit ? (
           // Renaming: an input cannot sit inside a button, so the row is plain for the while.
@@ -473,7 +474,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
             <>
               {avatarEl}
               <span className="row-text">
-                <span className="session-title" onDoubleClick={onRename ? (e) => { e.stopPropagation(); startEdit(target, key); } : undefined}>{sessionName(target.title)}</span>
+                <span className="session-title" onDoubleClick={onRename ? (e) => { e.stopPropagation(); startEdit(target, key); } : undefined}>{sessionDisplayTitle(target.title)}</span>
                 {meta}
               </span>
               <span className="row-side">
@@ -516,7 +517,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
     const key = `${group}:${d.sessionId}`;
     const more = !!(onTogglePin || onOpenSplit);
     return (
-      <li key={d.sessionId} {...rowProps(key)} className={rowClass(d.sessionId === currentSessionId)} title={`${sessionName(d.title)}\n${sessionName(d.project)} · Desktop · ${ago(d.lastModified, now)}\n${d.cwd}`}>
+      <li key={d.sessionId} {...rowProps(key)} className={rowClass(d.sessionId === currentSessionId)} title={`${sessionDisplayTitle(d.title)}\n${sessionName(d.project)} · Desktop · ${ago(d.lastModified, now)}\n${d.cwd}`}>
         {openButton({
           current: d.sessionId === currentSessionId, keys: onTogglePin ? reorderKeys(group) : undefined,
           onOpen: () => open(d.sessionId, d.cwd, d.title),
@@ -524,7 +525,7 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
             <>
               {avatarOf(d.project, d.sessionId, d.title)}
               <span className="row-text">
-                <span className="session-title">{sessionName(d.title)}</span>
+                <span className="session-title">{sessionDisplayTitle(d.title)}</span>
                 {metaLine({ engine: 'claude', text: folderLine(sessionName(d.project)) })}
               </span>
               <span className="row-side">
@@ -715,13 +716,13 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
             <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="세션 검색" aria-label="세션 검색" autoFocus
               onKeyDown={(e) => { if (e.key === 'Escape' && !e.nativeEvent.isComposing) { e.preventDefault(); closeSearch(true); } }} />
           </label>
-          {onOpenPalette && <button type="button" className="icon-btn" aria-label="명령 팔레트" title={`명령 팔레트 (${mod}K)`} onClick={onOpenPalette}>{mod === '⌘' ? '⌘K' : 'K'}</button>}
+          {onOpenPalette && <button type="button" className="icon-btn" aria-label="명령 팔레트" title={`명령 팔레트 (${mod}K)`} onClick={onOpenPalette}>명령</button>}
         </div>
       )}
       {attention && attention.items.length > 0 && (() => {
         const line = needsYouLine(attention);
         const next = attention.next;
-        const label = next ? `확인할 세션 ${attention.items.length}개 (${line}). 다음: ${sessionName(next.title)}` : `확인할 세션 ${attention.items.length}개 (${line}). 지금 열린 세션이에요`;
+        const label = next ? `확인할 세션 ${attention.items.length}개 (${line}). 다음: ${sessionDisplayTitle(next.title)}` : `확인할 세션 ${attention.items.length}개 (${line}). 지금 열린 세션이에요`;
         // The shortcut is in the tooltip only: written on the line it was cut to "Ctrl+Shift+…" at 1440 (R2 P1-1).
         const keys = attentionKeys ? stripKeys(attentionKeys) : null;
         return (
@@ -741,8 +742,8 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
       })()}
       {pinned.length > 0 && (
         <section className="project pinned-group" data-testid="pinned-group">
-          <div className="project-head"><span className="project-name">고정됨</span></div>
-          <ul {...pinDrag.listProps}>{pinned.map((it, i) => (it.kind === 'session' ? row(it.s, 'pinned', undefined, pinKey(i)) : desktopRow(it.d, 'pinned', pinKey(i))))}</ul>
+          {q ? <div className="project-head"><span className="project-name">고정됨</span></div> : <button type="button" className="project-head pinned-toggle" aria-label={pinsExpanded ? '고정 접기' : `전체 고정 ${pinned.length}개`} aria-expanded={pinsExpanded} onClick={() => setPinsExpanded((expanded) => !expanded)}><span className="project-name">고정됨 <span className="group-count">{pinned.length}</span></span><span aria-hidden="true">{pinsExpanded ? '−' : '+'}</span></button>}
+          <ul {...pinDrag.listProps}>{visiblePins.map((it, i) => (it.kind === 'session' ? row(it.s, 'pinned', undefined, pinKey(i)) : desktopRow(it.d, 'pinned', pinKey(i))))}</ul>
           <span className="sr-only" role="status" aria-live="polite">{pinDrag.live}</span>
         </section>
       )}
@@ -785,10 +786,10 @@ export function Sidebar({ projects, currentSessionId, onOpen, onNew, onRefresh, 
           {found?.error && <div className="error sidebar-empty">{found.error}</div>}
           <ul>
             {hitsShown.map((h, i) => (
-              <li key={`${h.sessionId}-${i}`} className="search-hit" title={sessionName(h.title)}>
+              <li key={`${h.sessionId}-${i}`} className="search-hit" title={sessionDisplayTitle(h.title)}>
                 <button type="button" className="row-open" onClick={() => onOpenHit?.(h)}>
                   <span className="session-row">
-                    <span className="session-title"><EngineMark engine={h.engine} decorative />{sessionName(h.title)}</span>
+                    <span className="session-title"><EngineMark engine={h.engine} decorative />{sessionDisplayTitle(h.title)}</span>
                     <span className="session-meta">{h.role === 'user' ? '나' : h.engine === 'codex' ? 'GPT' : 'Claude'} · {ago(h.lastModified, now)}</span>
                   </span>
                   <span className="search-snippet">
