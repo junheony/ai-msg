@@ -1138,14 +1138,16 @@ function useWires(box: RefObject<HTMLDivElement | null>, model: InfraMapModel, s
           continue;
         }
         if (bottomRow && f.def.to === 'nas' && s.l >= LR.r - 1) {
-          // r8 P1-1: AWS → NAS on the reduced map runs in the gaps only — down the right lane, through the 24px gap under
-          // the 리눅스 서버 card, down the gap between the NAS chip and the 백업 HDD shelf, into the chip's right edge
+          // r9 P1-a: S3 → NAS (a plan) would have to cross the 리눅스/HDD gap on the reduced map — it is listed in the
+          // S3 and NAS details instead, no line
+          continue;
+        }
+        if (disk && s.l >= LR.r - 1 && bottomRow) {
           const shelf = bottomRow.querySelector('.im-shelf');
-          const lin = rect('linux');
-          if (shelf && lin) {
+          if (shelf) {
             const sh = rel(shelf.getBoundingClientRect());
-            const yg = (lin.b + sh.t) / 2 + 4, gx = (t.r + sh.l) / 2;
-            bends.push({ f, lane: LR, sx: sp.l - 2, sy: sp.cy, tx: t.r + 2, ty: yg, dir: -1, via: (x) => [[sp.l - 2, sp.cy], [x, sp.cy], [x, yg], [gx, yg], [gx, t.cy], [t.r + 2, t.cy]] });
+            // r9 P1-a: from the S3 card's left border down the right lane, ending on the 백업 HDD top border
+            bends.push({ f, lane: LR, sx: sp.l, sy: sp.cy, tx: sp.l, ty: sh.t, dir: -1, via: (x) => [[sp.l, sp.cy], [x, sp.cy], [x, sh.t]] });
             continue;
           }
         }
@@ -1158,10 +1160,11 @@ function useWires(box: RefObject<HTMLDivElement | null>, model: InfraMapModel, s
         const lane = inLane(LR, s, t) ? LR : inLane(LL, s, t) ? LL : null;
         if (lane) {
           const left = s.l > t.l;
-          const sx = left ? sp.l - 2 : sp.r + 2;
+          const E = compactBoard ? 0 : 2;
+          const sx = left ? sp.l - E : sp.r + E;
           const tp = port(f.def.to);
           const T = tp ?? t;
-          const tx = left ? T.r + 2 : T.l - 2;
+          const tx = left ? T.r + E : T.l - E;
           const lo = T.t + (tp ? 0 : 16), hi = T.b - (tp ? 0 : 16);
           if (sp.cy >= lo && sp.cy <= hi) { plans.push({ f, pts: [[sx, sp.cy], [tx, sp.cy]], lane }); continue; }
           if (tp && s.t <= T.cy && T.cy <= s.b) { plans.push({ f, pts: [[sx, T.cy], [tx, T.cy]], lane }); continue; }
@@ -1208,6 +1211,19 @@ function useWires(box: RefObject<HTMLDivElement | null>, model: InfraMapModel, s
           const prev = seen.get(p.merged);
           mergedTitles.set(p.merged, [mergedTitles.get(p.merged), p.f.def.short].filter(Boolean).join(' · '));
           if (!prev) { seen.set(p.merged, p); keep.push(p); continue; }
+          if ((rank[p.f.motion] ?? 0) > (rank[prev.f.motion] ?? 0)) prev.f = p.f;
+        }
+        plans.length = 0;
+        plans.push(...keep);
+      }
+      if (compactBoard) {
+        const rank: Record<string, number> = { bad: 4, warn: 3, run: 2, live: 1 };
+        const byKey = new Map<string, Plan>();
+        const keep: Plan[] = [];
+        for (const p of plans) {
+          const k = p.pts.map((q) => q.map((v) => Math.round(v)).join(',')).join(' ');
+          const prev = byKey.get(k);
+          if (!prev) { byKey.set(k, p); keep.push(p); continue; }
           if ((rank[p.f.motion] ?? 0) > (rank[prev.f.motion] ?? 0)) prev.f = p.f;
         }
         plans.length = 0;

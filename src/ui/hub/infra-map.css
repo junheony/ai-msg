@@ -747,3 +747,12 @@
   .im-stage .im-say { row-gap: 4px; }
   .im-stage { gap: 4px; }
 }
+
+/* r9 P1-a: no frame-colored halo on the reduced map — it cut other lines into floating fragments */
+.im-board-c .im-wh { display: none; }
+
+/* r9 P1-a: the reduced map Vercel group is a card again (border), so the lines to the 리눅스 서버 start on a visible
+   card border instead of floating in the gap. */
+@media (min-width: 761px) {
+  .im-board-c .im-col-l .im-vgroup { border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel); padding: 8px 10px 10px; }
+}
