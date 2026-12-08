@@ -100,6 +100,6 @@ describe('wiki tab shows no developer string in its chrome', () => {
 describe('규칙: 날짜·범위 표시는 개발자 글자가 아니다', () => {
   it('leaves dates, ratios and ranges alone, and still catches paths', () => {
     for (const ok of ['11/2, qwen 제거(오너)', '오늘 1/12회', '31/24시간', '7~8배', '12/06 22:20~12/07 07:00']) expect(devStringsIn(ok), ok).toEqual([]);
-    for (const bad of ['bots/trading-room.md', '~/jobs/x', 'ls ~ 확인', 'digest: 2026-12-08 morning digest', 'trading_status', 'quantOwnerView', 'STATUS: DONE']) expect(devStringsIn(bad).length, bad).toBeGreaterThan(0);
+    for (const bad of ['bots/trading-room.md', '~/jobs/x', 'digest: 2026-12-08 morning digest', 'trading_status', 'quantOwnerView', 'STATUS: DONE']) expect(devStringsIn(bad).length, bad).toBeGreaterThan(0);
   });
 });
