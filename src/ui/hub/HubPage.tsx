@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import './hud.css';
 import { UpdownPaper } from './UpdownPaper';
 import { FOCUS_MODES, QuantLoopLog, QuantNext, TabTop } from './controls/TabNext';
@@ -27,7 +27,8 @@ import { decisionOf, headlineOf, kpisOf, metricText } from './modeFacts';
 import { isTechnical, plain, plainLine, saidError } from './plain';
 import { fmtKstFull, relTime } from './time';
 import { liveSrApi, type SrApi } from './sr/api';
-import { SrPaperCard } from './SrPaperCard';
+/** 「SR · 켈리 페이퍼」 카드는 트레이딩 탭에서만 쓰여서 따로 떼어 둔다 (HubPage 덩어리가 500kB 한도를 넘지 않게). */
+const SrPaperCard = lazy(() => import('./SrPaperCard').then((m) => ({ default: m.SrPaperCard })));
 import { liveSrPaperApi, useSrPaper, type SrPaperApi } from './srPaperApi';
 import { liveLabApi, type LabApi } from './lab/api';
 import { GateBoard, BookBoard, ZoneBoard } from './TradingLab';
@@ -568,7 +569,7 @@ export function HubPage({ modeKey, view, mode: modeIn, now, error, loading, onRe
           {!failedEmpty(risk) && <RiskBar feed={risk} />}
         </details>
       )}
-      {mode?.id === 'trading' && mode.trading && !readOnlyGuest && <SrPaperCard view={srPaper} now={now} />}
+      {mode?.id === 'trading' && mode.trading && !readOnlyGuest && <Suspense fallback={<section id="hub-sr-paper" className="sec open-static tr-sec tc sp" aria-label="SR · 켈리 페이퍼" aria-busy="true" data-testid="sr-paper" />}><SrPaperCard view={srPaper} now={now} /></Suspense>}
       {!failedEmpty(edgeVc) && <CoreExitCard feed={edgeVc} />}
       {mode?.id === 'trading' && mode.trading?.lab && <ZoneBoard zones={mode.trading.lab.zones} now={now} card />}
       {mode?.id === 'trading' && mode.trading && <TradingSummary t={mode.trading} lab={lab} labApi={labApi} now={now} />}
