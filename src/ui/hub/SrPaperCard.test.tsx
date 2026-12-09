@@ -67,7 +67,7 @@ describe('SrPaperCard', () => {
     expect(within(card).getByTestId('sp-paper-only').textContent).toBe('모의 거래만');
     expect(within(card).queryByTestId('sp-warn')).toBeNull();
     expect(within(card).getByTestId('sp-snap-운영 SR').textContent).toContain('36분 전');
-    expect(within(card).getByTestId('sp-snap-루프 자체').textContent).toContain('2시간 전');
+    expect(within(card).getByTestId('sp-snap-루프 자체').textContent).toContain('예비 파일 · 지금은 안 씀');
     const b1 = within(card).getByTestId('sp-book-v1');
     expect(b1.textContent).toContain('체결 건 / 목표 100건');
     expect(b1.textContent).toContain('−1.01R');
@@ -82,7 +82,7 @@ describe('SrPaperCard', () => {
     expect(warns[0]!.getAttribute('role')).toBe('alert');
     expect(warns[0]!.textContent).toMatch(/2일 전 값/);
     expect(screen.getByTestId('sp-snap-운영 SR').textContent).toContain('낡음');
-    expect(screen.getByTestId('sp-snap-루프 자체').textContent).toContain('정상');
+    expect(screen.getByTestId('sp-snap-루프 자체').textContent).toContain('예비 파일(12/04)로 제안 중');
   });
   it('a read note from the server is shown, not hidden', () => {
     render(<SrPaperCard view={view({ notes: ['v1 결과 기록을 읽지 못했어요'] })} now={NOW} />);
