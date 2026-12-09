@@ -12,6 +12,7 @@ import type { SrLoopStats, SrLoopStatus, SrPaperBook, SrPaperEta, SrPaperProposa
 import { SR_PAPER_FRESH_H, groupProposals, loopBackupLine, newestSnapshot, snapshotAgeH } from '../../shared/sr-paper';
 import { CardHead, Notes, type CardTone } from './TradingCard';
 import { SrWatchSection } from './SrWatchSection';
+import { SrPaperBooks } from './SrPaperBooks';
 import type { SrApi } from './sr/api';
 import './sr-paper.css';
 import './sr-watch.css';
@@ -282,6 +283,12 @@ export function SrPaperCard({ view, now, srApi }: { view: SrPaperView | null | u
   }
   const v = view;
   const h = srPaperHealth(v, now);
+  const booksSection = (
+    <section className="sp-sec" aria-label="페이퍼 북">
+      <h3 className="sp-h">페이퍼 북 <span className="sp-dim">· 전진 기록만, 비용(수수료·슬리피지) 반영한 R</span></h3>
+      <div className="sp-books">{v.books.map((b) => <BookCard key={b.book} b={b} />)}</div>
+    </section>
+  );
     return (
     <section id="hub-sr-paper" className="sec open-static tr-sec tc sp" aria-label="SR · 켈리 페이퍼" data-testid="sr-paper">
       <CardHead id="sr-paper-title" title="SR · 켈리 페이퍼" state={h.state} tone={h.tone} time={fmtStamp(v.generatedAt)} timeLabel="기준">
@@ -289,6 +296,7 @@ export function SrPaperCard({ view, now, srApi }: { view: SrPaperView | null | u
       </CardHead>
       {h.warnings.map((w) => <p key={w.text} className={`sp-warn ${w.tone}`} role={w.tone === 'bad' ? 'alert' : 'status'} data-testid="sp-warn">{w.text}</p>)}
       <SrWatchSection watch={v.watch} now={now} api={srApi} />
+      <SrPaperBooks data={v.paperBooks} now={now} />
       <section className="sp-sec" aria-label="SR 스냅샷">
         <h3 className="sp-h">SR 스냅샷 나이 <span className="sp-dim">· 시각은 한국시간</span></h3>
         <ul className="sp-snaps">
@@ -296,10 +304,7 @@ export function SrPaperCard({ view, now, srApi }: { view: SrPaperView | null | u
           <LoopBackupRow snap={v.snapshots.loop} ageOpsH={h.ageOps} />
         </ul>
       </section>
-      <section className="sp-sec" aria-label="페이퍼 북">
-        <h3 className="sp-h">페이퍼 북 <span className="sp-dim">· 전진 기록만, 비용(수수료·슬리피지) 반영한 R</span></h3>
-        <div className="sp-books">{v.books.map((b) => <BookCard key={b.book} b={b} />)}</div>
-      </section>
+      {v.paperBooks ? <details className="sp-oldbooks" data-testid="sp-oldbooks"><summary>저널 기준 북 카드 (기존 보기)</summary>{booksSection}</details> : booksSection}
       <section className="sp-sec" aria-label="오늘 제안">
         <h3 className="sp-h">오늘 제안</h3>
         <Proposals books={v.books} stale={h.ageNewest === null || h.ageNewest > v.maxAgeH} now={now} />

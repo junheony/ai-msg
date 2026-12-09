@@ -18,6 +18,7 @@ export const SR_LOOP_BACKUP_AFTER_H = 26;
 export const SR_PAPER_FRESH_H = 3;
 
 import type { SrWatchView } from './sr-watch';
+import type { SrPaperBooksView } from './sr-paper-books';
 
 export type SrPaperState = 'pending' | 'expired' | 'sl' | 'tp' | 'time';
 export type SrPaperSide = 'long' | 'short';
@@ -121,6 +122,8 @@ export interface SrPaperView {
   notes: string[];
   /** 「감시 중 / 진입자리」: 감시 기록. null = 파일이 없거나 읽지 못함 (카드가 말로 알린다). 없음(undefined) = 이 필드를 모르는 예전 서버. */
   watch?: SrWatchView | null;
+  /** 「전 북 페이퍼 기록」. null = 파일이 없거나 읽지 못함, 없음(undefined) = 이 필드를 모르는 예전 서버. */
+  paperBooks?: SrPaperBooksView | null;
 }
 
 /* ───────── 순수 계산 (서버 · 테스트 공용) ───────── */

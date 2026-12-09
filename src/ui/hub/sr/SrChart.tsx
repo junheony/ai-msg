@@ -16,21 +16,26 @@ type Time = import('lightweight-charts').UTCTimestamp;
 /** 차트 위에 가로선으로 얹는 가격 (감시 카드: 진입 · 손절 · 목표 · 체결). 읽기 전용 표시. */
 export interface SrChartLevel { price: number; label: string; tone: 'entry' | 'sl' | 'tp' | 'fill' }
 export interface SrChartProps { candles: readonly ReplayCandle[]; ranges: readonly SrRange[]; candleColors: CandleColors; height?: number; levels?: readonly SrChartLevel[] }
+// guard-ok(raw-color): 차트 캔버스가 CSS 변수를 못 읽을 때 쓰는 대체 색
 const LEVEL_VAR = { entry: ['--accent', '#5B8CFF'], sl: ['--danger', '#FF6B6B'], tp: ['--ok', '#34D399'], fill: ['--warn', '#F5C451'] } as const;
 
 const KST = 'Asia/Seoul';
-const fmtTick = new Intl.DateTimeFormat('en-GB', { timeZone: KST, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const fmtFull = new Intl.DateTimeFormat('en-GB', { timeZone: KST, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const fmtDay = new Intl.DateTimeFormat('en-GB', { timeZone: KST, month: '2-digit', day: '2-digit' });
-const fmtTime = new Intl.DateTimeFormat('en-GB', { timeZone: KST, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const parts = new Intl.DateTimeFormat('en-GB', { timeZone: KST, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+/** 한국시간 (연 · 월 · 일 · 시 · 분) 두 자리 문자열. 날짜는 늘 월/일 순서 (예: 12/08). */
+function kst(ms: number): { y: string; mo: string; d: string; h: string; mi: string } {
+  const p = Object.fromEntries(parts.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return { y: p.year!, mo: p.month!, d: p.day!, h: p.hour!, mi: p.minute! };
+}
+const fmtFull = { format: (d: Date): string => { const k = kst(d.getTime()); return `${k.y}-${k.mo}-${k.d} ${k.h}:${k.mi}`; } };
 const SIDE_KO = { support: '지지', resistance: '저항' } as const;
 /** Below this chart width a tick is only its date or only its time: the full `29/10, 09:00` does not fit. */
 const NARROW_PX = 480;
 
-/** The time-axis label for a tick at `ms`; `intraday` is a tick inside a day rather than at a day or month boundary. */
+/** 시간축 눈금 이름 (한국시간). 넓으면 `12/08 21:00` — 날짜+시각이라 눈금마다 서로 다르다. 좁으면 하루 안 눈금은 시각만 `21:00`, 날짜 눈금은 `12/08`. */
 export function srTick(ms: number, intraday: boolean, narrow: boolean): string {
-  const at = new Date(ms);
-  return narrow ? (intraday ? fmtTime : fmtDay).format(at) : fmtTick.format(at);
+  const k = kst(ms);
+  if (narrow) return intraday ? `${k.h}:${k.mi}` : `${k.mo}/${k.d}`;
+  return `${k.mo}/${k.d} ${k.h}:${k.mi}`;
 }
 
 export function SrChart({ candles, ranges, candleColors, height = 360, levels }: SrChartProps) {

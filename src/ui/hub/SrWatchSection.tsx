@@ -171,8 +171,8 @@ function Stage({ row, vpos, api, candleColors, now }: { row: SrWatchRow; vpos: r
       <p className="sw-why" data-testid="sw-why">{row.reason || '사유 없음'}{s && etaText(s.entryEtaH) ? ` · ${etaText(s.entryEtaH)}` : ''}{row.crimePhase ? ` · 크라임 단계 ${row.crimePhase}` : ''}</p>
       {mine.length > 0 && (
         <ul className="sw-mypos" data-testid="sw-mypos">
-          {mine.map((p) => (
-            <li key={`${p.createdKst}-${p.side}`}><b>가상</b> {SIDE_KO[p.side]} · <span className="sw-state" data-state={p.status === 'open' ? 'open' : 'pending'}>{p.status === 'open' ? (p.tp1Done ? '절반 익절' : '체결') : '체결 대기'}</span>
+          {mine.map((p, i) => (
+            <li key={`${i}-${p.createdKst}-${p.side}`}><b>가상</b> {SIDE_KO[p.side]} · <span className="sw-state" data-state={p.status === 'open' ? 'open' : 'pending'}>{p.status === 'open' ? (p.tp1Done ? '절반 익절' : '체결') : '체결 대기'}</span>
               {p.status === 'open' ? ` · 평균 ${fmtPx(p.avgFill)}` : ` · ${watchStamp(p.expiryKst)}까지`}{p.legsTotal > 1 ? ` · ${p.legsFilled}/${p.legsTotal} 체결` : ''}</li>
           ))}
         </ul>
@@ -304,7 +304,7 @@ function Board({ watch, now, api, head }: { watch: SrWatchView; now: number; api
           <summary>자세히 · 가상 포지션 {v.open.length} · 종료 {v.closed.length} · 알림 {watch.alerts.length}</summary>
           <h4 className="sw-sub">가상 포지션 <span className="sp-dim">· 진입자리 알림이 나가면 가상으로 따라가요 (모의)</span></h4>
           {v.open.length > 0
-            ? <ul className="sw-list" data-testid="sw-vopen"><li className="sw-th sw-vpos" aria-hidden="true">{VPOS_HEAD.map((c) => <span key={c}>{c}</span>)}</li>{v.open.map((p) => <VposRow key={`${p.base}-${p.createdKst}-${p.side}`} p={p} />)}</ul>
+            ? <ul className="sw-list" data-testid="sw-vopen"><li className="sw-th sw-vpos" aria-hidden="true">{VPOS_HEAD.map((c) => <span key={c}>{c}</span>)}</li>{v.open.map((p, i) => <VposRow key={`${i}-${p.base}-${p.createdKst}-${p.side}`} p={p} />)}</ul>
             : <p className="sp-empty" data-testid="sw-vopen-empty">진행 중인 가상 포지션이 없어요.</p>}
           <h4 className="sw-sub">최근 종료</h4>
           {v.closed.length > 0
