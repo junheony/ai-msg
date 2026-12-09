@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WATCH_DOC, WATCH_NOW as NOW } from './sr-watch.fixture';
-import { SR_WATCH_STALE_H, cleanWatch, plainWatchText, watchAgeH, watchIsStale } from './sr-watch';
+import { SR_WATCH_STALE_H, cleanWatch, plainWatchText, vposCounts, watchAgeH, watchIsStale } from './sr-watch';
 
 describe('plainWatchText', () => {
   it('turns book names, SL/TP and R:R into plain Korean', () => {
@@ -30,7 +30,7 @@ describe('cleanWatch', () => {
     const w = cleanWatch(WATCH_DOC())!;
     expect(w.virtual.open.map((p) => p.base)).toEqual(['SOMI', 'POWER']);
     expect(w.virtual.open[1]).toMatchObject({ status: 'pending', legsTotal: 2, legsFilled: 0, tp1: 0.0857 });
-    expect(w.virtual.closed).toEqual([{ base: 'AAA', side: 'long', books: ['하락장'], status: 'tp', r: 1.35, atKst: '2026-12-09 20:00 KST', avgFill: 1, px: 1.2 }]);
+    expect(w.virtual.closed).toEqual([{ base: 'AAA', side: 'long', books: ['하락장'], status: 'tp', r: 1.35, netR: null, dup: false, atKst: '2026-12-09 20:00 KST', avgFill: 1, px: 1.2 }]);
     expect(w.virtual.summary).toMatchObject({ active: 2, wins: 1, totalR: 1.35 });
   });
   it('alerts: plain text, undelivered kept, junk dropped', () => {
@@ -52,5 +52,35 @@ describe('cleanWatch', () => {
     expect(watchIsStale(w, NOW)).toBe(false);
     expect(watchIsStale(w, NOW + 1.5 * 3_600_000)).toBe(true);
     expect(watchIsStale({ generatedAtMs: null }, NOW)).toBe(true);
+  });
+});
+
+describe('수수료 뺀 R · 중복 제외 (2026-12-10)', () => {
+  const pos = (over: Record<string, unknown>) => ({ symbol: 'EDENUSDT', base: 'EDEN', side: 'long', books: ['v1'], status: 'open', entries: [1], legs: ['filled'], avg_fill: 1, sl: 0.9, tp: 1.2, realized_R: 0, ...over });
+  const doc = () => WATCH_DOC({
+    virtual: {
+      summary: { active: 3, open: 2, pending: 1, closed_filled: 1, expired: 0, wins: 0, total_R: -1.017, total_net_R: -1.2, dups_active: 2, dups_closed: 0 },
+      open: [pos({ net_R: -0.18 }), pos({ dup_of: 'abc', net_R: -0.18 }), pos({ status: 'pending', legs: ['pending'], avg_fill: null, dup_of: 'abc' })],
+      closed: [{ symbol: 'AAAUSDT', base: 'AAA', side: 'long', books: ['v4'], status: 'sl', net_R: -1.1, dup_of: 'zz', avg_fill: 1, exit: { status: 'sl', ts_kst: '2026-12-09 20:00 KST', px: 0.9, R: -1.0 } }],
+    },
+  });
+  it('reads net R, the net total and the duplicate flag; ids never reach the view', () => {
+    const v = cleanWatch(doc())!.virtual;
+    expect(v.summary).toMatchObject({ totalR: -1.017, totalNetR: -1.2, dupsActive: 2 });
+    expect(v.open.map((p) => [p.netR, p.dup])).toEqual([[-0.18, false], [-0.18, true], [null, true]]);
+    expect(v.closed[0]).toMatchObject({ r: -1, netR: -1.1, dup: true });
+    expect(JSON.stringify(v)).not.toContain('abc');
+  });
+  it('active count leaves out duplicates (summary value first, then the flagged rows)', () => {
+    expect(vposCounts(cleanWatch(doc())!.virtual)).toEqual({ active: 1, open: 1, pending: 0, dups: 2 });
+    const noSummaryDups = cleanWatch(WATCH_DOC({ virtual: { ...doc().virtual, summary: { active: 3, open: 2, pending: 1, closed_filled: 0, expired: 0, wins: 0, total_R: 0 } } }))!.virtual;
+    expect(noSummaryDups.summary.dupsActive).toBeNull();
+    expect(vposCounts(noSummaryDups)).toEqual({ active: 1, open: 1, pending: 0, dups: 2 });
+  });
+  it('old files without the new fields give the same counts as before', () => {
+    const v = cleanWatch(WATCH_DOC())!.virtual;
+    expect(v.summary).toMatchObject({ totalNetR: null, dupsActive: null });
+    expect(v.open.every((p) => p.netR === null && !p.dup)).toBe(true);
+    expect(vposCounts(v)).toEqual({ active: 2, open: 1, pending: 1, dups: 0 });
   });
 });

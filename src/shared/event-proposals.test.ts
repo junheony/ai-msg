@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOOK_STALE_MS, buildEventsView, eventWarnings, idMatchRate, parseBooks, parseEventProposal, parseEventsFile, rankEvents } from './event-proposals';
+import { BOOK_STALE_MS, bookCiText, bookClusterWarning, bookLargestClusterText, buildEventsView, eventWarnings, idMatchRate, parseBooks, parseEventProposal, parseEventsFile, rankEvents } from './event-proposals';
 
 const T = Date.parse('2026-12-07T16:00:00+09:00');
 const NOW = T + 40 * 60_000;
@@ -81,5 +81,36 @@ describe('수용 시험 4 — 해시 불일치·ok:false·지연 시 경고', ()
     expect(w.books['liq_dip_buy_v1']!.stopped).toBe(true); expect(w.books['ev_e1a_btc_down_v1']).toEqual({ stopped: false, late: true }); expect(w.books['ev_e2_cascade4h_v1']).toEqual({ stopped: false, late: false });
     expect(w.anyStopped).toBe(true); expect(w.anyLate).toBe(true);
     expect(eventWarnings({ ...v, fileAt: NOW - BOOK_STALE_MS - 1 }, NOW).fileStale).toBe(true); expect(eventWarnings(v, NOW).fileStale).toBe(false);
+  });
+});
+
+describe('청산 급락 북: 한 시간 몰림 경고 · 표본 블록 부족 · 시간대 기준 평균', () => {
+  const diag = { nClusters: 7, meanPerClusterPct: -11.2908, meanExLargestClusterPct: -14.5863, largestCluster: { T: 1, kst: '2026-12-05 08:00 KST', n: 276, meanNetPct: 8.482, sharePct: 97.87 } };
+  const liq = (o: Record<string, unknown> = {}) => parseBooks(statusFile({ liqDip: book('liq_dip_buy_v1', { closed: 282, open: 13, meanNetPct: 7.9912, ...o }) }))[0]!;
+  const f = (v: number) => `${v}%`;
+  it('parses the cluster diagnosis and the upper bound; missing → null', () => {
+    const b = liq({ hourClusterDiag: diag, lo95Pct: null, hi95Pct: null });
+    expect(b.clusters).toEqual({ nClusters: 7, meanPerClusterPct: -11.2908, meanExLargestClusterPct: -14.5863, largest: { kst: '2026-12-05 08:00 KST', n: 276, sharePct: 97.87 } });
+    expect(b.hi95Pct).toBeNull();
+    expect(liq().clusters).toBeNull();
+    expect(liq({ hourClusterDiag: { nClusters: 0, largestCluster: null } }).clusters!.largest).toBeNull();
+  });
+  it('warning is computed from the data (no fixed numbers), only when one hour holds ≥50%', () => {
+    expect(bookClusterWarning(liq({ hourClusterDiag: diag }))).toBe('282건 중 276건이 12/05 08:00 한 시간에 진입해서, 사실상 사건 1개짜리 표본이에요');
+    expect(bookClusterWarning(liq({ closed: null, hourClusterDiag: diag }))).toBe('282건 중 276건이 12/05 08:00 한 시간에 진입해서, 사실상 사건 1개짜리 표본이에요');
+    const at = (n: number, closed: number) => bookClusterWarning(liq({ closed, hourClusterDiag: { ...diag, largestCluster: { ...diag.largestCluster, n, sharePct: (n / closed) * 100 } } }));
+    expect(at(50, 100)).toContain('100건 중 50건'); expect(at(49, 100)).toBeNull(); expect(at(10, 100)).toBeNull();
+    expect(bookClusterWarning(liq())).toBeNull(); expect(bookClusterWarning(liq({ hourClusterDiag: { nClusters: 0, largestCluster: null } }))).toBeNull();
+  });
+  it('largest cluster line: KST time, count and share', () => {
+    expect(bookLargestClusterText(liq({ hourClusterDiag: diag }))).toBe('12/05 08:00 KST · 276건 (97.9%)');
+    expect(bookLargestClusterText(liq())).toBeNull();
+  });
+  it('confidence interval: null or degenerate → 표본 블록 부족; a real range or an old file stays as is', () => {
+    expect(bookCiText({ meanNetPct: 7.99, lo95Pct: null, hi95Pct: null }, f)).toEqual({ text: '표본 블록 부족', insufficient: true });
+    expect(bookCiText({ meanNetPct: 7.99, lo95Pct: 7.99, hi95Pct: 7.99 }, f)).toEqual({ text: '표본 블록 부족', insufficient: true });
+    expect(bookCiText({ meanNetPct: 2, lo95Pct: 0.5, hi95Pct: 3.5 }, f)).toEqual({ text: '95% 구간 0.5% ~ 3.5%', insufficient: false });
+    expect(bookCiText({ meanNetPct: 2, lo95Pct: 0.5, hi95Pct: null }, f)).toEqual({ text: '하한 0.5%', insufficient: false });
+    expect(bookCiText({ meanNetPct: null, lo95Pct: null, hi95Pct: null }, f)).toBeNull();
   });
 });

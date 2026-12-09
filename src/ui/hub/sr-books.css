@@ -8,7 +8,7 @@
 .pb-btc .num { font-size: var(--td-fs-label); color: var(--fg); }
 
 /* 한 줄 비교표: 북 · 표본 · 승률 · 합계 R · 평균 R · 만료 · 열린 */
-.pb-head, .pb-sum-row { display: grid; grid-template-columns: minmax(150px, 1.7fr) minmax(150px, 1.5fr) 56px minmax(150px, 1.5fr) 72px 56px 56px; gap: var(--td-s1) var(--td-s3); align-items: center; }
+.pb-head, .pb-sum-row { display: grid; grid-template-columns: minmax(150px, 1.7fr) minmax(150px, 1.5fr) 56px minmax(150px, 1.5fr) 72px 56px 96px; gap: var(--td-s1) var(--td-s3); align-items: center; }
 .pb-head { padding: 0 var(--td-s4); font-size: var(--td-fs-label); color: var(--muted); }
 .pb-rows { list-style: none; margin: 0; padding: 0; display: grid; border: 1px solid var(--td-line); border-radius: var(--td-r-in); }
 .pb-row { min-width: 0; border-top: 1px solid var(--td-line); }
@@ -65,3 +65,10 @@ details[open] > summary .pb-name > b::before { content: '▾ '; }
   .pb-c::before { content: attr(data-k) ' '; font-size: var(--td-fs-label); font-weight: 400; color: var(--muted); }
   .pb-cols { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* 수수료 뺀 R · 중복 제외 · 잠정 (2026-12-10) */
+.pb-net { font-size: var(--td-fs-label); color: var(--fg); font-weight: 400; white-space: nowrap; }
+.pb-net b { font-size: var(--td-fs-label); }
+.pb-dup { display: block; font-size: var(--td-fs-label); color: var(--fg); font-weight: 400; white-space: normal; line-height: var(--td-lh-body); }
+.pb-prov { margin-left: var(--td-s2); }
+.pb-prov > i { font-style: normal; font-size: var(--td-fs-label); font-weight: 700; color: var(--warn); margin-right: 3px; }

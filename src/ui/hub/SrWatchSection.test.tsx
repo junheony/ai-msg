@@ -205,3 +205,33 @@ describe('SR 페이퍼 카드 안에서', () => {
     expect(screen.queryByTestId('sw')).toBeNull();
   });
 });
+
+describe('수수료 뺀 R · 중복 제외 (2026-12-10)', () => {
+  const pos = (over: Record<string, unknown>) => ({ symbol: 'EDENUSDT', base: 'EDEN', side: 'long', books: ['v1'], status: 'open', entries: [1], legs: ['filled'], avg_fill: 1, sl: 0.9, tp: 1.2, realized_R: 0, ...over });
+  const withDups = () => watch({
+    virtual: {
+      summary: { active: 3, open: 2, pending: 1, closed_filled: 1, expired: 0, wins: 0, total_R: -1.017, total_net_R: -1.2, dups_active: 2 },
+      open: [pos({ net_R: -0.18 }), pos({ dup_of: 'a', net_R: -0.18 }), pos({ status: 'pending', legs: ['pending'], avg_fill: null, dup_of: 'a' })],
+      closed: [{ symbol: 'AAAUSDT', base: 'AAA', side: 'long', books: ['v4'], status: 'sl', net_R: -1.1, avg_fill: 1, exit: { status: 'sl', ts_kst: '2026-12-09 20:00 KST', px: 0.9, R: -1.0 } }],
+    },
+  });
+  it('「진행」 은 중복을 뺀 수, 「중복 N개 제외」 를 따로, 합계 옆에 수수료 뺀 합계', () => {
+    ui(withDups());
+    const s = screen.getByTestId('sw-vsum').textContent!;
+    expect(s).toContain('진행 1'); expect(s).toContain('체결 1 · 대기 0'); expect(s).not.toContain('진행 3');
+    expect(screen.getByTestId('sw-vdup').textContent).toBe('중복 2개 제외');
+    expect(s).toContain('−1.02R'); expect(screen.getByTestId('sw-vnet-total').textContent).toBe('−1.20R');
+  });
+  it('건별: 수수료 뺀 R, 중복 표시, 종료 건의 수수료 뺀 R', () => {
+    ui(withDups());
+    const rows = screen.getAllByTestId('sw-vpos');
+    expect(within(rows[0]!).getByTestId('sw-vnet').textContent).toBe('−0.18R'); expect(within(rows[0]!).queryByTestId('sw-dup')).toBeNull();
+    expect(within(rows[1]!).getByTestId('sw-dup').textContent).toBe('중복'); expect(within(rows[2]!).getByTestId('sw-dup')).toBeTruthy();
+    expect(screen.getByTestId('sw-cnet').textContent).toContain('−1.10R');
+  });
+  it('예전 기록은 예전 그대로: 진행 2, 중복 · 수수료 문구 없음', () => {
+    ui();
+    expect(screen.getByTestId('sw-vsum').textContent).toContain('진행 2');
+    expect(screen.queryByTestId('sw-vdup')).toBeNull(); expect(screen.queryByTestId('sw-vnet-total')).toBeNull(); expect(screen.queryByTestId('sw-vnet')).toBeNull();
+  });
+});

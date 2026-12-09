@@ -5,7 +5,7 @@
  * 경고 배지: 규칙 해시 불일치(카드) · 수집 중단(ok:false·파일 없음) · 지연(15분 넘게 갱신 없음).
  */
 import type { BookSummary, EventProposal, EventsView, EventStatus } from '../../../shared/event-proposals';
-import { BOOK_STALE_MS, EVENT_FAMILY_KO, EVENT_VERIFY_KO, GATE_KO, eventWarnings } from '../../../shared/event-proposals';
+import { BOOK_STALE_MS, EVENT_FAMILY_KO, EVENT_VERIFY_KO, GATE_KO, bookCiText, bookClusterWarning, bookLargestClusterText, eventWarnings } from '../../../shared/event-proposals';
 import { saidError } from '../plain';
 import { precisionOf } from '../replay/ReplayChart';
 import { expiryLeft } from './planView';
@@ -93,18 +93,29 @@ export function EventCard({ p, view, now, bad }: { p: EventProposal; view: Event
 }
 
 function BookRow({ b, now, w }: { b: BookSummary; now: number; w: { stopped: boolean; late: boolean } | undefined }) {
+  const ci = bookCiText(b, pc);
+  const cluster = bookClusterWarning(b);
+  const largest = bookLargestClusterText(b);
   return (
     <li className="ev-bk" data-testid={`ev-book-${b.id}`}>
       <b className="ev-bk-name">{b.label}</b>
       <span className="ev-bk-state">{b.stateText ?? (b.state ? GATE_KO[b.state] : '상태 미상')}</span>
       <span>마감 <b>{b.closed ?? '—'}</b> · 진행 <b>{b.open ?? '—'}</b></span>
-      <span>평균 <b>{b.meanNetPct === null ? '—' : pc(b.meanNetPct)}</b>{b.lo95Pct !== null ? ` (하한 ${pc(b.lo95Pct)})` : ''}</span>
+      <span>평균 <b>{b.meanNetPct === null ? '—' : pc(b.meanNetPct)}</b>{ci && <span className={ci.insufficient ? 'ev-ci-short' : undefined} data-testid="ev-ci"> ({ci.text})</span>}</span>
+      {b.clusters && (b.clusters.meanPerClusterPct !== null || b.clusters.meanExLargestClusterPct !== null || largest) && (
+        <span className="ev-cl" data-testid="ev-cluster-stats">
+          {b.clusters.meanPerClusterPct !== null && <span>시간대 기준 평균 <b data-testid="ev-cl-per">{pc(b.clusters.meanPerClusterPct)}</b></span>}
+          {b.clusters.meanExLargestClusterPct !== null && <span>최대 덩어리 빼면 <b data-testid="ev-cl-ex">{pc(b.clusters.meanExLargestClusterPct)}</b></span>}
+          {largest && <span>가장 큰 덩어리 <b data-testid="ev-cl-big">{largest}</b></span>}
+        </span>
+      )}
       {b.checks.length > 0
         ? <span className="ev-chk" data-testid="ev-checks">{b.checks.map((c) => <span key={c.key} className={`en-chip ${c.ok ? 'ok' : 'weak'}`}>{c.ok ? '✓' : '✗'} {c.key}</span>)}</span>
         : <span className="tr-dim">게이트 판정 전</span>}
       <span className="tr-dim">마지막 실행 {b.lastRun ?? '—'}{b.lastRunMs !== null ? ` (${Math.max(0, Math.round((now - b.lastRunMs) / 60_000))}분 전)` : ''}</span>
       {w?.stopped && <span className="ev-badge bad" data-testid="ev-stopped">수집 중단{b.error ? ` · ${b.error}` : ''}</span>}
       {!w?.stopped && w?.late && <span className="ev-badge late" data-testid="ev-late">지연</span>}
+      {cluster && <p className="ev-bk-warn" role="note" data-testid="ev-cluster">{cluster}</p>}
     </li>
   );
 }

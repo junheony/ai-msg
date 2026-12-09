@@ -8,7 +8,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SrWatchClosed, SrWatchExitStatus, SrWatchRow, SrWatchSetup, SrWatchView, SrWatchVpos } from '../../shared/sr-watch';
-import { watchAgeH, watchIsStale } from '../../shared/sr-watch';
+import { vposCounts, watchAgeH, watchIsStale } from '../../shared/sr-watch';
 import type { ReplayCandle } from '../../shared/replay-types';
 import type { SrRange } from '../../shared/sr-types';
 import { readReplayPrefs } from './replay/history';
@@ -192,12 +192,13 @@ function VposRow({ p }: { p: SrWatchVpos }) {
         <span className="sw-state" data-state={filled ? 'open' : 'pending'}>{filled ? (p.tp1Done ? '절반 익절' : '체결') : '체결 대기'}</span>
         {p.legsTotal > 1 && <span className="sw-phase">{p.legsFilled}/{p.legsTotal} 체결</span>}
         {p.books.length > 0 && <span className="sw-phase">{p.books.join(' · ')}</span>}
+        {p.dup && <span className="sw-phase sw-dup" data-testid="sw-dup" title="같은 코인·방향이 이미 열려 있어 겹쳐 만들어진 건이라 건수와 합계에서 뺐어요">중복</span>}
       </span>
       <Cell k={filled ? '평균 체결' : '진입'}>{filled ? fmtPx(p.avgFill) : joinPx(p.entries)}</Cell>
       <Cell k={p.tp1Done ? '손절 (본절로 이동)' : '손절'}>{fmtPx(p.sl)}</Cell>
       <Cell k={p.tp1 !== null ? '목표 (1차 → 2차)' : '목표'}>{tps}</Cell>
       <Cell k={filled ? '보유 만료' : '미체결 만료'}>{watchStamp(filled ? p.holdUntilKst : p.expiryKst)}</Cell>
-      {filled && <p className="sw-why">확정 손익 {fmtR(p.realizedR)}</p>}
+      {filled && <p className="sw-why">확정 손익 {fmtR(p.realizedR)}{p.netR !== null && <> · 수수료 뺀 <b className={tone(p.netR)} data-testid="sw-vnet">{fmtR(p.netR)}</b></>}</p>}
     </li>
   );
 }
@@ -208,6 +209,8 @@ function ClosedRow({ c }: { c: SrWatchClosed }) {
       <b className="sw-sym">{c.base}</b><SideChip side={c.side} />
       <span className="sw-state" data-state={c.status}>{EXIT_KO[c.status]}</span>
       <span className={`num ${tone(c.r)}`}>{c.status === 'expired' ? '체결 없음' : fmtR(c.r)}</span>
+      {c.status !== 'expired' && c.netR !== null && <span className="sw-net num" data-testid="sw-cnet">수수료 뺀 <b className={tone(c.netR)}>{fmtR(c.netR)}</b></span>}
+      {c.dup && <span className="sw-phase sw-dup" data-testid="sw-cdup">중복</span>}
       <span className="sw-at">{watchStamp(c.atKst)}</span>
     </li>
   );
@@ -241,7 +244,7 @@ function Board({ watch, now, api, head }: { watch: SrWatchView; now: number; api
   const [sel, setSel] = useState<string | null>(first?.base ?? null);
   const row = watch.rows.find((r) => r.base === sel) ?? first;
   const candleColors = useMemo(() => readReplayPrefs().candleColors, []);
-  const v = watch.virtual; const sm = v.summary;
+  const v = watch.virtual; const sm = v.summary; const vc = vposCounts(v);
   const latest = watch.alerts[0] ?? null;
   const dist = watch.btc.distPct;
   return (
@@ -273,8 +276,9 @@ function Board({ watch, now, api, head }: { watch: SrWatchView; now: number; api
         </div>
         <div className="sw-kpi" data-testid="sw-vsum">
           <span className="k">가상 포지션 (모의)</span>
-          <b className="sw-kpi-v num">진행 {sm.active}<span className="sw-kpi-sub"> · 체결 {sm.open} · 대기 {sm.pending}</span></b>
-          <span className="sw-kpi-s num">종료 {sm.closedFilled}건 · 합계 <b className={tone(sm.totalR)}>{fmtR(sm.totalR)}</b></span>
+          <b className="sw-kpi-v num">진행 {vc.active}<span className="sw-kpi-sub"> · 체결 {vc.open} · 대기 {vc.pending}</span></b>
+          {vc.dups > 0 && <span className="sw-kpi-s sw-dupnote" data-testid="sw-vdup">중복 {vc.dups}개 제외</span>}
+          <span className="sw-kpi-s num">종료 {sm.closedFilled}건 · 합계 <b className={tone(sm.totalR)}>{fmtR(sm.totalR)}</b>{sm.totalNetR !== null && <> · 수수료 뺀 <b className={tone(sm.totalNetR)} data-testid="sw-vnet-total">{fmtR(sm.totalNetR)}</b></>}</span>
         </div>
       </div>
 

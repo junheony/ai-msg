@@ -414,3 +414,8 @@
 .ev-missing b { color: var(--hub-bad); }
 .en-vf.gate { color: var(--muted); }
 .ev-chk .en-chip.ok { color: var(--hub-ok); }
+
+/* 청산 급락 북: 한 시간 몰림 경고 · 표본 블록 부족 (2026-12-10) */
+.ev-bk .ev-bk-warn { flex: 1 1 100%; margin: 0; padding: var(--td-s2) var(--td-s3); border-radius: var(--td-r2, 8px); border: 1px solid var(--hub-warn); color: var(--hub-warn); font-size: var(--td-fs-body); font-weight: 600; line-height: var(--td-lh-body); }
+.ev-bk .ev-ci-short { color: var(--hub-warn); font-weight: 600; }
+.ev-bk .ev-cl { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: var(--td-s1) var(--td-s4); color: var(--fg); }
