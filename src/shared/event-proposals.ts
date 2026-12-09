@@ -33,9 +33,11 @@ export interface EventProposal {
   triggerCtx: EventTriggerCtx | null; score: EventScore | null; reasons: string[]; verify: EventVerify | null; result: EventResult | null;
 }
 export interface BookHist { nHist: number | null; meanNetPct: number | null; lo95Pct: number | null; maeP80Pct: number | null; winPct: number | null; worstPct: number | null; period: string | null }
+/** 청산 거래를 진입 시각(정시)별로 묶은 진단 (tr-fusion `hourClusterDiag`, 진단 전용 — 게이트와 무관). 없으면 null. */
+export interface BookClusters { nClusters: number | null; meanPerClusterPct: number | null; meanExLargestClusterPct: number | null; largest: { kst: string | null; n: number; sharePct: number } | null }
 export interface BookSummary {
   id: string; label: string; sha256: string | null; frozenKst: string | null; state: GateState | null; stateText: string | null;
-  closed: number | null; open: number | null; meanNetPct: number | null; lo95Pct: number | null; winRate: number | null;
+  closed: number | null; open: number | null; meanNetPct: number | null; lo95Pct: number | null; /** 95% 상한. 파일에 없으면 null. */ hi95Pct: number | null; winRate: number | null; clusters: BookClusters | null;
   gateRule: string | null; checks: Array<{ key: string; ok: boolean }>; ok: boolean; error: string | null; lastRun: string | null; lastRunMs: number | null; universe: number | null; hist: BookHist | null;
 }
 /** `GET /api/hub/entry/events` — what the server read, nothing computed. */
@@ -89,11 +91,12 @@ const checks = (v: unknown): Array<{ key: string; ok: boolean }> => { const o = 
 export function parseBook(x: unknown, fallbackId?: string): BookSummary | null {
   const r = obj(x); if (!r) return null;
   const id = str(r.id, 60) ?? fallbackId ?? null; if (!id) return null;
-  const g = obj(r.gate), h = obj(r.histStats);
+  const g = obj(r.gate), h = obj(r.histStats), cd = obj(r.hourClusterDiag), lc = obj(cd?.largestCluster);
   const state = typeof r.state === 'string' && r.state in GATE_KO ? (r.state as GateState) : null;
   return {
     id, label: str(r.label, 100) ?? EVENT_FAMILY_KO[id] ?? id, sha256: str(r.sha256, 80), frozenKst: str(r.frozenKst, 30), state, stateText: str(r.stateText, 60),
-    closed: num(r.closed), open: num(r.open), meanNetPct: num(r.meanNetPct), lo95Pct: num(r.lo95Pct), winRate: num(r.winRate),
+    closed: num(r.closed), open: num(r.open), meanNetPct: num(r.meanNetPct), lo95Pct: num(r.lo95Pct), hi95Pct: num(r.hi95Pct), winRate: num(r.winRate),
+    clusters: cd ? { nClusters: num(cd.nClusters), meanPerClusterPct: num(cd.meanPerClusterPct), meanExLargestClusterPct: num(cd.meanExLargestClusterPct), largest: lc && num(lc.n) !== null && num(lc.sharePct) !== null ? { kst: str(lc.kst, 30), n: num(lc.n)!, sharePct: num(lc.sharePct)! } : null } : null,
     gateRule: str(g?.rule, 600), checks: checks(g?.checks), ok: r.ok !== false, error: str(r.error, 160), lastRun: str(r.lastRun, 30), lastRunMs: ms(r.lastRunMs), universe: num(r.universe),
     hist: h ? { nHist: num(h.nHist), meanNetPct: num(h.meanNetPct), lo95Pct: num(h.lo95Pct), maeP80Pct: num(h.maeP80Pct), winPct: num(h.winPct), worstPct: num(h.worstPct), period: str(h.period, 30) } : null,
   };
@@ -141,4 +144,46 @@ export function idMatchRate(mine: readonly string[], theirs: readonly string[]):
   if (union.size === 0) return null;
   let both = 0; for (const x of a) if (b.has(x)) both++;
   return both / union.size;
+}
+
+/* ───────── 북 요약 표시 규칙 (청산 급락 북) ───────── */
+
+/** 한 시간에 이만큼(%) 이상 몰리면 「사실상 사건 1개」 경고. */
+export const CLUSTER_WARN_PCT = 50;
+const STAMP_RE = /^\d{4}-(\d{2})-(\d{2}) (\d{2}:\d{2})/;
+
+/**
+ * 가장 큰 한 시간(진입 시각)에 거래가 몰렸는지 — 기록이 준 진단 값으로 계산한다 (숫자를 적어 두지 않는다).
+ * 몰림이 50% 이상이면 한 문장, 아니면 null. 기록에 진단이 없으면 null (예전 파일은 그대로).
+ */
+export function bookClusterWarning(b: Pick<BookSummary, 'closed' | 'clusters'>): string | null {
+  const c = b.clusters?.largest;
+  if (!c || c.n <= 0 || c.sharePct <= 0) return null;
+  const fromShare = Math.round((c.n * 100) / c.sharePct);
+  const total = b.closed !== null && b.closed >= c.n && Math.abs((c.n / b.closed) * 100 - c.sharePct) <= 1 ? b.closed : fromShare;
+  if ((c.n / total) * 100 < CLUSTER_WARN_PCT) return null;
+  const m = c.kst ? STAMP_RE.exec(c.kst) : null;
+  return `${total}건 중 ${c.n}건이 ${m ? `${m[1]}/${m[2]} ${m[3]}` : '같은'} 한 시간에 진입해서, 사실상 사건 1개짜리 표본이에요`;
+}
+
+/**
+ * 평균 옆 신뢰구간 문구. 구간이 null(진입 블록이 3개 미만이라 계산 안 함) 이거나 하한=상한(퇴화)이면 「표본 블록 부족」.
+ * 평균 자체가 없으면(아직 마감 없음) null — 말할 게 없다. 예전 파일(상한 없음)은 하한만 그대로.
+ */
+export function bookCiText(b: Pick<BookSummary, 'meanNetPct' | 'lo95Pct' | 'hi95Pct'>, fmt: (v: number) => string): { text: string; insufficient: boolean } | null {
+  const { meanNetPct: m, lo95Pct: lo, hi95Pct: hi } = b;
+  if (m === null) return null;
+  if (lo === null && hi === null) return { text: '표본 블록 부족', insufficient: true };
+  if (lo !== null && hi !== null && Math.abs(hi - lo) < 1e-9) return { text: '표본 블록 부족', insufficient: true };
+  if (lo !== null && hi !== null) return { text: `95% 구간 ${fmt(lo)} ~ ${fmt(hi)}`, insufficient: false };
+  if (lo !== null) return { text: `하한 ${fmt(lo)}`, insufficient: false };
+  return null;
+}
+
+/** 가장 큰 덩어리 한 줄: 「12/05 08:00 KST · 276건 (97.9%)」. 진단이 없으면 null. */
+export function bookLargestClusterText(b: Pick<BookSummary, 'clusters'>): string | null {
+  const c = b.clusters?.largest;
+  if (!c) return null;
+  const m = c.kst ? STAMP_RE.exec(c.kst) : null;
+  return `${m ? `${m[1]}/${m[2]} ${m[3]} KST` : '시각 모름'} · ${c.n.toLocaleString('en-US')}건 (${c.sharePct.toFixed(1)}%)`;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SR_BOOKS_STALE_H, booksAgeH, booksStale, cleanPaperBooks } from './sr-paper-books';
+import { SR_BOOKS_STALE_H, booksAgeH, booksStale, cleanPaperBooks, cleanProvisional, watcherCounts } from './sr-paper-books';
 import { BOOKS_DOC, BOOKS_NOW } from './sr-paper-books.fixture';
 
 describe('cleanPaperBooks', () => {
@@ -13,7 +13,7 @@ describe('cleanPaperBooks', () => {
   });
   it('open / closed / causes: cleaned and capped; no ids', () => {
     const b = cleanPaperBooks(BOOKS_DOC())!.books[0]!;
-    expect(b.open).toEqual([{ base: 'SOL', side: 'short', entry: 61.32, sl: 64.565, tp: 54.83, rr: 2, proposedKst: '2026-12-07 09:20 KST' }]);
+    expect(b.open).toEqual([{ base: 'SOL', side: 'short', entry: 61.32, sl: 64.565, tp: 54.83, rr: 2, proposedKst: '2026-12-07 09:20 KST', provisional: null }]);
     expect(b.closed).toEqual([{ base: 'LIT', side: 'short', status: 'time', r: 0.784, exitKst: '2026-12-07 14:14 KST' }]);
     expect(b.causes.map((c) => c.ko)).toEqual(['추세·국면 역행', '손절 너무 좁음', '보유기간 만료(손실)']);
   });
@@ -45,5 +45,31 @@ describe('cleanPaperBooks', () => {
     expect(booksStale(v, BOOKS_NOW + 24 * 3_600_000)).toBe(false);
     expect(booksStale(v, BOOKS_NOW + 26 * 3_600_000)).toBe(true);
     expect(booksStale({ generatedAtMs: null, staleAfterH: 26 }, BOOKS_NOW)).toBe(true);
+  });
+});
+
+describe('잠정 · 수수료 뺀 합계 · 중복 제외 (2026-12-10)', () => {
+  const watcher = (summary: Record<string, unknown>, open: unknown[] = []) => ({ generated_kst: '2026-12-10 07:15 KST', summary: { active: 24, open: 16, pending: 8, closed_filled: 2, expired: 0, wins: 0, total_R: -1.017, ...summary }, win_rate: 0, mean_R: -0.5, open, closed: [] });
+  it('열린 건의 임시 결과를 읽는다 (판정된 R · 체결 전 · 진행 중), 실패하거나 모르면 null', () => {
+    expect(cleanProvisional({ status: 'sl', net_R: -1.021, as_of_kst: '2026-12-10 08:00 KST', note: '일일 판정 전 임시 재계산(레저 미반영)' })).toEqual({ state: 'sl', r: -1.021, asOfKst: '2026-12-10 08:00 KST' });
+    expect(cleanProvisional({ status: 'open' })).toEqual({ state: 'open', r: null, asOfKst: null });
+    expect(cleanProvisional({ status: null, net_R: null, error: 'HTTPError' })).toBeNull();
+    expect(cleanProvisional({ status: 'weird' })).toBeNull(); expect(cleanProvisional(null)).toBeNull();
+    const doc = BOOKS_DOC();
+    (doc.books[0] as { open: unknown[] }).open = [{ id: 'x', symbol: 'SOLUSDT', side: 'short', entry: 61.32, sl: 64.565, tp: 54.83, rr: 2, provisional: { status: 'tp', net_R: 1.9, as_of_kst: 'k' } }];
+    expect(cleanPaperBooks(doc)!.books[0]!.open[0]!.provisional).toEqual({ state: 'tp', r: 1.9, asOfKst: 'k' });
+  });
+  it('감시기: 수수료 뺀 합계 · 중복 개수 (기록 값 우선, 없으면 열린 건 표시를 센다)', () => {
+    const dups = [{ symbol: 'A', status: 'open', dup_of: 'x' }, { symbol: 'B', status: 'pending', dup_of: 'y' }, { symbol: 'C', status: 'open' }];
+    const w = cleanPaperBooks(BOOKS_DOC({ watcher: watcher({ total_net_R: -1.2, dups_active: 6 }, dups) }))!.watcher!;
+    expect(w).toMatchObject({ totalR: -1.017, totalNetR: -1.2, dupsActive: 6, dupsOpen: 1 });
+    expect(watcherCounts(w)).toEqual({ active: 18, filled: 15 + 2, dups: 6 });
+    const w2 = cleanPaperBooks(BOOKS_DOC({ watcher: watcher({}, dups) }))!.watcher!;
+    expect(w2).toMatchObject({ totalNetR: null, dupsActive: 2 });
+  });
+  it('예전 기록(새 필드 없음)은 지금과 같다', () => {
+    const w = cleanPaperBooks(BOOKS_DOC())!.watcher!;
+    expect(w).toMatchObject({ totalNetR: null, dupsActive: 0, dupsOpen: 0 });
+    expect(watcherCounts(w)).toEqual({ active: 23, filled: 7, dups: 0 });
   });
 });

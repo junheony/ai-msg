@@ -4,14 +4,17 @@
  * 북 줄을 펼치면 열린 건 · 최근 종료 · 손실 원인 3개. 맨 아래 접힘: 규칙 변경 기록 최근 5건.
  * 읽기 전용: 주문 · 청산 버튼, 키, 알림 대상 없음. 낡음(26시간 넘음) · 파일 없음은 띠로 말한다.
  */
-import type { SrPaperBooksView, SrPbBook, SrPbWatcher } from '../../shared/sr-paper-books';
-import { SR_BOOKS_TARGET, booksAgeH, booksStale } from '../../shared/sr-paper-books';
+import type { SrPaperBooksView, SrPbBook, SrPbProvisional, SrPbWatcher } from '../../shared/sr-paper-books';
+import { SR_BOOKS_TARGET, booksAgeH, booksStale, watcherCounts } from '../../shared/sr-paper-books';
 import { watchStamp } from './SrWatchSection';
 import { fmtAge, fmtPct, fmtPx, fmtR, tone } from './srFmt';
 import './sr-books.css';
 
 const SIDE_KO = { long: '롱', short: '숏' } as const;
 const EXIT_KO = { tp: '목표 도달', sl: '손절', time: '보유 만료' } as const;
+const PROV_KO: Record<SrPbProvisional['state'], string> = { sl: '손절', tp: '목표 도달', time: '보유 만료', expired: '미체결 만료', pending: '아직 체결 전', open: '체결됨 · 진행 중' };
+/** 열린 건의 임시 결과 한 줄 (일일 판정 전). R 이 있으면 숫자까지. */
+export function provisionalText(p: SrPbProvisional): string { return `${PROV_KO[p.state]}${p.r !== null && p.state !== 'pending' && p.state !== 'open' ? ` ${fmtR(p.r)}` : ''}`; }
 const pct = (v: number | null): string => (v === null ? '—' : fmtPct(v * 100));
 
 /** 0 기준 좌우 막대: 이익은 오른쪽 초록, 손실은 왼쪽 빨강. 가장 큰 쪽이 반쪽 폭 가득. */
@@ -30,12 +33,13 @@ function Samples({ n, thin }: { n: number; thin: boolean }) {
   );
 }
 
-function SumR({ r, maxAbs }: { r: number | null; maxAbs: number }) {
+function SumR({ r, maxAbs, net }: { r: number | null; maxAbs: number; net?: number | null }) {
   const b = sumBar(r, maxAbs);
   return (
     <span className="pb-sum" data-testid="pb-sum">
       <i className="pb-axis" aria-hidden="true">{b.side && <u className={b.side} style={b.side === 'gain' ? { left: '50%', width: `${b.w}%` } : { right: '50%', width: `${b.w}%` }} />}</i>
       <b className={`num ${tone(r)}`}>{fmtR(r)}</b>
+      {net !== undefined && net !== null && <span className="pb-net num" data-testid="pb-net">수수료 뺀 <b className={tone(net)}>{fmtR(net)}</b></span>}
     </span>
   );
 }
@@ -50,11 +54,12 @@ function BookDetail({ b }: { b: SrPbBook }) {
         <div data-testid="pb-open">
           <h5>열린 건 <span className="num">{b.openN}</span></h5>
           {b.open.length > 0 ? <ul>{b.open.map((o, i) => (
-            <li key={`${i}-${o.base}-${o.proposedKst}-${o.side}`}><b>{o.base}</b> <span className={`sp-side ${o.side}`}>{SIDE_KO[o.side]}</span> <span className="num">진입 {fmtPx(o.entry)} · 손절 {fmtPx(o.sl)} · 목표 {fmtPx(o.tp)}</span></li>
+            <li key={`${i}-${o.base}-${o.proposedKst}-${o.side}`}><b>{o.base}</b> <span className={`sp-side ${o.side}`}>{SIDE_KO[o.side]}</span> <span className="num">진입 {fmtPx(o.entry)} · 손절 {fmtPx(o.sl)} · 목표 {fmtPx(o.tp)}</span>
+              {o.provisional && <span className="pb-prov" data-testid="pb-prov" title="일일 판정 전에 지금 가격으로 임시 계산한 값이라 확정이 아니에요"><i>잠정</i> {provisionalText(o.provisional)}</span>}</li>
           ))}</ul> : <p className="sp-empty">열린 건이 없어요.</p>}
         </div>
         <div data-testid="pb-closed">
-          <h5>최근 종료</h5>
+          <h5>최근 종료 <span className="pb-at">수수료 뺀 R</span></h5>
           {b.closed.length > 0 ? <ul>{b.closed.map((c, i) => (
             <li key={`${i}-${c.base}-${c.exitKst}`}><b>{c.base}</b> <span className={`sp-side ${c.side}`}>{SIDE_KO[c.side]}</span> {EXIT_KO[c.status]} <b className={`num ${tone(c.r)}`}>{fmtR(c.r)}</b> <span className="pb-at num">{watchStamp(c.exitKst)}</span></li>
           ))}</ul> : <p className="sp-empty">끝난 건이 없어요.</p>}
@@ -71,17 +76,17 @@ function BookDetail({ b }: { b: SrPbBook }) {
 }
 
 function WatcherRow({ w, maxAbs }: { w: SrPbWatcher; maxAbs: number }) {
-  const filled = w.open + w.closedFilled;
+  const { active, filled, dups } = watcherCounts(w);
   return (
     <li className="pb-row pb-watcher" data-testid="pb-watcher">
       <div className="pb-sum-row">
         <span className="pb-name"><b>감시기</b><span className="pb-sub">가상 지정가 · 열린 목록은 위 감시 화면에</span></span>
         <Samples n={filled} thin={filled < SR_BOOKS_TARGET} />
         <Cols k="승률">{pct(w.winRate)}</Cols>
-        <SumR r={w.totalR} maxAbs={maxAbs} />
+        <SumR r={w.totalR} maxAbs={maxAbs} net={w.totalNetR} />
         <Cols k="평균 R">{fmtR(w.meanR)}</Cols>
         <Cols k="만료">{w.expired}건</Cols>
-        <Cols k="열린">{w.active}건</Cols>
+        <Cols k="열린">{active}건{dups > 0 && <span className="pb-dup" data-testid="pb-dup">중복 {dups}개 제외</span>}</Cols>
       </div>
     </li>
   );
@@ -115,7 +120,7 @@ export function SrPaperBooks({ data, now }: { data: SrPaperBooksView | null | un
           <span className="num">종가 {fmtPx(btc.close)} · 200일선 {fmtPx(btc.sma200)}</span>
         </p>
       )}
-      <div className="pb-head" aria-hidden="true"><span>북</span><span>표본</span><span>승률</span><span>합계 R (0 기준)</span><span>평균 R</span><span>만료</span><span>열린</span></div>
+      <div className="pb-head" aria-hidden="true"><span>북</span><span>표본</span><span>승률</span><span>합계 R (수수료 뺀 · 0 기준)</span><span>평균 R</span><span>만료</span><span>열린</span></div>
       <ul className="pb-rows" data-testid="pb-rows">
         {data.books.map((b) => (
           <li key={b.name} className="pb-row" data-testid="pb-book" data-book={b.name}>

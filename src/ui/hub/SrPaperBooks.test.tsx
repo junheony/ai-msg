@@ -2,7 +2,7 @@
 /** 「전 북 페이퍼 기록」: 북마다 한 줄 비교, 표본 부족 표시, 펼치면 열린 건 · 종료 · 원인, 낡음 26시간, 파일 없음, 읽기 전용. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
-import { SrPaperBooks, sumBar } from './SrPaperBooks';
+import { SrPaperBooks, provisionalText, sumBar } from './SrPaperBooks';
 import { SrPaperCard } from './SrPaperCard';
 import { cleanPaperBooks } from '../../shared/sr-paper-books';
 import { BOOKS_DOC, BOOKS_NOW } from '../../shared/sr-paper-books.fixture';
@@ -95,5 +95,30 @@ describe('SR 페이퍼 카드 안에서', () => {
   it('필드가 없으면 카드는 예전과 같다', () => {
     render(<SrPaperCard view={view()} now={BOOKS_NOW} />);
     expect(screen.queryByTestId('pb')).toBeNull(); expect(screen.getByTestId('sp-book-v1')).toBeTruthy();
+  });
+});
+
+describe('감시기 줄 · 잠정 (2026-12-10)', () => {
+  const dupDoc = (over: Record<string, unknown> = {}) => data({ watcher: { generated_kst: 'k', summary: { active: 24, open: 16, pending: 8, closed_filled: 2, expired: 0, wins: 0, total_R: -1.017, total_net_R: -1.2, dups_active: 6 }, win_rate: 0, mean_R: -0.5, open: [], closed: [], ...over } });
+  it('열린 수에서 중복을 빼고 「중복 N개 제외」 를 따로, 수수료 뺀 합계를 함께', () => {
+    render(<SrPaperBooks data={dupDoc()} now={BOOKS_NOW} />);
+    const w = screen.getByTestId('pb-watcher');
+    expect(w.textContent).toContain('18건'); expect(w.textContent).not.toContain('24건');
+    expect(screen.getByTestId('pb-dup').textContent).toBe('중복 6개 제외');
+    expect(screen.getByTestId('pb-net').textContent).toContain('수수료 뺀'); expect(screen.getByTestId('pb-net').textContent).toContain('−1.20R'); expect(w.textContent).toContain('−1.02R');
+  });
+  it('새 필드가 없으면 예전 그대로 (중복 문구 · 수수료 문구 없음)', () => {
+    render(<SrPaperBooks data={data()} now={BOOKS_NOW} />);
+    expect(screen.queryByTestId('pb-dup')).toBeNull(); expect(screen.queryByTestId('pb-net')).toBeNull(); expect(screen.queryByTestId('pb-prov')).toBeNull();
+    expect(screen.getByTestId('pb-watcher').textContent).toContain('23건');
+  });
+  it('열린 건에 「잠정」 표시와 판정 전 결과', () => {
+    const doc = BOOKS_DOC();
+    (doc.books[0] as { open: unknown[] }).open = [{ id: 'x', symbol: 'SOLUSDT', side: 'short', entry: 61.32, sl: 64.565, tp: 54.83, rr: 2, provisional: { status: 'sl', net_R: -1.021, as_of_kst: 'k' } }, { id: 'y', symbol: 'ARBUSDT', side: 'long', entry: 1, sl: 0.9, tp: 1.2, rr: 2, provisional: { status: 'open', net_R: null } }];
+    render(<SrPaperBooks data={cleanPaperBooks(doc)} now={BOOKS_NOW} />);
+    const p = screen.getAllByTestId('pb-prov');
+    expect(p[0]!.textContent).toContain('잠정'); expect(p[0]!.textContent).toContain('손절'); expect(p[0]!.textContent).toContain('−1.02R');
+    expect(p[1]!.textContent).toContain('잠정'); expect(p[1]!.textContent).toContain('진행 중');
+    expect(provisionalText({ state: 'pending', r: 0, asOfKst: null })).toBe('아직 체결 전');
   });
 });

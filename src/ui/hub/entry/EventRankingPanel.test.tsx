@@ -86,3 +86,31 @@ describe('수용 시험 5 — 기존 S/R 제안 패널은 변경 없음 (회귀)
     expect(screen.getByTestId('ev-panel').compareDocumentPosition(fr) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
+
+describe('청산 급락 북 카드 (2026-12-10)', () => {
+  const diag = { nClusters: 7, meanPerClusterPct: -11.2908, meanExLargestClusterPct: -14.5863, largestCluster: { T: 1, kst: '2026-12-05 08:00 KST', n: 276, meanNetPct: 8.482, sharePct: 97.87 } };
+  const row = (o: Record<string, unknown>) => {
+    render(<EventRankingPanel data={mk(file([]), { status: { liqDip: book('liq_dip_buy_v1', { closed: 282, open: 13, meanNetPct: 7.9912, ...o }) } })} error={null} now={T} />);
+    return screen.getByTestId('ev-book-liq_dip_buy_v1');
+  };
+  it('한 시간에 몰렸다는 경고와 시간대 기준 평균 · 최대 덩어리 빼면 · 가장 큰 덩어리, 구간은 표본 블록 부족', () => {
+    const r = row({ lo95Pct: null, hi95Pct: null, hourClusterDiag: diag });
+    expect(within(r).getByTestId('ev-cluster').textContent).toBe('282건 중 276건이 12/05 08:00 한 시간에 진입해서, 사실상 사건 1개짜리 표본이에요');
+    expect(within(r).getByTestId('ev-cl-per').textContent).toBe('−11.29%'); expect(within(r).getByTestId('ev-cl-ex').textContent).toBe('−14.59%');
+    expect(within(r).getByTestId('ev-cl-big').textContent).toBe('12/05 08:00 KST · 276건 (97.9%)');
+    expect(r.textContent).toContain('시간대 기준 평균'); expect(r.textContent).toContain('최대 덩어리 빼면');
+    expect(within(r).getByTestId('ev-ci').textContent).toContain('표본 블록 부족'); expect(r.textContent).toContain('+7.99%'); expect(r.textContent).not.toContain('하한');
+    expect(r.textContent).not.toMatch(/hourClusterDiag|meanPerCluster|largestCluster|nClusters|null|NaN|undefined/);
+  });
+  it('하한 = 상한 (퇴화) 이어도 표본 블록 부족', () => {
+    const r = row({ lo95Pct: 7.9912, hi95Pct: 7.9912 });
+    expect(within(r).getByTestId('ev-ci').textContent).toContain('표본 블록 부족'); expect(r.textContent).not.toContain('하한');
+  });
+  it('몰림이 50% 미만이면 경고 없음, 진단 필드가 없으면 예전 그대로 (하한만 있으면 하한)', () => {
+    const r = row({ lo95Pct: 1.5, hourClusterDiag: { ...diag, largestCluster: { ...diag.largestCluster, n: 100, sharePct: 35.46 } } });
+    expect(within(r).queryByTestId('ev-cluster')).toBeNull(); expect(within(r).getByTestId('ev-ci').textContent).toContain('하한 +1.50%');
+    cleanup();
+    const old = row({ lo95Pct: 1.5 });
+    expect(within(old).queryByTestId('ev-cluster')).toBeNull(); expect(within(old).queryByTestId('ev-cluster-stats')).toBeNull(); expect(old.textContent).toContain('하한 +1.50%');
+  });
+});

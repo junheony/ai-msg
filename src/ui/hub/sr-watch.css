@@ -132,3 +132,8 @@
   .sw-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sw-coin-px { margin-left: 0; justify-content: flex-start; }
 }
+
+/* 수수료 뺀 R · 중복 (2026-12-10) */
+.sw-net { font-size: var(--td-fs-label); color: var(--fg); }
+.sw-dup { color: var(--warn); }
+.sw-dupnote { color: var(--fg); }

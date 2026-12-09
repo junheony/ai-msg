@@ -46,13 +46,19 @@ export interface SrWatchVpos {
   entries: number[]; legsFilled: number; legsTotal: number;
   avgFill: number | null; sl: number | null; tp1: number | null; tp: number | null; tp1Done: boolean;
   realizedR: number | null;
+  /** 수수료·슬리피지를 뺀 R (예전 기록엔 없음 → null). */ netR: number | null;
+  /** 같은 코인·방향이 이미 열려 있을 때 겹쳐 만들어진 중복 건 (예전 기록엔 없음 → false). */ dup: boolean;
   createdKst: string | null; expiryKst: string | null; holdUntilKst: string | null;
 }
 export interface SrWatchClosed {
   base: string; side: SrWatchSide; books: string[];
-  status: SrWatchExitStatus; r: number | null; atKst: string | null; avgFill: number | null; px: number | null;
+  status: SrWatchExitStatus; r: number | null; /** 수수료 뺀 R (없으면 null). */ netR: number | null; dup: boolean; atKst: string | null; avgFill: number | null; px: number | null;
 }
-export interface SrWatchSummary { active: number; open: number; pending: number; closedFilled: number; expired: number; wins: number; totalR: number | null }
+export interface SrWatchSummary {
+  active: number; open: number; pending: number; closedFilled: number; expired: number; wins: number; totalR: number | null;
+  /** 수수료 뺀 합계 R (예전 기록엔 없음 → null). */ totalNetR: number | null;
+  /** 진행 중인 건 가운데 중복 개수 (기록이 알려 준 값, 없으면 null → 건별 표시로 센다). */ dupsActive: number | null;
+}
 export interface SrWatchAlert { atKst: string | null; text: string; delivered: boolean }
 
 export interface SrWatchView {
@@ -134,14 +140,17 @@ function cleanVpos(raw: unknown): SrWatchVpos | null {
     base: b, side: sd, books: books(o.books), status: o.status,
     entries: prices(o.entries), legsFilled: legs.filter((l) => l === 'filled').length, legsTotal: legs.length,
     avgFill: num(o.avg_fill), sl: num(o.sl), tp1: num(o.tp1), tp: num(o.tp), tp1Done: o.tp1_done === true, realizedR: num(o.realized_R),
+    netR: num(o.net_R), dup: isDup(o.dup_of),
     createdKst: str(o.created_kst, 32), expiryKst: str(o.expiry_kst, 32), holdUntilKst: str(o.hold_until_kst, 32),
   };
 }
+/** `dup_of` 가 비어 있지 않은 문자열이면 중복 건. */
+export const isDup = (v: unknown): boolean => typeof v === 'string' && v.length > 0;
 const EXITS = new Set(['tp', 'sl', 'be', 'time', 'expired']);
 function cleanClosed(raw: unknown): SrWatchClosed | null {
   const o = obj(raw); const b = o && base(o); const sd = o && side(o.side); const ex = o && obj(o.exit);
   if (!o || !b || !sd || !ex || typeof ex.status !== 'string' || !EXITS.has(ex.status)) return null;
-  return { base: b, side: sd, books: books(o.books), status: ex.status as SrWatchExitStatus, r: num(ex.R), atKst: str(ex.ts_kst, 32), avgFill: num(o.avg_fill), px: num(ex.px) };
+  return { base: b, side: sd, books: books(o.books), status: ex.status as SrWatchExitStatus, r: num(ex.R), netR: num(o.net_R), dup: isDup(o.dup_of), atKst: str(ex.ts_kst, 32), avgFill: num(o.avg_fill), px: num(ex.px) };
 }
 
 /** 감시 기록(JSON) → 화면용. 알아볼 수 없으면 null. */
@@ -167,6 +176,7 @@ export function cleanWatch(doc: unknown): SrWatchView | null {
       summary: {
         active: num(sm?.active) ?? 0, open: num(sm?.open) ?? 0, pending: num(sm?.pending) ?? 0, closedFilled: num(sm?.closed_filled) ?? 0,
         expired: num(sm?.expired) ?? 0, wins: num(sm?.wins) ?? 0, totalR: num(sm?.total_R),
+        totalNetR: num(sm?.total_net_R), dupsActive: num(sm?.dups_active),
       },
       open: arr(vt?.open).map(cleanVpos).filter((x): x is SrWatchVpos => x !== null),
       closed: arr(vt?.closed).map(cleanClosed).filter((x): x is SrWatchClosed => x !== null).slice(0, 20),
@@ -183,3 +193,15 @@ export function watchAgeH(w: Pick<SrWatchView, 'generatedAtMs'>, nowMs: number):
 }
 /** 2시간 넘게 안 바뀌었거나 시각을 모르면 낡음. */
 export const watchIsStale = (w: Pick<SrWatchView, 'generatedAtMs'>, nowMs: number): boolean => { const a = watchAgeH(w, nowMs); return a === null || a > SR_WATCH_STALE_H; };
+
+/**
+ * 가상 포지션 건수에서 중복을 뺀 값. 「진행」 은 중복을 빼고, 빠진 개수는 따로 알려 준다.
+ * 중복 개수는 기록이 준 값(dups_active)이 있으면 그것, 없으면 건별 표시를 센다. 둘 다 없으면 0 → 예전 기록은 그대로.
+ */
+export function vposCounts(v: Pick<SrWatchView['virtual'], 'summary' | 'open'>): { active: number; open: number; pending: number; dups: number } {
+  const sm = v.summary;
+  const dupOpen = v.open.filter((p) => p.dup && p.status === 'open').length;
+  const dupPending = v.open.filter((p) => p.dup && p.status === 'pending').length;
+  const dups = Math.max(0, sm.dupsActive ?? dupOpen + dupPending);
+  return { active: Math.max(0, sm.active - dups), open: Math.max(0, sm.open - dupOpen), pending: Math.max(0, sm.pending - dupPending), dups };
+}

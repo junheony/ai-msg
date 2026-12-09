@@ -3,7 +3,7 @@
  * 서버(hub/srPaper.ts)가 기록 파일을 읽어 `cleanPaperBooks` 로 이 모양으로 줄이고, 카드(SrPaperBooks)가 그린다. 읽기 전용 · 모의 거래만.
  * 여기엔 파일 경로 · 스키마 이름 · 실행 필드 · 알림 대상이 없다: 이름 · 건수 · 가격 · R 값 · 한국어 문장만.
  */
-import { WATCH_BOOK_KO, plainWatchText } from './sr-watch';
+import { WATCH_BOOK_KO, isDup, plainWatchText } from './sr-watch';
 
 /** 기록이 이 시간(시간)보다 오래 안 바뀌면 낡음 (기록이 스스로 적은 값이 없을 때). */
 export const SR_BOOKS_STALE_H = 26;
@@ -11,7 +11,10 @@ export const SR_BOOKS_STALE_H = 26;
 export const SR_BOOKS_TARGET = 30;
 
 export type SrPbSide = 'long' | 'short';
-export interface SrPbOpen { base: string; side: SrPbSide; entry: number | null; sl: number | null; tp: number | null; rr: number | null; proposedKst: string | null }
+/** 일일 판정 전에 지금 가격으로 임시 계산한 결과 (장부엔 안 들어감). 계산이 실패했거나 없으면 null. */
+export type SrPbProvisionalState = 'sl' | 'tp' | 'time' | 'expired' | 'pending' | 'open';
+export interface SrPbProvisional { state: SrPbProvisionalState; /** 수수료 뺀 R. 아직 판정할 게 없으면 null. */ r: number | null; asOfKst: string | null }
+export interface SrPbOpen { base: string; side: SrPbSide; entry: number | null; sl: number | null; tp: number | null; rr: number | null; proposedKst: string | null; provisional: SrPbProvisional | null }
 export interface SrPbClosed { base: string; side: SrPbSide; status: 'sl' | 'tp' | 'time'; r: number | null; exitKst: string | null }
 export interface SrPbCause { ko: string; n: number; sumR: number | null }
 export interface SrPbBook {
@@ -22,7 +25,12 @@ export interface SrPbBook {
   thin: boolean;
   open: SrPbOpen[]; closed: SrPbClosed[]; causes: SrPbCause[];
 }
-export interface SrPbWatcher { generatedKst: string | null; active: number; open: number; pending: number; closedFilled: number; expired: number; wins: number; totalR: number | null; winRate: number | null; meanR: number | null }
+export interface SrPbWatcher {
+  generatedKst: string | null; active: number; open: number; pending: number; closedFilled: number; expired: number; wins: number; totalR: number | null; winRate: number | null; meanR: number | null;
+  /** 수수료 뺀 합계 R (예전 기록엔 없음 → null). */ totalNetR: number | null;
+  /** 진행 중 건 가운데 중복 개수 (기록이 준 값, 없으면 건별 표시를 센다 · 예전 기록은 0). */ dupsActive: number;
+  /** 그 중 이미 체결된 중복 개수. */ dupsOpen: number;
+}
 export interface SrPbChange { dateKst: string; book: string; change: string; why: string }
 export interface SrPaperBooksView {
   generatedAtMs: number | null; generatedAtKst: string | null; staleAfterH: number;
@@ -54,6 +62,14 @@ const noPaths = (v: unknown, max: number): string =>
     max,
   ).replace(/\(\s*(?:자세히)?\s*\)/g, ' ').replace(/\s+([,.)])/g, '$1').replace(/(?:[\s—·,-]*자세히)?[\s—·,(-]*$/, '');
 
+const PROV = new Set(['sl', 'tp', 'time', 'expired', 'pending', 'open']);
+/** 열린 건의 임시 결과. 상태를 모르거나 계산 실패(error)면 null → 화면엔 아무것도 안 그린다. */
+export function cleanProvisional(raw: unknown): SrPbProvisional | null {
+  const o = obj(raw);
+  if (!o || typeof o.status !== 'string' || !PROV.has(o.status)) return null;
+  return { state: o.status as SrPbProvisionalState, r: num(o.net_R), asOfKst: str(o.as_of_kst, 32) };
+}
+
 function cleanBook(raw: unknown): SrPbBook | null {
   const o = obj(raw);
   if (!o || typeof o.book !== 'string') return null;
@@ -63,7 +79,7 @@ function cleanBook(raw: unknown): SrPbBook | null {
     winRate: num(o.win_rate), sumR: num(o.sum_R), meanR: num(o.mean_R), expired: int(o.expired), openN: int(o.open_n),
     thin: o.thin_sample === true || int(o.filled) < SR_BOOKS_TARGET,
     open: arr(o.open).map(obj).filter((x): x is Record<string, unknown> => x !== null).slice(0, 12).flatMap((x) => {
-      const b = sym(x.symbol), sd = side(x.side); return b && sd ? [{ base: b, side: sd, entry: num(x.entry), sl: num(x.sl), tp: num(x.tp), rr: num(x.rr), proposedKst: str(x.proposed_kst, 32) }] : [];
+      const b = sym(x.symbol), sd = side(x.side); return b && sd ? [{ base: b, side: sd, entry: num(x.entry), sl: num(x.sl), tp: num(x.tp), rr: num(x.rr), proposedKst: str(x.proposed_kst, 32), provisional: cleanProvisional(x.provisional) }] : [];
     }),
     closed: arr(o.last_closed).map(obj).filter((x): x is Record<string, unknown> => x !== null).slice(0, 5).flatMap((x) => {
       const b = sym(x.symbol), sd = side(x.side); const st = x.status;
@@ -77,7 +93,13 @@ function cleanBook(raw: unknown): SrPbBook | null {
 function cleanWatcher(raw: unknown): SrPbWatcher | null {
   const o = obj(raw); const sm = obj(o?.summary);
   if (!o || !sm) return null;
-  return { generatedKst: str(o.generated_kst, 32), active: int(sm.active), open: int(sm.open), pending: int(sm.pending), closedFilled: int(sm.closed_filled), expired: int(sm.expired), wins: int(sm.wins), totalR: num(sm.total_R), winRate: num(o.win_rate), meanR: num(o.mean_R) };
+  const pos = arr(o.open).map(obj).filter((x): x is Record<string, unknown> => x !== null && isDup(x.dup_of));
+  const dupsOpen = pos.filter((x) => x.status === 'open').length;
+  return {
+    generatedKst: str(o.generated_kst, 32), active: int(sm.active), open: int(sm.open), pending: int(sm.pending), closedFilled: int(sm.closed_filled), expired: int(sm.expired), wins: int(sm.wins),
+    totalR: num(sm.total_R), winRate: num(o.win_rate), meanR: num(o.mean_R),
+    totalNetR: num(sm.total_net_R), dupsActive: Math.max(0, num(sm.dups_active) ?? pos.length), dupsOpen,
+  };
 }
 
 /** 기록(JSON) → 화면용. 알아볼 수 없으면 null. */
@@ -97,3 +119,8 @@ export function cleanPaperBooks(doc: unknown): SrPaperBooksView | null {
 
 export const booksAgeH = (b: Pick<SrPaperBooksView, 'generatedAtMs'>, nowMs: number): number | null => (b.generatedAtMs === null ? null : Math.max(0, (nowMs - b.generatedAtMs) / 3_600_000));
 export const booksStale = (b: Pick<SrPaperBooksView, 'generatedAtMs' | 'staleAfterH'>, nowMs: number): boolean => { const a = booksAgeH(b, nowMs); return a === null || a > b.staleAfterH; };
+
+/** 감시기 줄에 쓸 건수: 중복을 뺀 진행 · 체결 수. 뺀 개수는 따로. */
+export function watcherCounts(w: Pick<SrPbWatcher, 'active' | 'open' | 'closedFilled' | 'dupsActive' | 'dupsOpen'>): { active: number; filled: number; dups: number } {
+  return { active: Math.max(0, w.active - w.dupsActive), filled: Math.max(0, w.open - w.dupsOpen) + w.closedFilled, dups: w.dupsActive };
+}
