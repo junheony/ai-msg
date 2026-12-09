@@ -17,6 +17,7 @@ describe('cleanWatch', () => {
     expect(w.rows.map((r) => r.base)).toEqual(['SOMI', 'POWER', 'DOGE', 'ARIA']);
     expect(w.rows[0]).toMatchObject({ watched: true, state: '진입자리', reason: '기준 롱 손익비 3.59' });
     expect(w.rows[0]!.setup).toMatchObject({ books: ['기준', '하락장'], side: 'long', entries: [0.1501], sl: 0.140357, tp: 0.185051, rr: 3.587, score: 60.4, entryEtaH: 9 });
+    expect(w.rows[3]).toMatchObject({ symbol: 'ARIAUSDT', trend: 'down', zoneAtr: 0.6, crimePhase: '블리드(출혈)' });
     expect(w.rows[1]).toMatchObject({ crimeFlag: true, crimePhase: '마크업 진행' });
     expect(w.rows[1]!.setup!.entries).toEqual([0.08748, 0.102674]);
     expect(w.btc).toMatchObject({ regime: 'down', label: '하락(200일선 아래)', distPct: -32.84 });

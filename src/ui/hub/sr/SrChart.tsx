@@ -13,7 +13,10 @@ import { precisionOf, useThemeTick } from '../replay/ReplayChart';
 type LWC = typeof import('lightweight-charts');
 type Time = import('lightweight-charts').UTCTimestamp;
 
-export interface SrChartProps { candles: readonly ReplayCandle[]; ranges: readonly SrRange[]; candleColors: CandleColors; height?: number }
+/** 차트 위에 가로선으로 얹는 가격 (감시 카드: 진입 · 손절 · 목표 · 체결). 읽기 전용 표시. */
+export interface SrChartLevel { price: number; label: string; tone: 'entry' | 'sl' | 'tp' | 'fill' }
+export interface SrChartProps { candles: readonly ReplayCandle[]; ranges: readonly SrRange[]; candleColors: CandleColors; height?: number; levels?: readonly SrChartLevel[] }
+const LEVEL_VAR = { entry: ['--accent', '#5B8CFF'], sl: ['--danger', '#FF6B6B'], tp: ['--ok', '#34D399'], fill: ['--warn', '#F5C451'] } as const;
 
 const KST = 'Asia/Seoul';
 const fmtTick = new Intl.DateTimeFormat('en-GB', { timeZone: KST, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -30,7 +33,7 @@ export function srTick(ms: number, intraday: boolean, narrow: boolean): string {
   return narrow ? (intraday ? fmtTime : fmtDay).format(at) : fmtTick.format(at);
 }
 
-export function SrChart({ candles, ranges, candleColors, height = 360 }: SrChartProps) {
+export function SrChart({ candles, ranges, candleColors, height = 360, levels }: SrChartProps) {
   const el = useRef<HTMLDivElement | null>(null);
   const bands = useRef<HTMLDivElement | null>(null);
   const [lwc, setLwc] = useState<LWC | null>(null);
@@ -66,12 +69,27 @@ export function SrChart({ candles, ranges, candleColors, height = 360 }: SrChart
       handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: { time: true, price: true }, axisDoubleClickReset: { time: true, price: true } },
       handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
     });
+    const lv = levels ?? [];
+    // 가로선 가격이 화면 밖이어도 보이게 가격 축 범위에 포함한다.
+    const autoscaleInfoProvider = lv.length === 0 ? undefined : (base: () => import('lightweight-charts').AutoscaleInfo | null) => {
+      const r = base(); if (!r || !r.priceRange) return r;
+      const lo = Math.min(r.priceRange.minValue, ...lv.map((l) => l.price)); const hi = Math.max(r.priceRange.maxValue, ...lv.map((l) => l.price));
+      return { priceRange: { minValue: lo, maxValue: hi }, margins: r.margins };
+    };
     const candle = chart.addSeries(CandlestickSeries, {
+      ...(autoscaleInfoProvider ? { autoscaleInfoProvider } : {}),
       upColor: theme.up, downColor: theme.down, borderVisible: false, wickUpColor: theme.up, wickDownColor: theme.down,
       priceLineVisible: true, lastValueVisible: true, priceFormat: { type: 'price', precision, minMove: Math.pow(10, -precision) },
     });
     candle.setData(candles.map((c) => ({ time: Math.floor(c.t / 1000) as Time, open: c.o, high: c.h, low: c.l, close: c.c })));
     chart.timeScale().fitContent();
+    if (lv.length > 0) {
+      const cs = getComputedStyle(host);
+      for (const l of lv) {
+        const [name, fallback] = LEVEL_VAR[l.tone];
+        candle.createPriceLine({ price: l.price, color: cs.getPropertyValue(name).trim() || fallback, lineWidth: 1, lineStyle: lwc.LineStyle.Dashed, axisLabelVisible: true, title: l.label });
+      }
+    }
 
     // One band per zone; positions are refreshed whenever the scale can have moved.
     const nodes = ranges.map((r) => {
@@ -126,7 +144,7 @@ export function SrChart({ candles, ranges, candleColors, height = 360 }: SrChart
       for (const { d } of nodes) d.remove();
       chart.remove();
     };
-  }, [lwc, candles, ranges, candleColors, themeTick]);
+  }, [lwc, candles, ranges, candleColors, themeTick, levels]);
 
   return (
     <div className="sr-chart" style={{ height }} data-testid="sr-chart">

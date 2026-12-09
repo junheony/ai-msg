@@ -12,6 +12,7 @@ import type { SrLoopStats, SrLoopStatus, SrPaperBook, SrPaperEta, SrPaperProposa
 import { SR_PAPER_FRESH_H, groupProposals, loopBackupLine, newestSnapshot, snapshotAgeH } from '../../shared/sr-paper';
 import { CardHead, Notes, type CardTone } from './TradingCard';
 import { SrWatchSection } from './SrWatchSection';
+import type { SrApi } from './sr/api';
 import './sr-paper.css';
 import './sr-watch.css';
 
@@ -269,7 +270,7 @@ function Research({ v }: { v: NonNullable<SrPaperView['research']> }) {
  * 카드 하나. `view` undefined = 첫 답 전(자리만), null = 읽지 못함(한 줄), 값 = 위 네 덩어리.
  * `now` 는 허브가 1초마다 주는 현재 시각(테스트에서 고정).
  */
-export function SrPaperCard({ view, now }: { view: SrPaperView | null | undefined; now: number }) {
+export function SrPaperCard({ view, now, srApi }: { view: SrPaperView | null | undefined; now: number; /** 감시 차트의 캔들 · SR 구간 읽기 (시험 · 미리보기가 바꿔 끼운다). 기본은 허브 서버. */ srApi?: SrApi }) {
   if (view === undefined) return <section id="hub-sr-paper" className="sec open-static tr-sec tc sp" aria-label="SR · 켈리 페이퍼" aria-busy="true" data-testid="sr-paper"><CardHead title="SR · 켈리 페이퍼" state="불러오는 중…" /></section>;
   if (view === null) {
     return (
@@ -287,7 +288,7 @@ export function SrPaperCard({ view, now }: { view: SrPaperView | null | undefine
         <span className="sp-badge" title="실거래 꺼짐 · 읽기 전용 · 주문 없음" data-testid="sp-paper-only">모의 거래만</span>
       </CardHead>
       {h.warnings.map((w) => <p key={w.text} className={`sp-warn ${w.tone}`} role={w.tone === 'bad' ? 'alert' : 'status'} data-testid="sp-warn">{w.text}</p>)}
-      <SrWatchSection watch={v.watch} now={now} />
+      <SrWatchSection watch={v.watch} now={now} api={srApi} />
       <section className="sp-sec" aria-label="SR 스냅샷">
         <h3 className="sp-h">SR 스냅샷 나이 <span className="sp-dim">· 시각은 한국시간</span></h3>
         <ul className="sp-snaps">

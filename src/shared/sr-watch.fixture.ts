@@ -11,7 +11,7 @@ export const WATCH_DOC = (over: Record<string, unknown> = {}) => ({
     { symbol: 'SOMIUSDT', base: 'SOMI', watched: true, price: 0.1561, state: '진입자리', reason: 'v1 롱 R:R 3.59', best: setup('v1'), setups: [setup('v1'), setup('v4'), setup('v4', 'short')], crime: { phase: null, flag: false } },
     { symbol: 'POWERUSDT', base: 'POWER', watched: false, price: 0.0872, state: '진입자리', reason: 'crime 숏 R:R 2.1', best: { ...setup('crime', 'short'), entries: [0.08748, 0.102674] }, setups: [], crime: { phase: '🔴 마크업 진행', flag: true } },
     { symbol: 'DOGEUSDT', base: 'DOGE', watched: false, price: 0.1, state: '근접', reason: '4H 하락 · 롱: 추세 불일치 · 숏: 존 1.0ATR, 가격 오면 진입자리', best: null, setups: [], crime: { phase: null, flag: false } },
-    { symbol: 'ARIAUSDT', base: 'ARIA', watched: true, price: 0.2, state: '관망', reason: '4H 하락', best: null, setups: [], crime: { phase: '🔵 블리드(출혈)', flag: false } },
+    { symbol: 'ARIAUSDT', base: 'ARIA', watched: true, price: 0.2, trend: { t4: -1, t1: -1 }, nearest_zone_atr: 0.6, state: '관망', reason: '4H 하락', best: null, setups: [], crime: { phase: '🔵 블리드(출혈)', flag: false } },
     { symbol: 'bad row', base: 'x y', state: '관망' }, { nope: 1 },
   ],
   errors: [],

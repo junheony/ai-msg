@@ -24,8 +24,11 @@ export interface SrWatchSetup {
   entryEtaH: number | null;
 }
 
+export type SrWatchTrend = 'up' | 'down' | 'flat';
 export interface SrWatchRow {
-  base: string; watched: boolean; price: number | null;
+  base: string; /** 선물 심볼 (차트 · SR 구간 조회용). */ symbol: string; watched: boolean; price: number | null;
+  /** 4시간 추세. */ trend: SrWatchTrend | null;
+  /** 가장 가까운 존까지 거리 (ATR 배수). */ zoneAtr: number | null;
   state: SrWatchState; reason: string;
   setup: SrWatchSetup | null;
   /** 크라임 레이더가 🔴/🟠 로 보는 코인. */
@@ -116,7 +119,8 @@ function cleanRow(raw: unknown): SrWatchRow | null {
   const allBooks = best ? [...new Set([...best.books, ...arr(o.setups).map(obj).filter((s) => s && s.side === (o.best as { side?: unknown }).side).flatMap((s) => books([s!.book]))])] : [];
   const crime = obj(o.crime);
   return {
-    base: b, watched: o.watched === true, price: num(o.price), state, reason: plainWatchText(o.reason, 160),
+    base: b, symbol: `${b}USDT`, watched: o.watched === true, price: num(o.price), state,
+    trend: ((t) => (t === 1 ? 'up' : t === -1 ? 'down' : t === 0 ? 'flat' : null))(num(obj(o.trend)?.t4)), zoneAtr: num(o.nearest_zone_atr), reason: plainWatchText(o.reason, 160),
     setup: best ? { ...best, books: allBooks } : null,
     crimeFlag: crime?.flag === true, crimePhase: stripEmoji(crime?.phase),
   };
