@@ -17,6 +17,8 @@ export const SR_LOOP_BACKUP_AFTER_H = 26;
 /** 운영 SR 은 한 시간마다 새로 만든다 — 이만큼 넘으면 「갱신이 늦어요」. */
 export const SR_PAPER_FRESH_H = 3;
 
+import type { SrWatchView } from './sr-watch';
+
 export type SrPaperState = 'pending' | 'expired' | 'sl' | 'tp' | 'time';
 export type SrPaperSide = 'long' | 'short';
 /** 북 이름표: 고정 4개 + 루프가 만든 북(v5…, crime2…). */
@@ -117,6 +119,8 @@ export interface SrPaperView {
   loop: SrLoopStatus | null;
   /** 읽지 못한 것 (한국어 한 줄씩). 비어 있으면 모두 읽음. */
   notes: string[];
+  /** 「감시 중 / 진입자리」: 감시 기록. null = 파일이 없거나 읽지 못함 (카드가 말로 알린다). 없음(undefined) = 이 필드를 모르는 예전 서버. */
+  watch?: SrWatchView | null;
 }
 
 /* ───────── 순수 계산 (서버 · 테스트 공용) ───────── */

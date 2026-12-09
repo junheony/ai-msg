@@ -11,34 +11,13 @@
 import type { SrLoopStats, SrLoopStatus, SrPaperBook, SrPaperEta, SrPaperProposal, SrPaperRow, SrPaperStage, SrPaperState, SrPaperView } from '../../shared/sr-paper';
 import { SR_PAPER_FRESH_H, groupProposals, loopBackupLine, newestSnapshot, snapshotAgeH } from '../../shared/sr-paper';
 import { CardHead, Notes, type CardTone } from './TradingCard';
+import { SrWatchSection } from './SrWatchSection';
 import './sr-paper.css';
+import './sr-watch.css';
 
 /* ───────── 모양 (한 곳) ───────── */
-const fix = (v: number, d: number): string => v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
-export const fmtR = (v: number | null | undefined): string => (v === null || v === undefined || !Number.isFinite(v) ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${fix(Math.abs(v), 2)}R`);
-export const fmtPct = (v: number | null | undefined): string => (v === null || v === undefined ? '—' : `${Math.round(v)}%`);
-export const fmtN = (v: number | null | undefined): string => (v === null || v === undefined ? '—' : `${v.toLocaleString('en-US')}건`);
-/** 가격: 크기에 맞는 소수 자리 (BTC 77,257.6 · 1.2819 · 0.006623). */
-export const fmtPx = (v: number | null | undefined): string => {
-  if (v === null || v === undefined || !Number.isFinite(v)) return '—';
-  const a = Math.abs(v);
-  return a >= 1000 ? fix(v, 1) : a >= 10 ? fix(v, 2) : a >= 1 ? fix(v, 4) : a >= 0.1 ? fix(v, 5) : fix(v, 6);
-};
-const KST = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-/** `12/04 09:14` (한국시간). 읽지 못하면 —. */
-export const fmtStamp = (iso: string | null | undefined): string => {
-  const t = iso ? Date.parse(iso) : NaN;
-  if (!Number.isFinite(t)) return '—';
-  const p = Object.fromEntries(KST.formatToParts(new Date(t)).map((x) => [x.type, x.value]));
-  return `${p.month}/${p.day} ${p.hour}:${p.minute}`;
-};
-/** `2026-12-04` → `12/04` */
-export const fmtDay = (d: string | null): string => (d ? `${d.slice(5, 7)}/${d.slice(8, 10)}` : '—');
-/** ISO 시각 → 한국시간 `12/04` */
-export const kstDay = (iso: string): string => { const p = Object.fromEntries(KST.formatToParts(new Date(iso)).map((x) => [x.type, x.value])); return `${p.month}/${p.day}`; };
-/** 시간 단위 나이: 1시간 미만은 분, 2일 넘으면 일. */
-export const fmtAge = (h: number | null): string => (h === null ? '나이 모름' : h < 1 ? `${Math.max(1, Math.round(h * 60))}분 전` : Math.round(h) < 48 ? `${Math.round(h)}시간 전` : `${Math.floor(Math.round(h) / 24)}일 전`);
-const tone = (v: number | null | undefined): '' | 'up' | 'down' => (v === null || v === undefined || v === 0 ? '' : v > 0 ? 'up' : 'down');
+import { fix, fmtR, fmtPct, fmtN, fmtPx, fmtStamp, fmtDay, kstDay, fmtAge, tone } from './srFmt';
+export { fmtR, fmtPct, fmtN, fmtPx, fmtStamp, fmtDay, kstDay, fmtAge };
 const SIDE_KO = { long: '롱', short: '숏' } as const;
 export const STATE_KO: Record<SrPaperState, string> = { pending: '진행 중', expired: '미체결 만료', sl: '손절', tp: '익절', time: '시간 종료' };
 export const STAGE_KO: Record<SrPaperStage, string> = { control: '기준', parallel: '병렬', forward_trial: '전진 시험', forward_pass: '전진 통과', retired: '종료' };
@@ -308,6 +287,7 @@ export function SrPaperCard({ view, now }: { view: SrPaperView | null | undefine
         <span className="sp-badge" title="실거래 꺼짐 · 읽기 전용 · 주문 없음" data-testid="sp-paper-only">모의 거래만</span>
       </CardHead>
       {h.warnings.map((w) => <p key={w.text} className={`sp-warn ${w.tone}`} role={w.tone === 'bad' ? 'alert' : 'status'} data-testid="sp-warn">{w.text}</p>)}
+      <SrWatchSection watch={v.watch} now={now} />
       <section className="sp-sec" aria-label="SR 스냅샷">
         <h3 className="sp-h">SR 스냅샷 나이 <span className="sp-dim">· 시각은 한국시간</span></h3>
         <ul className="sp-snaps">
