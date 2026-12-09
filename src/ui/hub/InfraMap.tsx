@@ -727,6 +727,13 @@ function HddBody({ n, model, now }: { n: NodeLive; model: InfraMapModel; now: nu
           ))}
         </tbody>
       </table>
+      {(n.shelf ?? []).some((k) => k.jobSay || (k.disk && k.disk !== 'ok' && k.say)) && (
+        <ul className="im-hdd-say" data-testid="im-hdd-say">
+          {(n.shelf ?? []).filter((k) => k.jobSay || (k.disk && k.disk !== 'ok' && k.say)).map((k) => (
+            <li key={k.mount} data-tone={k.jobTone ?? (k.lamp === 'bad' ? 'bad' : 'warn')}>{k.jobSay ?? k.say}</li>
+          ))}
+        </ul>
+      )}
       {jobs.length > 0 && (
         <table className="im-t" data-testid="im-jobs">
           <thead><tr><th>백업</th><th>마지막</th><th>결과</th></tr></thead>

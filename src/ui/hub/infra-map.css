@@ -830,3 +830,8 @@
 
 /* 서버 상태: the one line a real problem keeps in the head (the 서버 상태 fold left the 개요) */
 .im-hot .im-prob { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--danger); font-size: var(--fs-sm); color: var(--danger); white-space: nowrap; }
+
+/* 오너 12/9: 백업 HDD 칸을 열면 무슨 일인지 한 문장 (맨 「연결 안 됨」 대신) */
+.im-hdd > .im-hdd-say { grid-column: 1 / -1; margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.im-hdd-say li { font-size: var(--fs-sm); line-height: 1.45; color: var(--fg-strong); word-break: keep-all; padding-left: 12px; border-left: 3px solid var(--hub-warn); }
+.im-hdd-say li[data-tone='bad'] { border-left-color: var(--hub-bad); }
