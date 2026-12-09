@@ -11,6 +11,9 @@
 export const SR_PAPER_FWD_TARGET = 100;
 /** 루프가 제안을 멈추는 SR 스냅샷 나이 (rules.yaml snapshot.max_age_h). */
 export const SR_PAPER_MAX_AGE_H = 30;
+/** 운영 SR 이 이만큼(26시간) 넘게 끊기면 루프 자체 스냅샷(예비 파일)을 쓰기 시작한다 (오너 12/09). 그 전에는 예비 파일은 쓰지 않는다. */
+export const SR_LOOP_BACKUP_AFTER_H = 26;
+
 /** 운영 SR 은 한 시간마다 새로 만든다 — 이만큼 넘으면 「갱신이 늦어요」. */
 export const SR_PAPER_FRESH_H = 3;
 
@@ -306,4 +309,23 @@ export function cleanLoopBooks(doc: unknown): SrLoopBookMeta[] {
     out.push({ id, kind: raw.kind === 'crime' ? 'crime' : 'sr', stage: raw.stage, base: bookId(raw.base), change: changeLine(raw.change) });
   }
   return out.sort((a, b) => a.id.localeCompare(b.id)).slice(0, 6);
+}
+
+/** 「루프 자체」 줄(예비 파일)의 표시. idle = 운영 SR 이 신선해서 예비 파일을 안 씀(중립) · using = 운영 SR 이 26시간 넘게 끊겨 예비 파일로 제안(빨강) · none = 예비 파일 자체가 없음. */
+export type LoopBackupKind = 'idle' | 'using' | 'none';
+export interface LoopBackupLine { kind: LoopBackupKind; tone: 'neutral' | 'bad'; word: string; text: string }
+
+/**
+ * 운영 SR 나이(ageOpsH)와 예비 파일 날짜로 「루프 자체」 줄을 정한다.
+ * 운영 SR 을 못 읽었으면(null) 예비 파일이 쓰이는 쪽으로 본다 — 운영 SR 이 없다는 뜻이라서.
+ */
+export function loopBackupLine(ageOpsH: number | null, backupDay: string | null): LoopBackupLine {
+  const day = backupDay ? `(${backupDay})` : '';
+  if (backupDay === null) {
+    const opsDown = ageOpsH === null || ageOpsH > SR_LOOP_BACKUP_AFTER_H;
+    return { kind: 'none', tone: opsDown ? 'bad' : 'neutral', word: '예비 파일 없음', text: opsDown ? '운영 SR이 끊겼는데 대신 쓸 예비 파일도 없어요.' : '예비 파일이 아직 없어요. 운영 SR이 신선해서 필요 없어요.' };
+  }
+  if (ageOpsH === null) return { kind: 'using', tone: 'bad', word: '예비 사용 중', text: `운영 SR을 읽지 못해서 예비 파일${day}로 제안 중` };
+  if (ageOpsH > SR_LOOP_BACKUP_AFTER_H) return { kind: 'using', tone: 'bad', word: '예비 사용 중', text: `운영 SR이 ${Math.round(ageOpsH)}시간째 끊겨서 예비 파일${day}로 제안 중` };
+  return { kind: 'idle', tone: 'neutral', word: '예비 · 안 씀', text: '예비 파일 · 지금은 안 씀 (운영 SR이 신선함)' };
 }

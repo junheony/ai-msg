@@ -9,7 +9,7 @@
  * 읽기 전용: 버튼·폼·주문 없음. 파일 경로 · 서비스 이름은 화면에 나오지 않는다.
  */
 import type { SrLoopStats, SrLoopStatus, SrPaperBook, SrPaperEta, SrPaperProposal, SrPaperRow, SrPaperStage, SrPaperState, SrPaperView } from '../../shared/sr-paper';
-import { SR_PAPER_FRESH_H, groupProposals, newestSnapshot, snapshotAgeH } from '../../shared/sr-paper';
+import { SR_PAPER_FRESH_H, groupProposals, loopBackupLine, newestSnapshot, snapshotAgeH } from '../../shared/sr-paper';
 import { CardHead, Notes, type CardTone } from './TradingCard';
 import './sr-paper.css';
 
@@ -34,6 +34,8 @@ export const fmtStamp = (iso: string | null | undefined): string => {
 };
 /** `2026-12-04` → `12/04` */
 export const fmtDay = (d: string | null): string => (d ? `${d.slice(5, 7)}/${d.slice(8, 10)}` : '—');
+/** ISO 시각 → 한국시간 `12/04` */
+export const kstDay = (iso: string): string => { const p = Object.fromEntries(KST.formatToParts(new Date(iso)).map((x) => [x.type, x.value])); return `${p.month}/${p.day}`; };
 /** 시간 단위 나이: 1시간 미만은 분, 2일 넘으면 일. */
 export const fmtAge = (h: number | null): string => (h === null ? '나이 모름' : h < 1 ? `${Math.max(1, Math.round(h * 60))}분 전` : Math.round(h) < 48 ? `${Math.round(h)}시간 전` : `${Math.floor(Math.round(h) / 24)}일 전`);
 const tone = (v: number | null | undefined): '' | 'up' | 'down' => (v === null || v === undefined || v === 0 ? '' : v > 0 ? 'up' : 'down');
@@ -94,6 +96,19 @@ function SnapRow({ label, hint, snap, ageH, maxAgeH }: { label: string; hint: st
       <span className="sp-snap-k"><b>{label}</b><span className="sp-dim">{hint}</span></span>
       <span className="sp-snap-v num">{snap ? `${fmtStamp(snap.createdAt)} · ${fmtAge(ageH)}` : '파일 없음'}</span>
       <span className={`sp-word ${s.tone}`}><i aria-hidden="true" />{s.word}</span>
+    </li>
+  );
+}
+
+/** 「루프 자체」 = 예비 파일. 운영 SR 이 26시간 넘게 끊겼을 때만 빨강, 그 전에는 중립(파랑 점)으로 조용히 둔다. */
+function LoopBackupRow({ snap, ageOpsH }: { snap: SrPaperView['snapshots']['loop']; ageOpsH: number | null }) {
+  const line = loopBackupLine(ageOpsH, snap ? kstDay(snap.createdAt) : null);
+  const tone = line.tone === 'bad' ? 'bad' : 'neutral';
+  return (
+    <li className="sp-snap" data-tone={tone} data-kind={line.kind} data-testid="sp-snap-루프 자체">
+      <span className="sp-snap-k"><b>루프 자체</b><span className="sp-dim">운영 SR이 끊기면 대신 쓰는 예비 파일</span></span>
+      <span className="sp-snap-v">{line.text}</span>
+      <span className={`sp-word ${tone}`}><i aria-hidden="true" />{line.word}</span>
     </li>
   );
 }
@@ -297,7 +312,7 @@ export function SrPaperCard({ view, now }: { view: SrPaperView | null | undefine
         <h3 className="sp-h">SR 스냅샷 나이 <span className="sp-dim">· 시각은 한국시간</span></h3>
         <ul className="sp-snaps">
           <SnapRow label="운영 SR" hint="허브·타점이 읽는 파일" snap={v.snapshots.ops} ageH={h.ageOps} maxAgeH={v.maxAgeH} />
-          <SnapRow label="루프 자체" hint="이 페이퍼 루프가 따로 만든 것" snap={v.snapshots.loop} ageH={h.ageLoop} maxAgeH={v.maxAgeH} />
+          <LoopBackupRow snap={v.snapshots.loop} ageOpsH={h.ageOps} />
         </ul>
       </section>
       <section className="sp-sec" aria-label="페이퍼 북">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildBook, cleanLoopBooks, cleanLoopStatus, cleanResearch, cleanRunNote, dayOfKst, groupProposals, kstDay, loopStageMap, newestSnapshot, snapshotAgeH, type RawProposal, type RawResult } from './sr-paper';
+import { buildBook, cleanLoopBooks, cleanLoopStatus, cleanResearch, cleanRunNote, dayOfKst, groupProposals, kstDay, loopBackupLine, loopStageMap, newestSnapshot, snapshotAgeH, SR_LOOP_BACKUP_AFTER_H, type RawProposal, type RawResult } from './sr-paper';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z'); // 12/04 21:00 KST
 const meta = { label: '기준 북', rule: '규칙' };
@@ -145,5 +145,17 @@ describe('loop status and loop books', () => {
       { id: 'v5', kind: 'sr', stage: 'forward_trial', base: 'v1', change: 'trend.x: a → b' },
     ]);
     expect(cleanLoopBooks({ books: {} })).toEqual([]); expect(cleanLoopBooks(null)).toEqual([]);
+  });
+});
+
+describe('loopBackupLine', () => {
+  it('says the backup is idle while the live SR is fresh, and in use once the live SR is stale past 26 h', () => {
+    expect(SR_LOOP_BACKUP_AFTER_H).toBe(26);
+    expect(loopBackupLine(2, '12/04')).toMatchObject({ kind: 'idle', tone: 'neutral' });
+    expect(loopBackupLine(26, '12/04').kind).toBe('idle');
+    expect(loopBackupLine(27, '12/04')).toMatchObject({ kind: 'using', tone: 'bad', text: '운영 SR이 27시간째 끊겨서 예비 파일(12/04)로 제안 중' });
+    expect(loopBackupLine(null, '12/04').tone).toBe('bad');
+    expect(loopBackupLine(2, null)).toMatchObject({ kind: 'none', tone: 'neutral' });
+    expect(loopBackupLine(40, null).tone).toBe('bad');
   });
 });

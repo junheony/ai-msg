@@ -176,3 +176,21 @@ describe('v4 · crime · loop books and the 자가개선 루프 section', () => 
     expect(container.textContent).not.toMatch(/PAPER ONLY|forward_trial|forward_pass|pending/);
   });
 });
+
+describe('「루프 자체」 예비 파일 줄 (오너 12/09)', () => {
+  const row = () => screen.getByTestId('sp-snap-루프 자체');
+  it('운영 SR 이 신선하면 중립: 예비 파일 · 지금은 안 씀', () => {
+    render(<SrPaperCard view={view({ snapshots: { ops: { name: 'o', createdAt: hoursAgo(1), fromFile: true }, loop: { name: 'l', createdAt: '2026-12-04T01:00:00+09:00', fromFile: true } } })} now={NOW} />);
+    expect(row().getAttribute('data-tone')).toBe('neutral');
+    expect(row().textContent).toContain('예비 파일 · 지금은 안 씀 (운영 SR이 신선함)');
+    expect(row().textContent).not.toContain('낡음');
+  });
+  it('26시간까지는 아직 중립, 26시간을 넘으면 빨강 문장', () => {
+    const { unmount } = render(<SrPaperCard view={view({ snapshots: { ops: { name: 'o', createdAt: hoursAgo(26), fromFile: true }, loop: { name: 'l', createdAt: '2026-12-04T01:00:00+09:00', fromFile: true } } })} now={NOW} />);
+    expect(row().getAttribute('data-tone')).toBe('neutral');
+    unmount();
+    render(<SrPaperCard view={view({ snapshots: { ops: { name: 'o', createdAt: hoursAgo(31), fromFile: true }, loop: { name: 'l', createdAt: '2026-12-04T01:00:00+09:00', fromFile: true } } })} now={NOW} />);
+    expect(row().getAttribute('data-tone')).toBe('bad');
+    expect(row().textContent).toContain('운영 SR이 31시간째 끊겨서 예비 파일(12/04)로 제안 중');
+  });
+});
