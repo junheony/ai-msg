@@ -214,7 +214,7 @@ export interface Figure { k: string; v: string; hot: boolean }
 /** A live figure drawn as a segment meter: how full (0–100), the words beside it, and whether it is the trouble. */
 export interface Meter { k: string; pct: number; v: string; hot: boolean }
 export interface LoadBar { load: number; cores: number }
-export interface ShelfDisk { mount: string; label: string; role: string; usedPct: number | null; inodePct: number | null; availGb: number | null; lamp: Lamp; say: string | null; jobs: FlowLive[] }
+export interface ShelfDisk { mount: string; label: string; role: string; usedPct: number | null; inodePct: number | null; availGb: number | null; lamp: Lamp; say: string | null; jobs: FlowLive[]; /** the disk itself: mounted and read, not mounted, mounted but not read, or not in the collector */ disk?: DiskState; /** the backup into this disk failed: what happened, in a sentence */ jobSay?: string | null; jobTone?: 'warn' | 'bad' | null }
 export interface RackBox { id: string; name: string; lamp: Lamp; cpuPct: number | null; /** a data-only slot: 수신 중 / 끊김 and the last write */ data?: { live: boolean; lastAt: string | null } }
 /** A backup run in one word: what the tables and the shelf show (the long sentence stays in FlowLive.say). */
 export type RunResult = 'ok' | 'code' | 'fail' | 'timeout' | 'running' | 'never' | 'late' | 'unread' | 'missing';
@@ -388,6 +388,17 @@ function tailFind(view: InfraView, re: RegExp): InfraTailDevice | null {
   return view.tailnet.devices.find((t) => re.test(t.name)) ?? null;
 }
 
+export type DiskState = 'ok' | 'off' | 'unread' | 'unknown';
+
+/** 백업 작업이 실패한 디스크: 디스크는 어떤지 + 백업이 어떤지 + 무엇을 하면 되는지, 한 문장. */
+function backupSay(f: FlowLive, label: string, disk: DiskState): string {
+  const name = f.def.name ?? '백업';
+  const when = f.run?.last ? `${stamp(f.run.last)} ` : '';
+  const how = f.run?.result === 'timeout' ? '시간 초과로 실패했어요' : '실패했어요';
+  const diskPart = disk === 'ok' ? `${label} 디스크는 붙어 있고 정상이에요.` : disk === 'off' ? `${label} 디스크가 붙어 있지 않아요.` : '';
+  return `${diskPart ? `${diskPart} ` : ''}다만 ${when}시작한 「${name}」 작업이 ${how}. 디스크가 아니라 백업 작업 기록을 확인해 주세요.`;
+}
+
 function shelfOf(linux: InfraDevice | null, flows: FlowLive[]): ShelfDisk[] {
   return SHELF.map((mount) => {
     const k: InfraDisk | undefined = linux?.disks.find((x) => x.mount === mount);
@@ -398,9 +409,18 @@ function shelfOf(linux: InfraDevice | null, flows: FlowLive[]): ShelfDisk[] {
     let say: string | null = k ? (used === null ? k.note : null) : null;
     if (used !== null && used > INFRA_BACKUP_WARN_PCT) { lamp = 'warn'; say = `${pct(used)} 찼어요`; }
     if (ino !== null && ino >= INFRA_INODE_WARN_PCT) { lamp = 'warn'; say = `파일 수 한도 ${pct(ino)}`; }
+    const label = mount.replace('/mnt/', '').toUpperCase().replace('QBK', 'qbk');
+    // 디스크 자체의 상태만 본다 (오너 12/9 "백업 하드 4번은 왜 연결안됨"): 붙어 있고 읽히면 정상.
+    const disk: DiskState = !k ? 'unknown' : used !== null ? 'ok' : k.note === '연결 안 됨' ? 'off' : 'unread';
+    if (disk === 'off') say = `${label} 디스크가 리눅스에 붙어 있지 않아요. 케이블과 마운트를 확인해 주세요.`;
+    else if (disk === 'unread') say = `${label} 디스크는 붙어 있는데 용량을 읽지 못했어요${k?.note?.includes('시간 초과') ? ' (시간 초과)' : ''}. 다음 실측에서 다시 읽어요.`;
+    // 이 디스크로 가는 백업 작업이 실패하면 디스크를 빨갛게 칠하지 않고, 무슨 일인지 문장으로 말한다.
     const failing = jobs.find((j) => j.lamp === 'bad') ?? jobs.find((j) => j.lamp === 'warn');
-    if (failing && lamp !== 'bad') { lamp = failing.lamp; say = say ?? (failing.run ? `${failing.def.name ?? '백업'} ${runWord(failing.run)}` : '백업을 확인해 주세요'); }
-    return { mount, label: mount.replace('/mnt/', '').toUpperCase().replace('QBK', 'qbk'), role: DISK_ROLES[mount] ?? '', usedPct: used, inodePct: ino, availGb: k?.availGb ?? null, lamp, say, jobs };
+    let jobSay: string | null = null;
+    if (failing) {
+      jobSay = backupSay(failing, label, disk);
+    }
+    return { mount, label, role: DISK_ROLES[mount] ?? '', usedPct: used, inodePct: ino, availGb: k?.availGb ?? null, lamp, say, jobs, disk, jobSay, jobTone: failing ? (failing.lamp === 'bad' ? 'bad' as const : 'warn' as const) : null };
   });
 }
 
@@ -513,9 +533,16 @@ export function buildInfraMap(view: InfraView | null | undefined, now: number): 
     const worst = shelf.reduce<Lamp>((m, k) => (RANK[k.lamp] < RANK[m] ? k.lamp : m), 'ok');
     const measured = shelf.some((k) => k.usedPct !== null);
     hdd.shelf = shelf;
-    hdd.lamp = measured ? (worst === 'none' ? 'ok' : worst) : 'none';
-    hdd.word = !measured ? '측정 안 됨' : hdd.lamp === 'ok' ? '정상' : hdd.lamp === 'bad' ? '연결 안 됨' : '확인';
-    hdd.issues = shelf.filter((k) => k.lamp === 'warn' || k.lamp === 'bad').map((k) => ({ say: `${k.label} · ${k.say ?? ''}`, tone: k.lamp === 'bad' ? 'bad' as const : 'warn' as const }));
+    const off = shelf.filter((k) => k.disk === 'off');
+    const jobBad = shelf.some((k) => k.jobTone === 'bad');
+    const jobWarn = shelf.some((k) => k.jobTone);
+    hdd.lamp = !measured ? 'none' : off.length ? 'bad' : worst === 'bad' || worst === 'warn' || jobWarn ? 'warn' : 'ok';
+    // 맨 「연결 안 됨」 대신 무슨 일인지: 디스크가 빠진 것만 「디스크 빠짐」, 백업 작업 실패는 「백업 실패」.
+    hdd.word = !measured ? '측정 안 됨' : off.length ? '디스크 빠짐' : jobBad || jobWarn ? '백업 실패' : hdd.lamp === 'ok' ? '정상' : '확인';
+    hdd.issues = [
+      ...shelf.filter((k) => k.jobSay).map((k) => ({ say: k.jobSay!, tone: k.jobTone ?? 'warn' as const })),
+      ...shelf.filter((k) => !k.jobSay && (k.lamp === 'warn' || k.lamp === 'bad')).map((k) => ({ say: k.say && k.disk && k.disk !== 'ok' ? k.say : `${k.label} · ${k.say ?? ''}`, tone: k.lamp === 'bad' ? 'bad' as const : 'warn' as const })),
+    ];
     if (!measured) hdd.why = '리눅스 서버 값을 아직 못 읽었어요';
   } else if (hdd) hdd.shelf = shelfOf(null, flows);
   // the head: devices first (a machine in trouble), then a failing backup that its disk did not already say

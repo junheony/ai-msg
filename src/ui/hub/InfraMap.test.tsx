@@ -76,9 +76,10 @@ describe('buildInfraMap (the join)', () => {
     expect(f('bk-msg').lamp).toBe('none');
     expect(f('bk-msg').say).toContain('한 번도 안 돌았어요');
     expect(f('bk-ledger').say).toBe('이 백업 작업을 찾지 못했어요');
-    // the failing cold backup marks its disk on the shelf
+    // 오너 12/9: 백업 작업 실패는 디스크 막대를 칠하지 않아요. 백업 HDD 칸 이름표가 「백업 실패」로 말해요.
     const qbk4 = node(m, 'hdd').shelf!.find((k) => k.mount === '/mnt/qbk4')!;
-    expect(qbk4.lamp).toBe('warn');
+    expect(qbk4.lamp).toBe('ok');
+    expect(node(m, 'hdd').word).toBe('백업 실패');
     expect(node(m, 'hdd').lamp).toBe('warn');
   });
   it('a run systemd itself marks failed is red, and the headline puts it ahead of every warning', () => {
@@ -467,5 +468,42 @@ describe('A: 연결선 스타일 (infra-map.css / ink.css)', () => {
     expect(dashed.map((r) => r.sel)).toEqual(['[data-motion="bad"] > .im-wt']);
     expect(dashed[0]!.body).toMatch(/stroke-dasharray:\s*4 4/);
     expect(dashed[0]!.body).toMatch(/stroke:\s*var\(--danger\)/);
+  });
+});
+
+describe('백업 HDD: 디스크와 백업 작업을 나눠서 말해요 (오너 12/9)', () => {
+  const withCold = (result: string, active = 'failed') => {
+    const d = doc();
+    d.jobs.items[0] = { unit: 'nexus-coldbackup', active, result, exit_status: 1, started_at: iso(880), finished_at: iso(676), next_at: iso(-600), known: true };
+    return buildInfraMap(buildInfraView({ doc: d, mtimeIso: iso(1), error: null }, none, NOW), NOW);
+  };
+  it('콜드백업 작업이 실패해도 qbk4가 붙어 있으면 「연결 안 됨」이 아니라 「백업 실패」', () => {
+    const m = withCold('exit-code');
+    const hdd = node(m, 'hdd');
+    expect(hdd.word).toBe('백업 실패');
+    expect(hdd.word).not.toBe('연결 안 됨');
+    const qbk4 = hdd.shelf!.find((k) => k.mount === '/mnt/qbk4')!;
+    expect(qbk4.lamp).toBe('ok');
+    expect(qbk4.disk).toBe('ok');
+    expect(qbk4.jobSay).toContain('qbk4 디스크는 붙어 있고 정상이에요');
+    expect(qbk4.jobSay).toContain('「따리 콜드백업」 작업이 실패했어요');
+  });
+  it('백업 HDD 칸을 열면 그 문장이 보여요', () => {
+    const d = doc();
+    d.jobs.items[0] = { unit: 'nexus-coldbackup', active: 'failed', result: 'exit-code', exit_status: 1, started_at: iso(880), finished_at: iso(676), next_at: iso(-600), known: true };
+    render(<InfraMap view={buildInfraView({ doc: d, mtimeIso: iso(1), error: null }, none, NOW)} now={NOW} onOpenCards={() => {}} />);
+    fireEvent.click(document.querySelector('.im-shelf')!);
+    expect(screen.getByTestId('im-hdd-say').textContent).toContain('디스크는 붙어 있고 정상이에요');
+    expect(document.body.textContent).not.toContain('연결 안 됨');
+  });
+  it('디스크가 정말 빠져 있으면(수집기 「연결 안 됨」) 문장으로 빠졌다고 말해요', () => {
+    const d = doc();
+    const disks = (d.devices[0] as { disks: Record<string, unknown>[] }).disks;
+    const i = disks.findIndex((x) => x.mount === '/mnt/qbk4');
+    disks[i] = { mount: '/mnt/qbk4', used_pct: null, note: '연결 안 됨' };
+    const m = buildInfraMap(buildInfraView({ doc: d, mtimeIso: iso(1), error: null }, none, NOW), NOW);
+    const hdd = node(m, 'hdd');
+    expect(hdd.word).toBe('디스크 빠짐');
+    expect(hdd.shelf!.find((k) => k.mount === '/mnt/qbk4')!.say).toContain('리눅스에 붙어 있지 않아요');
   });
 });

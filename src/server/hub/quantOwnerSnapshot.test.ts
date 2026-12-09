@@ -98,3 +98,14 @@ describe('owner snapshot schema 2', () => {
     expect(convert(snap).sections[1]).toMatchObject({ kind: 'cards', items: [{ rows: [{}, { value: '옛 공백' }] }] });
   });
 });
+
+  it('AWS 수집 상태: 12줄(비트겟 현물·선물 포함)을 자르지 않고 모두 보여요', () => {
+    const names = ['바이낸스 현물', '바이낸스 선물', '바이비트 현물', '바이비트 선물', 'OKX 현물', 'OKX 선물', '코인베이스', '업비트', '빗썸', '게이트', '비트겟 현물', '비트겟 선물'];
+    const rows = names.map((exchange) => ({ exchange, state: '정상', status: 'ok', last: '방금', today_gap_seconds: 0 }));
+    const { sections, past } = convert(snapshot([engine()], [{ id: 'aws', kind: 'table', asof: AT, rows }]));
+    const aws = [...sections, ...past].find((x) => x.title === 'AWS 수집 상태');
+    if (!aws || aws.kind !== 'cards') throw new Error('aws cards');
+    expect(aws.items).toHaveLength(12);
+    expect(aws.items.map((x) => x.title).slice(-2)).toEqual(['비트겟 현물', '비트겟 선물']);
+  });
+

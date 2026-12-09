@@ -119,7 +119,8 @@ export function ownerSnapshotSections(
     }
     if (s.id === 'aws' || s.id === 'archive_nodes') {
       const aws = s.id === 'aws';
-      const rows = objs(s.rows).slice(0, 10);
+      // QUANT 봇 요청 12/9: 10개 제한이 12줄 중 마지막 2줄(비트겟 현물·선물)을 잘라서 전부 보여요.
+      const rows = objs(s.rows);
       return sec.cards(aws ? 'AWS 수집 상태' : title, rows.length ? rows.map((r): HubCardItem => ({
         title: line(aws ? r.exchange : r.chain, 40) || NA,
         badge: fresh ? line(r.state, 40) || NA : '이전 자료', badgeTone: fresh ? tone(r.status) : 'warn',
