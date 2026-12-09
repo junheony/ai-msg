@@ -25,6 +25,8 @@
 .sp-word.ok > i { background: var(--ok, #34D399); }
 .sp-word.warn { color: var(--warn); } .sp-word.warn > i { background: var(--warn); }
 .sp-word.bad { color: var(--danger); } .sp-word.bad > i { background: var(--danger); }
+/* 「루프 자체」 예비 파일: 운영 SR 이 신선할 때는 중립 — 회색이 아니라 다른 중립 표시와 같은 강조색(파랑) 점, 글자는 기본 글자색. */
+.sp-word.neutral { color: var(--fg); } .sp-word.neutral > i { background: var(--accent); }
 
 /* 북 두 장 */
 .sp-books { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--td-s3); }
