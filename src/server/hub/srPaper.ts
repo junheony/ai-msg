@@ -8,6 +8,8 @@
  *   journal/runs_<북>.jsonl 마지막 줄                   (오늘 관망 사유)
  *   loop_status.json                                    (자가개선 루프 상태: 원인 · 후보 · 게이트 · 다음 단계)
  *   research_status.json                                (연구 상태, 수기 갱신)
+ *   watch_status.json                                   (SR 진입자리 감시: BTC 국면 · 코인별 상태 · 가상 포지션 · 알림, 매시 :15 갱신)
+ *   paper_books_status.json                             (전 북 PAPER 기록: 북별 체결 · 승률 · R · 원인, 감시기 요약, 규칙 변경 기록)
  *   SR 스냅샷 머리 8KB (운영 ~/trading-status/snapshot/sr · 루프 ~/jobs/sr-kelly-loop/snapshots)
  * 주문·키·쓰기 없음. 파일 경로와 읽기 오류의 원문은 응답에 싣지 않는다(한국어 한 줄만). 짧은 캐시.
  */
@@ -15,6 +17,8 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { ServerResponse } from 'node:http';
 import { SR_PAPER_MAX_AGE_H, buildBook, cleanLoopBooks, cleanLoopStatus, cleanResearch, cleanRunNote, loopStageMap, type RawProposal, type RawResult, type SrPaperBook, type SrPaperResearch, type SrPaperSnapshot, type SrPaperStage, type SrPaperView } from '../../shared/sr-paper';
+import { cleanPaperBooks } from '../../shared/sr-paper-books';
+import { cleanWatch, type SrWatchView } from '../../shared/sr-watch';
 import { stripSecrets } from './shared';
 
 export const SR_PAPER_PREFIX = '/api/hub/sr-paper';
@@ -80,6 +84,36 @@ export function createSrPaperService(deps: SrPaperDeps): SrPaperService {
     }
   }
 
+  /** 감시 기록. 없거나 못 읽거나 모양이 다르면 null (카드가 「읽지 못했어요」 를 보인다). */
+  async function readWatch(notes: string[]): Promise<SrWatchView | null> {
+    const file = path.join(deps.loopDir, 'watch_status.json');
+    try {
+      const st = await stat(file);
+      if (st.size > SR_PAPER_MAX_BYTES) { notes.push('감시 기록이 너무 커서 읽지 않았어요'); return null; }
+      const w = cleanWatch(JSON.parse(await readFile(file)));
+      if (!w) notes.push('감시 기록의 모양을 알아보지 못했어요');
+      return w;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') notes.push('감시 기록을 읽지 못했어요');
+      return null;
+    }
+  }
+
+  /** 전 북 페이퍼 기록. 없거나 못 읽거나 모양이 다르면 null. */
+  async function readPaperBooks(notes: string[]) {
+    const file = path.join(deps.loopDir, 'paper_books_status.json');
+    try {
+      const st = await stat(file);
+      if (st.size > SR_PAPER_MAX_BYTES) { notes.push('전 북 기록이 너무 커서 읽지 않았어요'); return null; }
+      const b = cleanPaperBooks(JSON.parse(await readFile(file)));
+      if (!b) notes.push('전 북 기록의 모양을 알아보지 못했어요');
+      return b;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') notes.push('전 북 기록을 읽지 못했어요');
+      return null;
+    }
+  }
+
   async function newestSnapshot(dir: string, notes: string[], name: string): Promise<SrPaperSnapshot | null> {
     let names: string[];
     try { names = await readdir(dir); } catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') notes.push(`${name} SR 스냅샷 폴더를 읽지 못했어요`); return null; }
@@ -105,6 +139,8 @@ export function createSrPaperService(deps: SrPaperDeps): SrPaperService {
         readJson(readFile, path.join(deps.loopDir, 'loop', 'books.json')),
         readJson(readFile, path.join(deps.loopDir, 'research_status.json')),
       ]);
+      const watch = await readWatch(notes);
+      const paperBooks = await readPaperBooks(notes);
       const stages = loopStageMap(loopDoc);
       const specs = [
         ...BOOKS.map((b) => ({ id: b.id, suffix: b.suffix, stage: stages[b.id] ?? b.stage, label: b.label, rule: b.rule })),
@@ -129,7 +165,7 @@ export function createSrPaperService(deps: SrPaperDeps): SrPaperService {
         snapshots: { ops, loop }, maxAgeH: SR_PAPER_MAX_AGE_H,
         books,
         research: cleanResearchSafe(research),
-        loop: cleanLoopStatus(loopDoc), notes,
+        loop: cleanLoopStatus(loopDoc), notes, watch, paperBooks,
       };
       cached = { at: t, view };
       return view;

@@ -13,24 +13,32 @@ import { precisionOf, useThemeTick } from '../replay/ReplayChart';
 type LWC = typeof import('lightweight-charts');
 type Time = import('lightweight-charts').UTCTimestamp;
 
-export interface SrChartProps { candles: readonly ReplayCandle[]; ranges: readonly SrRange[]; candleColors: CandleColors; height?: number }
+/** 차트 위에 가로선으로 얹는 가격 (감시 카드: 진입 · 손절 · 목표 · 체결). 읽기 전용 표시. */
+export interface SrChartLevel { price: number; label: string; tone: 'entry' | 'sl' | 'tp' | 'fill' }
+export interface SrChartProps { candles: readonly ReplayCandle[]; ranges: readonly SrRange[]; candleColors: CandleColors; height?: number; levels?: readonly SrChartLevel[] }
+// guard-ok(raw-color): 차트 캔버스가 CSS 변수를 못 읽을 때 쓰는 대체 색
+const LEVEL_VAR = { entry: ['--accent', '#5B8CFF'], sl: ['--danger', '#FF6B6B'], tp: ['--ok', '#34D399'], fill: ['--warn', '#F5C451'] } as const;
 
 const KST = 'Asia/Seoul';
-const fmtTick = new Intl.DateTimeFormat('en-GB', { timeZone: KST, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const fmtFull = new Intl.DateTimeFormat('en-GB', { timeZone: KST, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const fmtDay = new Intl.DateTimeFormat('en-GB', { timeZone: KST, month: '2-digit', day: '2-digit' });
-const fmtTime = new Intl.DateTimeFormat('en-GB', { timeZone: KST, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const parts = new Intl.DateTimeFormat('en-GB', { timeZone: KST, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+/** 한국시간 (연 · 월 · 일 · 시 · 분) 두 자리 문자열. 날짜는 늘 월/일 순서 (예: 12/08). */
+function kst(ms: number): { y: string; mo: string; d: string; h: string; mi: string } {
+  const p = Object.fromEntries(parts.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return { y: p.year!, mo: p.month!, d: p.day!, h: p.hour!, mi: p.minute! };
+}
+const fmtFull = { format: (d: Date): string => { const k = kst(d.getTime()); return `${k.y}-${k.mo}-${k.d} ${k.h}:${k.mi}`; } };
 const SIDE_KO = { support: '지지', resistance: '저항' } as const;
 /** Below this chart width a tick is only its date or only its time: the full `29/10, 09:00` does not fit. */
 const NARROW_PX = 480;
 
-/** The time-axis label for a tick at `ms`; `intraday` is a tick inside a day rather than at a day or month boundary. */
+/** 시간축 눈금 이름 (한국시간). 넓으면 `12/08 21:00` — 날짜+시각이라 눈금마다 서로 다르다. 좁으면 하루 안 눈금은 시각만 `21:00`, 날짜 눈금은 `12/08`. */
 export function srTick(ms: number, intraday: boolean, narrow: boolean): string {
-  const at = new Date(ms);
-  return narrow ? (intraday ? fmtTime : fmtDay).format(at) : fmtTick.format(at);
+  const k = kst(ms);
+  if (narrow) return intraday ? `${k.h}:${k.mi}` : `${k.mo}/${k.d}`;
+  return `${k.mo}/${k.d} ${k.h}:${k.mi}`;
 }
 
-export function SrChart({ candles, ranges, candleColors, height = 360 }: SrChartProps) {
+export function SrChart({ candles, ranges, candleColors, height = 360, levels }: SrChartProps) {
   const el = useRef<HTMLDivElement | null>(null);
   const bands = useRef<HTMLDivElement | null>(null);
   const [lwc, setLwc] = useState<LWC | null>(null);
@@ -66,12 +74,27 @@ export function SrChart({ candles, ranges, candleColors, height = 360 }: SrChart
       handleScale: { mouseWheel: true, pinch: true, axisPressedMouseMove: { time: true, price: true }, axisDoubleClickReset: { time: true, price: true } },
       handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
     });
+    const lv = levels ?? [];
+    // 가로선 가격이 화면 밖이어도 보이게 가격 축 범위에 포함한다.
+    const autoscaleInfoProvider = lv.length === 0 ? undefined : (base: () => import('lightweight-charts').AutoscaleInfo | null) => {
+      const r = base(); if (!r || !r.priceRange) return r;
+      const lo = Math.min(r.priceRange.minValue, ...lv.map((l) => l.price)); const hi = Math.max(r.priceRange.maxValue, ...lv.map((l) => l.price));
+      return { priceRange: { minValue: lo, maxValue: hi }, margins: r.margins };
+    };
     const candle = chart.addSeries(CandlestickSeries, {
+      ...(autoscaleInfoProvider ? { autoscaleInfoProvider } : {}),
       upColor: theme.up, downColor: theme.down, borderVisible: false, wickUpColor: theme.up, wickDownColor: theme.down,
       priceLineVisible: true, lastValueVisible: true, priceFormat: { type: 'price', precision, minMove: Math.pow(10, -precision) },
     });
     candle.setData(candles.map((c) => ({ time: Math.floor(c.t / 1000) as Time, open: c.o, high: c.h, low: c.l, close: c.c })));
     chart.timeScale().fitContent();
+    if (lv.length > 0) {
+      const cs = getComputedStyle(host);
+      for (const l of lv) {
+        const [name, fallback] = LEVEL_VAR[l.tone];
+        candle.createPriceLine({ price: l.price, color: cs.getPropertyValue(name).trim() || fallback, lineWidth: 1, lineStyle: lwc.LineStyle.Dashed, axisLabelVisible: true, title: l.label });
+      }
+    }
 
     // One band per zone; positions are refreshed whenever the scale can have moved.
     const nodes = ranges.map((r) => {
@@ -126,7 +149,7 @@ export function SrChart({ candles, ranges, candleColors, height = 360 }: SrChart
       for (const { d } of nodes) d.remove();
       chart.remove();
     };
-  }, [lwc, candles, ranges, candleColors, themeTick]);
+  }, [lwc, candles, ranges, candleColors, themeTick, levels]);
 
   return (
     <div className="sr-chart" style={{ height }} data-testid="sr-chart">

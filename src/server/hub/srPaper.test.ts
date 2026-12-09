@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ServerResponse } from 'node:http';
+import { BOOKS_DOC } from '../../shared/sr-paper-books.fixture';
+import { WATCH_DOC } from '../../shared/sr-watch.fixture';
 import { createSrPaperService, createdFromHead, parseJsonl, serveSrPaper } from './srPaper';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
@@ -123,5 +125,40 @@ describe('createSrPaperService: v4, crime, loop books, runs and loop status', ()
     await serveSrPaper(createSrPaperService(d2(more)), 'GET', res as unknown as ServerResponse);
     const j = JSON.parse(res.body) as { loop: { topCause: unknown; candidate: { change: string } }; books: { shown: { score: number }[] }[] };
     expect(j.loop.candidate.change).toBe('trend.btc_sma200: 없음 → x'); expect(j.books[3]!.shown[0]!.score).toBe(61.2);
+  });
+});
+
+describe('createSrPaperService · watch', () => {
+  const withWatch = (text: string | null) => ({ ...deps(), readFile: async (p: string) => (p === '/loop/watch_status.json' ? text! : files[p]!), stat: async (p: string) => { if (p === '/loop/watch_status.json') { if (text === null) throw Object.assign(new Error('x'), { code: 'ENOENT' }); return { size: text.length, mtimeMs: NOW }; } if (!(p in files)) throw Object.assign(new Error('x'), { code: 'ENOENT' }); return { size: files[p]!.length, mtimeMs: NOW - 3_600_000 }; } });
+  it('reads the watch file into the view (read only)', async () => {
+    const v = await createSrPaperService(withWatch(JSON.stringify(WATCH_DOC()))).get();
+    expect(v.watch?.rows.map((r) => r.base)).toEqual(['SOMI', 'POWER', 'DOGE', 'ARIA']);
+    expect(v.notes).toEqual([]);
+  });
+  it('a missing watch file is null with no note; the rest of the card still builds', async () => {
+    const v = await createSrPaperService(withWatch(null)).get();
+    expect(v.watch).toBeNull(); expect(v.notes).toEqual([]); expect(v.books.length).toBeGreaterThan(0);
+  });
+  it('a broken or unknown-shape watch file is null and says so in Korean, with no error text', async () => {
+    const broken = await createSrPaperService(withWatch('{ not json')).get();
+    expect(broken.watch).toBeNull(); expect(broken.notes).toEqual(['감시 기록을 읽지 못했어요']);
+    const odd = await createSrPaperService(withWatch('{"schema":"x"}')).get();
+    expect(odd.watch).toBeNull(); expect(odd.notes).toEqual(['감시 기록의 모양을 알아보지 못했어요']);
+  });
+});
+
+describe('createSrPaperService · paper books', () => {
+  const withBooks = (text: string | null) => ({ ...deps(), readFile: async (p: string) => (p === '/loop/paper_books_status.json' ? text! : files[p]!), stat: async (p: string) => { if (p === '/loop/paper_books_status.json') { if (text === null) throw Object.assign(new Error('x'), { code: 'ENOENT' }); return { size: text.length, mtimeMs: NOW }; } if (!(p in files)) throw Object.assign(new Error('x'), { code: 'ENOENT' }); return { size: files[p]!.length, mtimeMs: NOW - 3_600_000 }; } });
+  it('reads the all-books file into the view', async () => {
+    const v = await createSrPaperService(withBooks(JSON.stringify(BOOKS_DOC()))).get();
+    expect(v.paperBooks?.books.map((b) => b.name).slice(0, 4)).toEqual(['기준', '병렬', '하락장', '크라임']);
+    expect(v.notes).toEqual([]);
+  });
+  it('missing → null, no note; broken or unknown shape → null + one Korean line', async () => {
+    expect((await createSrPaperService(withBooks(null)).get()).paperBooks).toBeNull();
+    const broken = await createSrPaperService(withBooks('{ no')).get();
+    expect(broken.paperBooks).toBeNull(); expect(broken.notes).toEqual(['전 북 기록을 읽지 못했어요']);
+    const odd = await createSrPaperService(withBooks('{"schema":"x"}')).get();
+    expect(odd.notes).toEqual(['전 북 기록의 모양을 알아보지 못했어요']);
   });
 });

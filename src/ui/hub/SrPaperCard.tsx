@@ -11,34 +11,15 @@
 import type { SrLoopStats, SrLoopStatus, SrPaperBook, SrPaperEta, SrPaperProposal, SrPaperRow, SrPaperStage, SrPaperState, SrPaperView } from '../../shared/sr-paper';
 import { SR_PAPER_FRESH_H, groupProposals, loopBackupLine, newestSnapshot, snapshotAgeH } from '../../shared/sr-paper';
 import { CardHead, Notes, type CardTone } from './TradingCard';
+import { SrWatchSection } from './SrWatchSection';
+import { SrPaperBooks } from './SrPaperBooks';
+import type { SrApi } from './sr/api';
 import './sr-paper.css';
+import './sr-watch.css';
 
 /* ───────── 모양 (한 곳) ───────── */
-const fix = (v: number, d: number): string => v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
-export const fmtR = (v: number | null | undefined): string => (v === null || v === undefined || !Number.isFinite(v) ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${fix(Math.abs(v), 2)}R`);
-export const fmtPct = (v: number | null | undefined): string => (v === null || v === undefined ? '—' : `${Math.round(v)}%`);
-export const fmtN = (v: number | null | undefined): string => (v === null || v === undefined ? '—' : `${v.toLocaleString('en-US')}건`);
-/** 가격: 크기에 맞는 소수 자리 (BTC 77,257.6 · 1.2819 · 0.006623). */
-export const fmtPx = (v: number | null | undefined): string => {
-  if (v === null || v === undefined || !Number.isFinite(v)) return '—';
-  const a = Math.abs(v);
-  return a >= 1000 ? fix(v, 1) : a >= 10 ? fix(v, 2) : a >= 1 ? fix(v, 4) : a >= 0.1 ? fix(v, 5) : fix(v, 6);
-};
-const KST = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-/** `12/04 09:14` (한국시간). 읽지 못하면 —. */
-export const fmtStamp = (iso: string | null | undefined): string => {
-  const t = iso ? Date.parse(iso) : NaN;
-  if (!Number.isFinite(t)) return '—';
-  const p = Object.fromEntries(KST.formatToParts(new Date(t)).map((x) => [x.type, x.value]));
-  return `${p.month}/${p.day} ${p.hour}:${p.minute}`;
-};
-/** `2026-12-04` → `12/04` */
-export const fmtDay = (d: string | null): string => (d ? `${d.slice(5, 7)}/${d.slice(8, 10)}` : '—');
-/** ISO 시각 → 한국시간 `12/04` */
-export const kstDay = (iso: string): string => { const p = Object.fromEntries(KST.formatToParts(new Date(iso)).map((x) => [x.type, x.value])); return `${p.month}/${p.day}`; };
-/** 시간 단위 나이: 1시간 미만은 분, 2일 넘으면 일. */
-export const fmtAge = (h: number | null): string => (h === null ? '나이 모름' : h < 1 ? `${Math.max(1, Math.round(h * 60))}분 전` : Math.round(h) < 48 ? `${Math.round(h)}시간 전` : `${Math.floor(Math.round(h) / 24)}일 전`);
-const tone = (v: number | null | undefined): '' | 'up' | 'down' => (v === null || v === undefined || v === 0 ? '' : v > 0 ? 'up' : 'down');
+import { fix, fmtR, fmtPct, fmtN, fmtPx, fmtStamp, fmtDay, kstDay, fmtAge, tone } from './srFmt';
+export { fmtR, fmtPct, fmtN, fmtPx, fmtStamp, fmtDay, kstDay, fmtAge };
 const SIDE_KO = { long: '롱', short: '숏' } as const;
 export const STATE_KO: Record<SrPaperState, string> = { pending: '진행 중', expired: '미체결 만료', sl: '손절', tp: '익절', time: '시간 종료' };
 export const STAGE_KO: Record<SrPaperStage, string> = { control: '기준', parallel: '병렬', forward_trial: '전진 시험', forward_pass: '전진 통과', retired: '종료' };
@@ -290,7 +271,7 @@ function Research({ v }: { v: NonNullable<SrPaperView['research']> }) {
  * 카드 하나. `view` undefined = 첫 답 전(자리만), null = 읽지 못함(한 줄), 값 = 위 네 덩어리.
  * `now` 는 허브가 1초마다 주는 현재 시각(테스트에서 고정).
  */
-export function SrPaperCard({ view, now }: { view: SrPaperView | null | undefined; now: number }) {
+export function SrPaperCard({ view, now, srApi }: { view: SrPaperView | null | undefined; now: number; /** 감시 차트의 캔들 · SR 구간 읽기 (시험 · 미리보기가 바꿔 끼운다). 기본은 허브 서버. */ srApi?: SrApi }) {
   if (view === undefined) return <section id="hub-sr-paper" className="sec open-static tr-sec tc sp" aria-label="SR · 켈리 페이퍼" aria-busy="true" data-testid="sr-paper"><CardHead title="SR · 켈리 페이퍼" state="불러오는 중…" /></section>;
   if (view === null) {
     return (
@@ -302,12 +283,20 @@ export function SrPaperCard({ view, now }: { view: SrPaperView | null | undefine
   }
   const v = view;
   const h = srPaperHealth(v, now);
+  const booksSection = (
+    <section className="sp-sec" aria-label="페이퍼 북">
+      <h3 className="sp-h">페이퍼 북 <span className="sp-dim">· 전진 기록만, 비용(수수료·슬리피지) 반영한 R</span></h3>
+      <div className="sp-books">{v.books.map((b) => <BookCard key={b.book} b={b} />)}</div>
+    </section>
+  );
     return (
     <section id="hub-sr-paper" className="sec open-static tr-sec tc sp" aria-label="SR · 켈리 페이퍼" data-testid="sr-paper">
       <CardHead id="sr-paper-title" title="SR · 켈리 페이퍼" state={h.state} tone={h.tone} time={fmtStamp(v.generatedAt)} timeLabel="기준">
         <span className="sp-badge" title="실거래 꺼짐 · 읽기 전용 · 주문 없음" data-testid="sp-paper-only">모의 거래만</span>
       </CardHead>
       {h.warnings.map((w) => <p key={w.text} className={`sp-warn ${w.tone}`} role={w.tone === 'bad' ? 'alert' : 'status'} data-testid="sp-warn">{w.text}</p>)}
+      <SrWatchSection watch={v.watch} now={now} api={srApi} />
+      <SrPaperBooks data={v.paperBooks} now={now} />
       <section className="sp-sec" aria-label="SR 스냅샷">
         <h3 className="sp-h">SR 스냅샷 나이 <span className="sp-dim">· 시각은 한국시간</span></h3>
         <ul className="sp-snaps">
@@ -315,10 +304,7 @@ export function SrPaperCard({ view, now }: { view: SrPaperView | null | undefine
           <LoopBackupRow snap={v.snapshots.loop} ageOpsH={h.ageOps} />
         </ul>
       </section>
-      <section className="sp-sec" aria-label="페이퍼 북">
-        <h3 className="sp-h">페이퍼 북 <span className="sp-dim">· 전진 기록만, 비용(수수료·슬리피지) 반영한 R</span></h3>
-        <div className="sp-books">{v.books.map((b) => <BookCard key={b.book} b={b} />)}</div>
-      </section>
+      {v.paperBooks ? <details className="sp-oldbooks" data-testid="sp-oldbooks"><summary>저널 기준 북 카드 (기존 보기)</summary>{booksSection}</details> : booksSection}
       <section className="sp-sec" aria-label="오늘 제안">
         <h3 className="sp-h">오늘 제안</h3>
         <Proposals books={v.books} stale={h.ageNewest === null || h.ageNewest > v.maxAgeH} now={now} />

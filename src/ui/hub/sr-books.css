@@ -1,0 +1,67 @@
+/* 「전 북 페이퍼 기록」 (SrPaperBooks.tsx · 2026-12-10). 카드 문법 그대로: 모서리 8 · 글자 13 이상 · 회색 안 씀 · 그림자/그라데이션 없음. */
+.pb { display: grid; gap: var(--td-s3); min-width: 0; }
+.pb .sp-h { margin: 0; }
+.pb .k { font-size: var(--td-fs-label); color: var(--muted); font-weight: 400; }
+.pb .up { color: var(--ok, #34D399); } .pb .down { color: var(--danger, #FF6B6B); }
+.pb-time { font-size: var(--td-fs-label); font-weight: 400; color: var(--fg); }
+.pb-btc { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--td-s1) var(--td-s3); font-size: var(--td-fs-body); color: var(--fg-strong); }
+.pb-btc .num { font-size: var(--td-fs-label); color: var(--fg); }
+
+/* 한 줄 비교표: 북 · 표본 · 승률 · 합계 R · 평균 R · 만료 · 열린 */
+.pb-head, .pb-sum-row { display: grid; grid-template-columns: minmax(150px, 1.7fr) minmax(150px, 1.5fr) 56px minmax(150px, 1.5fr) 72px 56px 56px; gap: var(--td-s1) var(--td-s3); align-items: center; }
+.pb-head { padding: 0 var(--td-s4); font-size: var(--td-fs-label); color: var(--muted); }
+.pb-rows { list-style: none; margin: 0; padding: 0; display: grid; border: 1px solid var(--td-line); border-radius: var(--td-r-in); }
+.pb-row { min-width: 0; border-top: 1px solid var(--td-line); }
+.pb-row:first-child { border-top: 0; }
+.pb-row > details > summary, .pb-watcher > .pb-sum-row { padding: var(--td-s2) var(--td-s4); }
+.pb-row > details > summary { list-style: none; cursor: pointer; }
+.pb-row > details > summary::-webkit-details-marker { display: none; }
+.pb-row > details[open] > summary { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.pb-row > details > summary:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.pb-name { display: grid; gap: 1px; min-width: 0; }
+.pb-name > b { font-size: var(--td-fs-body); color: var(--fg-strong); }
+.pb-name > b::before { content: '▸ '; color: var(--accent); }
+.pb-watcher .pb-name > b::before { content: '◆ '; }
+details[open] > summary .pb-name > b::before { content: '▾ '; }
+.pb-sub { font-size: var(--td-fs-label); color: var(--fg); line-height: var(--td-lh-body); overflow-wrap: anywhere; }
+.pb-sample { display: grid; gap: 3px; min-width: 0; font-size: var(--td-fs-body); color: var(--fg-strong); }
+.pb-meter { display: block; height: 4px; border-radius: 2px; background: var(--pill-bg); overflow: hidden; }
+.pb-meter > u { display: block; height: 100%; background: var(--accent); text-decoration: none; }
+.pb-thin { font-size: var(--td-fs-label); color: var(--warn); }
+.pb-c { font-size: var(--td-fs-body); color: var(--fg-strong); font-weight: 600; white-space: nowrap; }
+.pb-sum { display: grid; gap: 3px; min-width: 0; font-size: var(--td-fs-body); }
+.pb-sum b { font-weight: 700; }
+.pb-axis { position: relative; display: block; height: 6px; border-radius: 3px; background: var(--pill-bg); }
+.pb-axis::after { content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--faint); }
+.pb-axis > u { position: absolute; top: 0; bottom: 0; text-decoration: none; }
+.pb-axis > u.gain { background: var(--ok, #34D399); border-radius: 0 3px 3px 0; }
+.pb-axis > u.loss { background: var(--danger, #FF6B6B); border-radius: 3px 0 0 3px; }
+.pb .up { color: var(--ok, #34D399); }
+
+/* 펼침 */
+.pb-detail { padding: var(--td-s3) var(--td-s4) var(--td-s4); display: grid; gap: var(--td-s3); border-top: 1px solid var(--td-line); }
+.pb-desc { margin: 0; font-size: var(--td-fs-label); color: var(--fg); line-height: var(--td-lh-body); }
+.pb-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--td-s4); }
+.pb-cols h5 { margin: 0 0 var(--td-s1); font-size: var(--td-fs-label); font-weight: 700; color: var(--fg-strong); }
+.pb-cols ul, .pb-log ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--td-s1); }
+.pb-cols li { font-size: var(--td-fs-label); line-height: var(--td-lh-body); color: var(--fg); overflow-wrap: anywhere; }
+.pb-at { font-size: var(--td-fs-label); color: var(--muted); }
+.pb-log > summary { cursor: pointer; font-size: var(--td-fs-label); font-weight: 700; color: var(--accent); list-style: none; padding: var(--td-s1) 0; }
+.pb-log > summary::-webkit-details-marker { display: none; }
+.pb-log > summary::before { content: '▸ '; } .pb-log[open] > summary::before { content: '▾ '; }
+.pb-log li { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: var(--td-s2); align-items: baseline; padding: var(--td-s1) 0; border-top: 1px solid var(--td-line); font-size: var(--td-fs-label); color: var(--fg); }
+.pb-log li:first-child { border-top: 0; }
+.pb-why { color: var(--fg); font-weight: 400; }
+
+/* 처음 접힌 옛 북 카드 */
+.sp-oldbooks > summary { cursor: pointer; font-size: var(--td-fs-label); font-weight: 700; color: var(--accent); list-style: none; padding: var(--td-s1) 0; }
+.sp-oldbooks > summary::-webkit-details-marker { display: none; }
+.sp-oldbooks > summary::before { content: '▸ '; } .sp-oldbooks[open] > summary::before { content: '▾ '; }
+
+@media (max-width: 860px) {
+  .pb-head { display: none; }
+  .pb-sum-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pb-sum-row > .pb-name, .pb-sum-row > .pb-sum { grid-column: 1 / -1; }
+  .pb-c::before { content: attr(data-k) ' '; font-size: var(--td-fs-label); font-weight: 400; color: var(--muted); }
+  .pb-cols { grid-template-columns: minmax(0, 1fr); }
+}
